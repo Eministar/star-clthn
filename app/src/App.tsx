@@ -1,0 +1,248 @@
+import { ReactElement, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  FluentProvider,
+  Toast,
+  ToastBody,
+  Toaster,
+  ToastTitle,
+  Tooltip,
+  useId,
+  useToastController,
+} from "@fluentui/react-components";
+import {
+  BoxMultiple24Regular,
+  ClothesHanger24Regular,
+  Cube24Regular,
+  Folder24Regular,
+  Home24Regular,
+  ImageMultiple24Regular,
+  Navigation24Regular,
+  PaintBrush24Regular,
+  PlugConnected24Regular,
+  Settings24Regular,
+  ShieldError24Regular,
+} from "@fluentui/react-icons";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { I18nContext, Key, makeT, resolveLang, useI18n } from "./i18n";
+import { buildTheme } from "./theme";
+import { AppStateProvider, Notify, PageId, useApp } from "./state";
+import { JobsBar } from "./components/JobsBar";
+import { HomePage } from "./pages/Home";
+import { ProjectsPage } from "./pages/Projects";
+import { ClothingPage } from "./pages/Clothing";
+import { TexturesPage } from "./pages/Textures";
+import { ValidationPage } from "./pages/Validation";
+import { SettingsPage } from "./pages/Settings";
+import { PlannedPage } from "./pages/Planned";
+import { BuilderPage } from "./pages/Builder";
+import { JobInfo } from "./api";
+
+const NAV: { id: PageId; key: Key; icon: ReactElement; footer?: boolean }[] = [
+  { id: "home", key: "nav.home", icon: <Home24Regular /> },
+  { id: "projects", key: "nav.projects", icon: <Folder24Regular /> },
+  { id: "clothing", key: "nav.clothing", icon: <ClothesHanger24Regular /> },
+  { id: "textures", key: "nav.textures", icon: <ImageMultiple24Regular /> },
+  { id: "studio", key: "nav.studio", icon: <PaintBrush24Regular /> },
+  { id: "preview", key: "nav.preview", icon: <Cube24Regular /> },
+  { id: "validation", key: "nav.validation", icon: <ShieldError24Regular /> },
+  { id: "builder", key: "nav.builder", icon: <BoxMultiple24Regular /> },
+  { id: "integrations", key: "nav.integrations", icon: <PlugConnected24Regular /> },
+  { id: "settings", key: "nav.settings", icon: <Settings24Regular />, footer: true },
+];
+
+function useSystemDark(): boolean {
+  const q = "(prefers-color-scheme: dark)";
+  const [dark, setDark] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const h = () => setDark(m.matches);
+    m.addEventListener("change", h);
+    return () => m.removeEventListener("change", h);
+  }, []);
+  return dark;
+}
+
+export default function App() {
+  const toasterId = useId("toaster");
+  const { dispatchToast } = useToastController(toasterId);
+  const notify: Notify = useCallback(
+    (intent, title, body) =>
+      dispatchToast(
+        <Toast>
+          <ToastTitle>{title}</ToastTitle>
+          {body && <ToastBody>{body}</ToastBody>}
+        </Toast>,
+        { intent, timeout: intent === "error" ? 8000 : 4000 },
+      ),
+    [dispatchToast],
+  );
+  const [lastJob, setLastJob] = useState<JobInfo | null>(null);
+  return (
+    <AppStateProvider notify={notify} onJobFinished={setLastJob}>
+      <Themed toasterId={toasterId} lastJob={lastJob} />
+    </AppStateProvider>
+  );
+}
+
+function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | null }) {
+  const app = useApp();
+  const systemDark = useSystemDark();
+  const pref = app.settings?.theme ?? "system";
+  const dark = pref === "system" ? systemDark : pref === "dark";
+  const theme = useMemo(() => buildTheme(app.appInfo?.accentColor ?? null, dark), [app.appInfo?.accentColor, dark]);
+  const lang = resolveLang(app.settings?.language ?? "system");
+  const t = useMemo(() => makeT(lang), [lang]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.documentElement.lang = lang;
+    document.documentElement.style.setProperty("--accent", theme.colorBrandBackground);
+    // Keeps the native title bar / Mica in sync with the chosen theme.
+    getCurrentWindow()
+      .setTheme(pref === "system" ? null : dark ? "dark" : "light")
+      .catch(() => {});
+  }, [dark, lang, theme, pref]);
+
+  // Job completion toasts
+  useEffect(() => {
+    if (!lastJob) return;
+    const title =
+      lastJob.kind === "import" ? t("jobs.import") : lastJob.kind === "merge" ? t("jobs.merge") : t("jobs.validate");
+    if (lastJob.status === "completed") {
+      let body: string | undefined;
+      if (lastJob.kind === "import" && lastJob.result) {
+        const r = lastJob.result.import;
+        body = t("jobs.importResult", {
+          files: r.filesProcessed,
+          unchanged: r.filesUnchanged,
+          items: r.items,
+          issues: lastJob.result.validation?.total ?? 0,
+        });
+      }
+      if (lastJob.kind === "merge" && lastJob.result) {
+        const r = lastJob.result;
+        body = t("jobs.mergeResult", { items: r.items, files: r.filesWritten, backup: r.backupDir });
+      }
+      app.notify("success", t("jobs.completed", { title }), body);
+    } else if (lastJob.status === "failed") {
+      app.notify("error", t("jobs.failed", { title }), lastJob.error ?? undefined);
+    } else if (lastJob.status === "cancelled") {
+      app.notify("info", t("jobs.cancelled", { title }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastJob]);
+
+  return (
+    <I18nContext.Provider value={{ t, lang }}>
+      <FluentProvider theme={theme} style={{ background: "transparent", height: "100%" }}>
+        <Shell />
+        <Toaster toasterId={toasterId} position="bottom-end" />
+      </FluentProvider>
+    </I18nContext.Provider>
+  );
+}
+
+function Shell() {
+  const app = useApp();
+  const { t } = useI18n();
+  const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1000);
+  const [dragging, setDragging] = useState(false);
+
+  // Native drag & drop of files/folders onto the window → import.
+  useEffect(() => {
+    const un = getCurrentWebview().onDragDropEvent((ev) => {
+      const p = ev.payload;
+      if (p.type === "enter" || p.type === "over") setDragging(true);
+      else if (p.type === "leave") setDragging(false);
+      else if (p.type === "drop") {
+        setDragging(false);
+        if (!app.project) {
+          app.notify("warning", t("common.noProject"), t("common.noProjectHint"));
+          return;
+        }
+        app.importPaths(p.paths);
+      }
+    });
+    return () => {
+      un.then((f) => f());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.project, app.importPaths]);
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 900) setCollapsed(true);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const renderItem = (n: (typeof NAV)[number]) => {
+    const btn = (
+      <button
+        key={n.id}
+        className={"nav-item" + (app.page === n.id ? " selected" : "")}
+        onClick={() => app.navigate(n.id)}
+        aria-current={app.page === n.id ? "page" : undefined}
+      >
+        {n.icon}
+        {!collapsed && <span>{t(n.key)}</span>}
+      </button>
+    );
+    return collapsed ? (
+      <Tooltip key={n.id} content={t(n.key)} relationship="label" positioning="after">
+        {btn}
+      </Tooltip>
+    ) : (
+      btn
+    );
+  };
+
+  return (
+    <div
+      className={"shell" + (dragging && app.project ? " dropzone-active" : "")}
+      data-drop-hint={t("home.dropHint")}
+    >
+      <nav className="nav" style={{ width: collapsed ? 48 : 280 }} aria-label="Navigation">
+        <Tooltip content={t("nav.collapse")} relationship="label" positioning="after">
+          <button className="nav-item" onClick={() => setCollapsed((c) => !c)} aria-expanded={!collapsed}>
+            <Navigation24Regular />
+          </button>
+        </Tooltip>
+        {NAV.filter((n) => !n.footer).map(renderItem)}
+        <div className="nav-spacer" />
+        {NAV.filter((n) => n.footer).map(renderItem)}
+      </nav>
+      <main className="content">
+        <JobsBar />
+        <PageView page={app.page} />
+      </main>
+    </div>
+  );
+}
+
+function PageView({ page }: { page: PageId }) {
+  switch (page) {
+    case "home":
+      return <HomePage key="home" />;
+    case "projects":
+      return <ProjectsPage key="projects" />;
+    case "clothing":
+      return <ClothingPage key="clothing" />;
+    case "textures":
+      return <TexturesPage key="textures" />;
+    case "validation":
+      return <ValidationPage key="validation" />;
+    case "settings":
+      return <SettingsPage key="settings" />;
+    case "studio":
+      return <PlannedPage key="studio" kind="studio" milestone={4} />;
+    case "preview":
+      return <PlannedPage key="preview" kind="preview" milestone={4} />;
+    case "builder":
+      return <BuilderPage />;
+    case "integrations":
+      return <PlannedPage key="integrations" kind="integrations" milestone={5} />;
+  }
+}

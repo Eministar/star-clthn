@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "app/src/styles.css"
+        ],
+        "createdAt": "2026-12-08T14:32:47.800Z",
+        "reason": "assistant decision: the 3px accent pill on selected nav items and list rows is the WinUI NavigationView/ListView selection indicator, which the brief requires (authentic Windows 11 Fluent design)"
+      }
+    ]
+  }
+}

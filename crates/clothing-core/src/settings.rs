@@ -1,0 +1,109 @@
+use crate::error::Result;
+use crate::fsutil;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    /// `system`, `de` or `en`
+    pub language: String,
+    /// `system`, `light` or `dark`
+    pub theme: String,
+    /// Worker threads for file processing, 0 = automatic.
+    pub worker_threads: usize,
+    /// Textures larger than this edge length are reported as optimisation.
+    pub max_texture_size: u32,
+    /// Create a database backup when opening a project if the last one is older (hours).
+    pub auto_backup_hours: u32,
+    /// Number of automatic backups to keep.
+    pub backups_to_keep: usize,
+    /// Default folder for new projects.
+    pub projects_dir: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            language: "system".into(),
+            theme: "system".into(),
+            worker_threads: 0,
+            max_texture_size: 2048,
+            auto_backup_hours: 24,
+            backups_to_keep: 20,
+            projects_dir: None,
+        }
+    }
+}
+
+impl Settings {
+    pub fn effective_workers(&self) -> usize {
+        if self.worker_threads > 0 {
+            return self.worker_threads.min(64);
+        }
+        // Leave headroom for the UI; I/O bound work rarely benefits from > 8 threads.
+        std::thread::available_parallelism().map(|n| n.get().saturating_sub(1)).unwrap_or(2).clamp(1, 8)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct AppPaths {
+    pub data_dir: PathBuf,
+}
+
+impl AppPaths {
+    pub fn default_location() -> Self {
+        let base = dirs::data_dir().unwrap_or_else(std::env::temp_dir);
+        Self { data_dir: base.join("StarClothingManager") }
+    }
+    pub fn at(dir: impl Into<PathBuf>) -> Self {
+        Self { data_dir: dir.into() }
+    }
+    pub fn settings_file(&self) -> PathBuf {
+        self.data_dir.join("settings.json")
+    }
+    pub fn recent_file(&self) -> PathBuf {
+        self.data_dir.join("recent-projects.json")
+    }
+    pub fn logs_dir(&self) -> PathBuf {
+        self.data_dir.join("logs")
+    }
+    pub fn default_projects_dir(&self) -> PathBuf {
+        dirs::document_dir().unwrap_or_else(|| self.data_dir.clone()).join("Clothing Projects")
+    }
+}
+
+pub fn load(path: &Path) -> Settings {
+    fsutil::read_json(path).unwrap_or_default()
+}
+
+pub fn save(path: &Path, s: &Settings) -> Result<()> {
+    fsutil::write_json_atomic(path, s)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct RecentProjects {
+    pub entries: Vec<RecentEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentEntry {
+    pub path: String,
+    pub name: String,
+    pub last_opened: String,
+}
+
+impl RecentProjects {
+    pub fn touch(&mut self, path: &str, name: &str) {
+        self.entries.retain(|e| !e.path.eq_ignore_ascii_case(path));
+        self.entries.insert(
+            0,
+            RecentEntry { path: path.into(), name: name.into(), last_opened: chrono::Utc::now().to_rfc3339() },
+        );
+        self.entries.truncate(30);
+    }
+    pub fn remove(&mut self, path: &str) {
+        self.entries.retain(|e| !e.path.eq_ignore_ascii_case(path));
+    }
+}

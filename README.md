@@ -1,0 +1,45 @@
+# STAR Clothing Manager
+
+Native Windows-11-Anwendung zur Verwaltung, Analyse und (künftig) Bearbeitung und Erstellung von FiveM-Clothing-Packs. Ausgelegt auf sehr große Packs (> 10.000 Modelle, > 100.000 Texturen). Vollständig lokal: kein Konto, keine Cloud, keine Telemetrie.
+
+- Kernlogik in Rust (`crates/`), Oberfläche mit Tauri 2 + Fluent UI v9 (Mica, Akzentfarbe, Hell/Dunkel, Deutsch/Englisch).
+- Architektur und Machbarkeit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Was funktioniert und was nicht: [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
+- Lizenzen: [docs/LICENSES.md](docs/LICENSES.md)
+
+## Voraussetzungen
+
+- Windows 11 (WebView2 ist vorinstalliert)
+- Rust (stable, MSVC) und Node.js ≥ 20
+
+## Entwickeln
+
+```powershell
+cd app
+npm install
+npx tauri dev
+```
+
+## Tests und Benchmark
+
+```powershell
+cargo test --workspace
+cargo run --release -p clothing-core --example bench_import -- 10000 10
+```
+
+## Release-Build (Installer)
+
+```powershell
+cd app
+npx tauri build
+```
+
+## Meilensteine
+
+| # | Inhalt | Status |
+|---|---|---|
+| 1 | Foundation: Workspace, Core Engine, UI, Navigation, Projekte, SQLite, Jobs, Logging | fertig |
+| 2 | Clothing Core: Import, Namensschema, YTD-Lesen, Zuordnung, Kategorien | teilweise – YTD/YMT-Schreiben offen |
+| 3 | Fehlerkorrektur, Kompression, Builder, Splitting | offen (Analyse bereits fertig) |
+| 4 | Texture Studio, 3D-Vorschau, Thumbnails | offen |
+| 5 | MCP-Server, Git/GitHub/LFS, Plugins | offen |

@@ -1,0 +1,11 @@
+[package]
+name = "gta-formats"
+description = "Readers for GTA V / RAGE resource formats used by ped clothing (RSC7, YTD, naming, fxmanifest)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+flate2.workspace = true

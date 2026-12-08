@@ -1,0 +1,302 @@
+// Typed wrappers around the Tauri commands exposed by src-tauri/src/lib.rs.
+import { invoke } from "@tauri-apps/api/core";
+
+export interface ApiError {
+  code: string;
+  message: string;
+}
+
+export function errorMessage(e: unknown): string {
+  if (e && typeof e === "object" && "message" in e) return String((e as ApiError).message);
+  return String(e);
+}
+
+export interface AppInfo {
+  version: string;
+  dataDir: string;
+  logsDir: string;
+  defaultProjectsDir: string;
+  accentColor: string | null;
+}
+
+export interface Settings {
+  language: "system" | "de" | "en";
+  theme: "system" | "light" | "dark";
+  workerThreads: number;
+  maxTextureSize: number;
+  autoBackupHours: number;
+  backupsToKeep: number;
+  projectsDir: string | null;
+}
+
+export interface RecentProject {
+  path: string;
+  name: string;
+  lastOpened: string;
+  exists: boolean;
+}
+
+export interface ProjectInfo {
+  id: string;
+  name: string;
+  path: string;
+  createdAt: string;
+  updatedAt: string;
+  sources: number;
+  files: number;
+  items: number;
+  textureFiles: number;
+  drawableFiles: number;
+  issues: [number, number, number, number, number];
+  indexedBytes: number;
+  databaseBytes: number;
+  lastImport: string | null;
+  lastValidation: string | null;
+}
+
+export interface BackupInfo {
+  fileName: string;
+  createdAt: string;
+  reason: string;
+  bytes: number;
+}
+
+export type JobStatus = "running" | "completed" | "failed" | "cancelled";
+
+export interface JobInfo {
+  id: number;
+  kind: string;
+  title: string;
+  status: JobStatus;
+  phase: string;
+  done: number;
+  total: number;
+  error: string | null;
+  result: any;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface Page<T> {
+  total: number;
+  offset: number;
+  rows: T[];
+}
+
+export interface ItemFilter {
+  search?: string;
+  gender?: string;
+  kind?: string;
+  slotCode?: string;
+  sourceId?: number;
+  withIssues?: boolean;
+}
+
+export interface ItemRow {
+  id: number;
+  sourceId: number;
+  sourceName: string;
+  ped: string;
+  gender: "male" | "female" | null;
+  kind: "component" | "prop";
+  slotIndex: number;
+  slotCode: string;
+  collection: string;
+  drawable: number;
+  variant: string | null;
+  label: string | null;
+  hasModel: boolean;
+  hasPhysics: boolean;
+  textureCount: number;
+  issueCount: number;
+  worstSeverity: number | null;
+}
+
+export interface FileRow {
+  id: number;
+  sourceId: number;
+  absPath: string;
+  relPath: string;
+  fileName: string;
+  ext: string;
+  size: number;
+  hash: string | null;
+  inStream: boolean;
+  rscVersion: number | null;
+  parseOk: boolean;
+  parseError: string | null;
+  nameOk: boolean;
+  nameError: string | null;
+  canonicalName: string | null;
+  role: string | null;
+  textureLetter: string | null;
+  race: string | null;
+  itemId: number | null;
+}
+
+export interface InnerTexture {
+  name: string;
+  width: number;
+  height: number;
+  format: string;
+  compressed: boolean;
+  levels: number;
+  dataSize: number | null;
+}
+
+export interface IssueRow {
+  id: number;
+  severity: number;
+  code: string;
+  params: Record<string, any>;
+  message: string;
+  suggestion: string;
+  itemId: number | null;
+  fileIds: number[];
+}
+
+export interface ItemDetail {
+  item: ItemRow;
+  drawables: FileRow[];
+  physics: FileRow[];
+  variations: { file: FileRow; textures: InnerTexture[] }[];
+  issues: IssueRow[];
+}
+
+export interface TextureFilter {
+  search?: string;
+  format?: string;
+  problem?: string;
+  maxSize?: number;
+}
+
+export interface TextureRow {
+  textureId: number;
+  fileId: number;
+  fileName: string;
+  absPath: string;
+  itemId: number | null;
+  textureLetter: string | null;
+  name: string;
+  width: number;
+  height: number;
+  format: string;
+  compressed: boolean;
+  levels: number;
+  dataSize: number | null;
+  fileSize: number;
+}
+
+export interface SourceRow {
+  id: number;
+  rootPath: string;
+  resourceName: string;
+  manifestKind: "fxmanifest" | "legacy" | "none";
+  manifest: { fxVersion?: string; dataFiles: { kind: string; path: string }[] } | null;
+  importedAt: string;
+  files: number;
+  items: number;
+  bytes: number;
+}
+
+export interface IssueGroup {
+  severity: number;
+  code: string;
+  count: number;
+}
+
+export interface MergeTarget {
+  gender: "male" | "female";
+  ped: string;
+  collection: string;
+  ymtPath: string;
+  ymtHash: string;
+  componentDir: string;
+  propDir: string;
+  components: [number, number, number][];
+}
+
+export interface MergeItem {
+  gender: "male" | "female";
+  kind: string;
+  slotCode: string;
+  slotIndex: number;
+  sourceName: string;
+  sourceDrawable: number;
+  newDrawable: number;
+  textures: number;
+  propMask: number;
+  ownsCloth: boolean;
+  files: { from: string; to: string; role: string }[];
+}
+
+export interface MergePlan {
+  source: string;
+  target: string;
+  targets: MergeTarget[];
+  items: MergeItem[];
+  warnings: string[];
+  errors: string[];
+}
+
+export interface MergeHistoryEntry {
+  backupDir: string;
+  createdAt: string;
+  target: string;
+  files: number;
+}
+
+export const api = {
+  appInfo: () => invoke<AppInfo>("app_info"),
+  getSettings: () => invoke<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
+  recentProjects: () => invoke<RecentProject[]>("recent_projects"),
+  forgetRecent: (path: string) => invoke<void>("forget_recent", { path }),
+  createProject: (name: string, parent?: string) =>
+    invoke<ProjectInfo>("create_project", { name, parent: parent ?? null }),
+  openProject: (path: string) => invoke<ProjectInfo>("open_project", { path }),
+  closeProject: () => invoke<void>("close_project"),
+  projectInfo: () => invoke<ProjectInfo | null>("project_info"),
+  renameProject: (name: string) => invoke<ProjectInfo>("rename_project", { name }),
+  duplicateProject: (name: string) => invoke<string>("duplicate_project", { name }),
+  listBackups: () => invoke<BackupInfo[]>("list_backups"),
+  createBackup: () => invoke<BackupInfo>("create_backup"),
+  restoreBackup: (fileName: string) => invoke<ProjectInfo>("restore_backup", { fileName }),
+  startImport: (paths: string[]) => invoke<number>("start_import", { paths }),
+  startValidation: () => invoke<number>("start_validation"),
+  listJobs: () => invoke<JobInfo[]>("list_jobs"),
+  cancelJob: (id: number) => invoke<boolean>("cancel_job", { id }),
+  listItems: (filter: ItemFilter, offset: number, limit: number) =>
+    invoke<Page<ItemRow>>("list_items", { filter, offset, limit }),
+  getItem: (id: number) => invoke<ItemDetail>("get_item", { id }),
+  setItemLabel: (id: number, label: string | null) => invoke<void>("set_item_label", { id, label }),
+  listTextures: (filter: TextureFilter, offset: number, limit: number) =>
+    invoke<Page<TextureRow>>("list_textures", { filter, offset, limit }),
+  textureFormats: () => invoke<[string, number][]>("texture_formats"),
+  listSources: () => invoke<SourceRow[]>("list_sources"),
+  removeSource: (id: number) => invoke<void>("remove_source", { id }),
+  listIssues: (severity: number | null, code: string | null, offset: number, limit: number) =>
+    invoke<Page<IssueRow>>("list_issues", { severity, code, offset, limit }),
+  issueGroups: () => invoke<IssueGroup[]>("issue_groups"),
+  filePath: (id: number) => invoke<string>("file_path", { id }),
+  planMerge: (source: string, target: string) => invoke<MergePlan>("plan_merge", { source, target }),
+  startMerge: (plan: MergePlan) => invoke<number>("start_merge", { plan }),
+  mergeHistory: () => invoke<MergeHistoryEntry[]>("merge_history"),
+  undoMerge: (backupDir: string) => invoke<number>("undo_merge", { backupDir }),
+};
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
+}
+
+export function itemName(i: Pick<ItemRow, "slotCode" | "drawable">): string {
+  return `${i.slotCode}_${String(i.drawable).padStart(3, "0")}`;
+}

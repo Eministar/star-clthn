@@ -1,0 +1,7 @@
+generated 110000 files in 45.07s
+initial import (8 workers): 12.81s  (8585 files/s, 10000 items)
+validation: 992.85ms (4 issues)
+incremental re-import (no changes): 3.80s (110000 unchanged)
+paged item query (offset 5000, 100 rows of 10000): 8.63ms
+search query (10 hits): 6.49ms
+database size: 81 MB
