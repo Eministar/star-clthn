@@ -27,6 +27,7 @@ export interface Settings {
   autoBackupHours: number;
   backupsToKeep: number;
   projectsDir: string | null;
+  watchSources: boolean;
 }
 
 export interface RecentProject {
@@ -445,6 +446,7 @@ export const api = {
   mergeHistory: () => invoke<MergeHistoryEntry[]>("merge_history"),
   planFixes: (level: FixLevel) => invoke<FixPlan>("plan_fixes", { level }),
   startFixes: (plan: FixPlan) => invoke<number>("start_fixes", { plan }),
+  watchStatus: () => invoke<{ enabled: boolean; active: boolean; folders: number }>("watch_status"),
   exportReport: (path: string) => invoke<void>("export_report", { path }),
   fixHistory: () => invoke<FixHistoryEntry[]>("fix_history"),
   startUndoFixes: (backupDir: string) => invoke<number>("start_undo_fixes", { backupDir }),

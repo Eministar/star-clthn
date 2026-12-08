@@ -42,7 +42,7 @@ STAR_CLTHN/
 ├─ crates/
 │  ├─ gta-formats/      Formate: naming, rsc7, ytd (+ ytd_write), ymt, meta, texture_format, fxmanifest (keine I/O-, DB- oder UI-Abhängigkeiten)
 │  ├─ texture-tools/    Bildimport, BC-Kompression, Mipmaps, Dekodierung, DDS/PNG (nutzt gta-formats)
-│  └─ clothing-core/    Engine: project, db, import, catalog, validate, jobs, settings, fsutil, merge, shopmeta, testkit, texstudio
+│  └─ clothing-core/    Engine: project, db, import, catalog, validate, jobs, settings, fsutil, merge, shopmeta, testkit, texstudio, fixes, report, watch
 │     ├─ tests/         Integrationstests (synthetische Resources)
 │     └─ examples/      bench_import (reproduzierbarer Performance-Test)
 ├─ app/

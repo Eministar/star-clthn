@@ -68,7 +68,14 @@ fn get_settings(s: State<AppState>) -> Settings {
 
 #[tauri::command]
 fn save_settings(s: State<AppState>, settings: Settings) -> Res<Settings> {
-    map(s.engine.update_settings(settings))
+    let r = s.engine.update_settings(settings);
+    s.engine.refresh_watch();
+    map(r)
+}
+
+#[tauri::command]
+fn watch_status(s: State<AppState>) -> Res<Value> {
+    json(Ok(s.engine.watch_status()))
 }
 
 #[tauri::command]
@@ -83,12 +90,16 @@ fn forget_recent(s: State<AppState>, path: String) -> Res<()> {
 
 #[tauri::command]
 async fn create_project(s: State<'_, AppState>, parent: Option<String>, name: String) -> Res<Value> {
-    json(s.engine.create_project(parent.as_deref(), &name))
+    let r = s.engine.create_project(parent.as_deref(), &name);
+    s.engine.refresh_watch();
+    json(r)
 }
 
 #[tauri::command]
 async fn open_project(s: State<'_, AppState>, path: String) -> Res<Value> {
-    json(s.engine.open_project(&path))
+    let r = s.engine.open_project(&path);
+    s.engine.refresh_watch();
+    json(r)
 }
 
 #[tauri::command]
@@ -333,7 +344,9 @@ async fn list_sources(s: State<'_, AppState>) -> Res<Value> {
 
 #[tauri::command]
 async fn remove_source(s: State<'_, AppState>, id: i64) -> Res<()> {
-    map(s.engine.remove_source(id))
+    let r = s.engine.remove_source(id);
+    s.engine.refresh_watch();
+    map(r)
 }
 
 #[tauri::command]
@@ -381,8 +394,17 @@ pub fn run() {
         .manage(AppState { engine: engine.clone() })
         .setup(move |app| {
             let handle = app.handle().clone();
+            let weak = Arc::downgrade(&engine);
             engine.jobs.set_sink(Arc::new(move |job| {
                 let _ = handle.emit("job-update", job);
+                // new or removed sources: watch the current set of folders
+                if job.kind == "import" && job.status == clothing_core::jobs::JobStatus::Completed {
+                    if let Some(e) = weak.upgrade() {
+                        std::thread::spawn(move || {
+                            e.refresh_watch();
+                        });
+                    }
+                }
             }));
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("STAR Clothing Manager");
@@ -446,7 +468,8 @@ pub fn run() {
             start_fixes,
             fix_history,
             start_undo_fixes,
-            export_report
+            export_report,
+            watch_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

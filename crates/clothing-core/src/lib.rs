@@ -19,6 +19,7 @@ pub mod shopmeta;
 pub mod testkit;
 pub mod texstudio;
 pub mod validate;
+pub mod watch;
 
 pub use engine::Engine;
 pub use gta_formats;

@@ -20,6 +20,7 @@ uuid.workspace = true
 chrono.workspace = true
 tracing.workspace = true
 dirs.workspace = true
+notify = { version = "8", default-features = false, features = ["macos_kqueue"] }
 
 [dev-dependencies]
 tempfile.workspace = true
