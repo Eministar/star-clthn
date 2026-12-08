@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { Badge, Button, MessageBar, MessageBarBody, Radio, RadioGroup, Spinner } from "@fluentui/react-components";
 import { ArrowUndo20Regular, Wrench20Regular } from "@fluentui/react-icons";
 import { api, errorMessage, FixHistoryEntry, FixLevel, FixPlan, formatBytes } from "../api";
@@ -55,6 +56,7 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
     }
   };
   const undo = async (h: FixHistoryEntry) => {
+    if (!(await ask(t("fix.undoConfirm", { n: h.files }), { title: t("fix.undo"), kind: "warning" }))) return;
     try {
       await api.startUndoFixes(h.backupDir);
     } catch (e) {
@@ -121,7 +123,7 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
                 {plan.actions.length > SHOWN && <div className="muted" style={{ padding: 8 }}>+ {plan.actions.length - SHOWN}</div>}
               </div>
               {!confirm ? (
-                <div>
+                <div style={{ marginTop: 4 }}>
                   <Button appearance="primary" disabled={busy} onClick={() => setConfirm(true)}>
                     {t("fix.execute")}
                   </Button>
