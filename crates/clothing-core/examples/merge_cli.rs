@@ -1,4 +1,6 @@
-//! `cargo run -p clothing-core --example merge_cli -- <source> <target> [--execute <backup_root>] [--undo <backup_dir>]`
+//! `cargo run -p clothing-core --example merge_cli -- <source> <target> [--execute <backup_root>]`
+//! `... -- --undo <backup_dir>`
+//! `... -- --tex <target> <male|female> <slot code> <drawable> <backup_root|-> <file.ytd>...`
 use clothing_core::jobs::JobCtx;
 use clothing_core::merge;
 use std::path::Path;
@@ -9,19 +11,28 @@ fn main() {
         println!("removed {:?}", merge::undo_merge(Path::new(&a[1])));
         return;
     }
-    let plan = merge::plan_merge(Path::new(&a[0]), Path::new(&a[1])).expect("plan");
+    let (plan, exec_root) = if a[0] == "--tex" {
+        let g = if a[2] == "male" { gta_formats::naming::Gender::Male } else { gta_formats::naming::Gender::Female };
+        let slot = gta_formats::naming::Slot::from_code(&a[3]).expect("slot");
+        let files: Vec<std::path::PathBuf> = a[6..].iter().map(Into::into).collect();
+        let p = merge::plan_add_textures(Path::new(&a[1]), g, slot.kind, slot.index, a[4].parse().unwrap(), &files).expect("plan");
+        (p, (a[5] != "-").then(|| a[5].clone()))
+    } else {
+        let p = merge::plan_merge(Path::new(&a[0]), Path::new(&a[1])).expect("plan");
+        (p, (a.get(2).map(|s| s == "--execute").unwrap_or(false)).then(|| a[3].clone()))
+    };
     for t in &plan.targets {
         println!("target {:?} {} -> {}", t.gender, t.collection, t.component_dir);
     }
     for it in &plan.items {
-        println!("{:?} {} {} -> {} ({} tex, mask {}, cloth {})", it.gender, it.slot_code, it.source_drawable, it.new_drawable, it.textures, it.prop_mask, it.owns_cloth);
+        println!("{:?} {:?} {} {} -> {} ({} tex from {}, ids {:?}, mask {}, cloth {})", it.mode, it.gender, it.slot_code, it.source_drawable, it.new_drawable, it.textures, it.first_texture, it.tex_ids, it.prop_mask, it.owns_cloth);
         for f in &it.files {
             println!("   {} -> {}", Path::new(&f.from).file_name().unwrap().to_string_lossy(), f.to);
         }
     }
     println!("warnings: {:#?}\nerrors: {:#?}", plan.warnings, plan.errors);
-    if a.get(2).map(|s| s == "--execute").unwrap_or(false) {
-        let r = merge::execute_merge(&plan, Path::new(&a[3]), &JobCtx::detached());
+    if let Some(root) = exec_root {
+        let r = merge::execute_merge(&plan, Path::new(&root), &JobCtx::detached());
         println!("{r:#?}");
     }
 }

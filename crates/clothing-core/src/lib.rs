@@ -16,4 +16,5 @@ pub mod settings;
 pub mod validate;
 
 pub use engine::Engine;
+pub use gta_formats;
 pub use error::{CoreError, Result};

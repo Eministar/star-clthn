@@ -49,13 +49,14 @@ fn append_drawable_and_prop() {
         let Ok(mut info) = PedVariationInfo::parse(&bytes) else { continue };
         let before = info.drawable_count(11);
         let total_before: usize = info.comp_infos.len();
-        let idx = info.add_drawable(11, 3, 1, false).unwrap();
+        let idx = info.add_drawable(11, &[0, 0, 1], 1, false).unwrap();
         assert_eq!(idx, before);
         let pidx = info.add_prop(0, 2).unwrap();
         let written = info.to_bytes().unwrap();
         let re = PedVariationInfo::parse(&written).unwrap();
         assert_eq!(re.drawable_count(11), before + 1);
         assert_eq!(re.drawable(11, idx).unwrap().textures.len(), 3);
+        assert_eq!(re.drawable(11, idx).unwrap().textures[2][0], 1, "race id");
         assert_eq!(re.comp_infos.len(), total_before + 1);
         assert_eq!(re.prop_count(0), pidx + 1);
         // compInfos stay sorted by (component, drawable)
@@ -66,6 +67,43 @@ fn append_drawable_and_prop() {
         // existing drawables unchanged
         for d in 0..before {
             assert_eq!(re.drawable(11, d), info.drawable(11, d));
+        }
+    }
+}
+
+#[test]
+fn append_textures_to_existing() {
+    for p in samples() {
+        let bytes = std::fs::read(&p).unwrap();
+        let Ok(mut info) = PedVariationInfo::parse(&bytes) else { continue };
+        let orig = info.clone();
+        let n = info.drawable(11, 0).unwrap().textures.len();
+        assert_eq!(info.add_textures(11, 0, &[0, 1]).unwrap(), n);
+        assert!(info.add_textures(11, 0, &[0; 27]).is_err());
+        assert!(info.add_textures(11, 9999, &[0]).is_err());
+        let prop = info.anchors.first().filter(|a| !a.props.is_empty()).map(|a| a.anchor_id() as u8);
+        let prop_before = prop.and_then(|a| info.prop_texture_count(a, 0));
+        if let (Some(a), Some(pb)) = (prop, prop_before) {
+            if pb < 26 {
+                assert_eq!(info.add_prop_textures(a, 0, 1).unwrap(), pb);
+            }
+        }
+        let re = PedVariationInfo::parse(&info.to_bytes().unwrap()).unwrap();
+        let d = re.drawable(11, 0).unwrap();
+        assert_eq!(d.textures.len(), n + 2);
+        assert_eq!(d.textures[n][0], 0);
+        assert_eq!(d.textures[n + 1][0], 1);
+        assert_eq!(d.textures[n][1], d.textures[n - 1][1]);
+        assert_eq!(re.comp_infos, orig.comp_infos);
+        for i in 1..orig.drawable_count(11) {
+            assert_eq!(re.drawable(11, i), orig.drawable(11, i));
+        }
+        if let (Some(a), Some(pb)) = (prop, prop_before) {
+            if pb < 26 {
+                assert_eq!(re.prop_texture_count(a, 0), Some(pb + 1));
+                let anchor = re.anchors.iter().find(|x| x.anchor_id() == a as u32).unwrap();
+                assert_eq!(anchor.props[0] as usize, pb + 1);
+            }
         }
     }
 }

@@ -142,6 +142,24 @@ async fn plan_merge(s: State<'_, AppState>, source: String, target: String) -> R
 }
 
 #[tauri::command]
+async fn pack_info(s: State<'_, AppState>, target: String) -> Res<Value> {
+    json(s.engine.pack_info(&target).map(|(targets, errors)| serde_json::json!({ "targets": targets, "errors": errors })))
+}
+
+#[tauri::command]
+async fn plan_add_textures(
+    s: State<'_, AppState>,
+    target: String,
+    gender: clothing_core::gta_formats::naming::Gender,
+    kind: clothing_core::gta_formats::naming::SlotKind,
+    slot_index: u8,
+    drawable: usize,
+    files: Vec<String>,
+) -> Res<Value> {
+    json(s.engine.plan_add_textures(&target, gender, kind, slot_index, drawable, files))
+}
+
+#[tauri::command]
 fn start_merge(s: State<AppState>, plan: clothing_core::merge::MergePlan) -> Res<u64> {
     map(s.engine.start_merge(plan))
 }
@@ -284,6 +302,8 @@ pub fn run() {
             issue_groups,
             file_path,
             plan_merge,
+            pack_info,
+            plan_add_textures,
             start_merge,
             merge_history,
             undo_merge

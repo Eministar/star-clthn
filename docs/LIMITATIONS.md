@@ -10,6 +10,8 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 - RSC7-Integritätsprüfung für YDD/YTD/YLD/YMT, YTD-Texturliste (Name, Größe, Format, Mips).
 - Fehleranalyse mit 24 Problemcodes in 5 Schweregraden, Lösungsvorschlag je Problem.
 - **Kleidung an ein Pack anhängen** (Resource Builder): Quelle (Dateien + XML- oder binäre YMT) wird ans Ende eines Addon-Packs mit binärer YMT übernommen – neue Nummern, umbenannte Dateien, YMT-Einträge (CPedVariationInfo, Komponenten und Props), Vorschau, Bestätigung, YMT-Sicherung, Rollback bei Fehlern, Rückgängig. Getestet an einer Kopie eines echten Durty-Packs (799 YDD); die geschriebene YMT wird vor dem Speichern neu eingelesen und geprüft. **Im Spiel noch nicht bestätigt** – der erste FiveM-Test steht aus.
+- **Texturen zu einem bestehenden Teil hinzufügen** (Resource Builder, Tab „Texturen hinzufügen“): fertige .ytd-Dateien werden als nächste Buchstaben angehängt (Komponenten und Props), Rassen-Suffix und `texId` werden vom Teil übernommen (`uni` = 0, `whi` = 1 – an 3.076 echten Texturen geprüft). Gleiche Sicherung/Rückgängig wie beim Anhängen. Im Spiel noch nicht bestätigt.
+- Rückgängig ist reihenfolgesicher: Eine ältere Zusammenführung lässt sich nicht zurücknehmen, solange eine neuere dieselbe YMT verändert hat.
 - Binäre YMT lesen/schreiben: alle 9 Datenblöcke echter YMTs bleiben nach Roundtrip byteidentisch.
 - UI: Navigation, Kleidungsliste und Texturliste virtualisiert (getestet mit 10.000 Items / 100.000 Texturen), Filter, Suche, Detailansicht, eigene Bezeichnungen, native Kontextmenüs/Dialoge, Drag-and-drop, Hell/Dunkel/Akzentfarbe, Deutsch/Englisch.
 
@@ -17,7 +19,7 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 
 | Funktion | Status | Voraussetzung |
 |---|---|---|
-| Texturvarianten hinzufügen/ersetzen/löschen/umbenennen | nicht verfügbar (UI weist darauf hin) | YTD-Writer mit verifiziertem Page-Layout |
+| Texturvarianten ersetzen/löschen/umbenennen, Texturen *innerhalb* einer YTD bearbeiten | nicht verfügbar (Hinzufügen ganzer .ytd-Dateien geht) | YTD-Writer mit verifiziertem Page-Layout |
 | Dateien umbenennen / „Alle sicheren Fehler beheben“ | nicht verfügbar | Änderungs-Pipeline mit Vorschau + Bestätigung + Backup (Meilenstein 3) |
 | YMT neu erzeugen (Pack ohne YMT) | nicht verfügbar; Bearbeiten bestehender binärer YMTs geht | Schema-Vorlage ohne Spieldateien |
 | Anhängen: Shop-Meta / pedalternatevariations | werden nicht angepasst (für FiveM nicht nötig) | – |

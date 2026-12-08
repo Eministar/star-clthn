@@ -30,8 +30,32 @@ pub struct TargetCollection {
     pub ymt_hash: String,
     pub component_dir: String,
     pub prop_dir: String,
-    /// (component id, drawables) before the merge
+    /// (component id, drawables, textures) before the merge
     pub components: Vec<(u8, usize, usize)>,
+    /// (anchor id, props) before the merge
+    pub anchors: Vec<(u32, usize)>,
+}
+
+/// What a plan does with an item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ItemMode {
+    /// Append as a new drawable / prop.
+    New,
+    /// Append texture variations to the existing drawable / prop `new_drawable`.
+    AddTextures,
+}
+
+/// The input a plan was made from; used to re-check the plan before execution.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum MergeRequest {
+    /// Append every clothing item of a source folder.
+    #[serde(rename_all = "camelCase")]
+    Pack { source: String },
+    /// Append texture files (.ytd) to one existing drawable / prop.
+    #[serde(rename_all = "camelCase")]
+    Textures { gender: Gender, kind: SlotKind, slot_index: u8, drawable: usize, files: Vec<String> },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,7 +76,13 @@ pub struct PlannedItem {
     pub source_name: String,
     pub source_drawable: u16,
     pub new_drawable: usize,
+    /// Number of new texture variations.
     pub textures: usize,
+    /// Race id per new texture (components only; `CPVTextureData.texId`).
+    pub tex_ids: Vec<u8>,
+    pub mode: ItemMode,
+    /// Index of the first new texture (0 for new items).
+    pub first_texture: usize,
     pub prop_mask: u8,
     pub owns_cloth: bool,
     pub files: Vec<PlannedFile>,
@@ -61,6 +91,7 @@ pub struct PlannedItem {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MergePlan {
+    pub request: MergeRequest,
     pub source: String,
     pub target: String,
     pub targets: Vec<TargetCollection>,
@@ -87,6 +118,9 @@ struct BackupManifest {
     /// (original path, backup file name)
     ymts: Vec<(String, String)>,
     created_files: Vec<String>,
+    /// blake3 of each YMT right after the merge (same order as `ymts`).
+    #[serde(default)]
+    ymt_hashes_after: Vec<String>,
 }
 
 fn parse_ymt_name(file_name: &str) -> Option<(Gender, String, String)> {
@@ -172,6 +206,7 @@ fn load_targets(target: &Path, files: &[PathBuf], errors: &mut Vec<String>) -> V
                 component_dir: component_dir.display().to_string(),
                 prop_dir: prop_dir.display().to_string(),
                 components: ymt.summary().components,
+                anchors: ymt.summary().anchors,
             },
             ymt,
         });
@@ -306,6 +341,17 @@ pub fn plan_merge(source: &Path, target: &Path) -> Result<MergePlan> {
             errors.push(format!("{label}: {} Texturen (maximal 26)", letters.len()));
             continue;
         }
+        // Race id per letter (from the first file with that letter).
+        let tex_ids: Vec<u8> = letters
+            .iter()
+            .map(|l| {
+                let race = g.textures.iter().find(|(_, n)| n.texture_letter() == Some(*l)).and_then(|(_, n)| match &n.role {
+                    AssetRole::Texture { race, .. } => race.clone(),
+                    _ => None,
+                });
+                naming::race_id(race.as_deref())
+            })
+            .collect();
         let comp_id = slot_index;
         let (prop_mask, owns_cloth) = match kind {
             SlotKind::Component => {
@@ -317,7 +363,7 @@ pub fn plan_merge(source: &Path, target: &Path) -> Result<MergePlan> {
             SlotKind::Prop => (0, false),
         };
         let new_index = match kind {
-            SlotKind::Component => t.ymt.add_drawable(comp_id, letters.len(), prop_mask, owns_cloth),
+            SlotKind::Component => t.ymt.add_drawable(comp_id, &tex_ids, prop_mask, owns_cloth),
             SlotKind::Prop => t.ymt.add_prop(slot_index, letters.len()),
         };
         let new_index = match new_index {
@@ -394,6 +440,9 @@ pub fn plan_merge(source: &Path, target: &Path) -> Result<MergePlan> {
             source_drawable: drawable,
             new_drawable: new_index,
             textures: letters.len(),
+            tex_ids,
+            mode: ItemMode::New,
+            first_texture: 0,
             prop_mask,
             owns_cloth,
             files,
@@ -406,7 +455,198 @@ pub fn plan_merge(source: &Path, target: &Path) -> Result<MergePlan> {
         );
     }
     Ok(MergePlan {
+        request: MergeRequest::Pack { source: source.display().to_string() },
         source: source.display().to_string(),
+        target: target.display().to_string(),
+        targets: targets.into_iter().map(|t| t.info).collect(),
+        items,
+        warnings,
+        errors,
+    })
+}
+
+/// Re-create a plan from its request.
+pub fn plan_request(req: &MergeRequest, target: &Path) -> Result<MergePlan> {
+    match req {
+        MergeRequest::Pack { source } => plan_merge(Path::new(source), target),
+        MergeRequest::Textures { gender, kind, slot_index, drawable, files } => {
+            let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+            plan_add_textures(target, *gender, *kind, *slot_index, *drawable, &files)
+        }
+    }
+}
+
+/// Collections (YMTs) of a target pack, for choosing an item to extend.
+pub fn pack_info(target: &Path) -> Result<(Vec<TargetCollection>, Vec<String>)> {
+    if !target.is_dir() {
+        return Err(CoreError::Invalid(format!("Zielordner nicht gefunden: {}", target.display())));
+    }
+    let mut errors = Vec::new();
+    let files = walk_files(target);
+    let t = load_targets(target, &files, &mut errors);
+    Ok((t.into_iter().map(|t| t.info).collect(), errors))
+}
+
+/// Plan: append texture files (.ytd) as new variations of an existing drawable / prop.
+pub fn plan_add_textures(
+    target: &Path,
+    gender: Gender,
+    kind: SlotKind,
+    slot_index: u8,
+    drawable: usize,
+    files: &[PathBuf],
+) -> Result<MergePlan> {
+    if !target.is_dir() {
+        return Err(CoreError::Invalid(format!("Zielordner nicht gefunden: {}", target.display())));
+    }
+    let slot = naming::Slot { kind, index: slot_index };
+    if (kind == SlotKind::Component && slot_index as usize >= naming::COMPONENT_CODES.len())
+        || (kind == SlotKind::Prop && slot_index as usize >= naming::PROP_CODES.len())
+    {
+        return Err(CoreError::Invalid(format!("Unbekannter Slot {slot_index}")));
+    }
+    let label = format!("{} {}_{:03}", gender.as_str(), slot.code(), drawable);
+    let request = MergeRequest::Textures {
+        gender,
+        kind,
+        slot_index,
+        drawable,
+        files: files.iter().map(|p| p.display().to_string()).collect(),
+    };
+    let mut warnings = Vec::new();
+    let mut errors = Vec::new();
+    let target_files = walk_files(target);
+    let mut targets = load_targets(target, &target_files, &mut errors);
+    let mut items = Vec::new();
+
+    // Validate the new texture files.
+    let mut sources: Vec<PathBuf> = Vec::new();
+    for p in files {
+        let ok_ext = p.extension().map(|e| e.eq_ignore_ascii_case("ytd")).unwrap_or(false);
+        if !ok_ext {
+            errors.push(format!("{}: keine .ytd-Datei", p.display()));
+            continue;
+        }
+        match std::fs::read(p) {
+            Ok(b) => {
+                if let Err(e) = gta_formats::ytd::parse(&b) {
+                    errors.push(format!("{}: keine gültige Texturdatei ({e})", p.display()));
+                    continue;
+                }
+            }
+            Err(e) => {
+                errors.push(format!("{}: {e}", p.display()));
+                continue;
+            }
+        }
+        if p.starts_with(target) {
+            errors.push(format!("{}: liegt bereits im Ziel-Pack", p.display()));
+            continue;
+        }
+        sources.push(p.clone());
+    }
+    if files.is_empty() {
+        errors.push("Keine Texturdateien ausgewählt.".into());
+    }
+
+    let t = targets.iter_mut().find(|t| t.info.gender == gender);
+    match t {
+        None => errors.push(format!("{label}: Ziel hat keine YMT für {}", gender.as_str())),
+        Some(t) => {
+            let existing = match kind {
+                SlotKind::Component => t.ymt.drawable(slot_index, drawable).map(|d| d.textures.len()),
+                SlotKind::Prop => t.ymt.prop_texture_count(slot_index, drawable),
+            };
+            match existing {
+                None => errors.push(format!("{label}: existiert in der YMT von {} nicht", t.info.collection)),
+                Some(first) => {
+                    // Existing texture files of this item on disk.
+                    let coll = t.info.collection.to_ascii_lowercase();
+                    let on_disk: Vec<(PathBuf, ClothingName)> = target_files
+                        .iter()
+                        .filter_map(|p| {
+                            let n = naming::parse_file_name(p.file_name()?.to_str()?, None).ok()?;
+                            let same = n.gender == Some(gender)
+                                && n.collection.as_deref().map(|c| c.eq_ignore_ascii_case(&coll)) == Some(true)
+                                && n.slot == slot
+                                && n.drawable as usize == drawable
+                                && matches!(n.role, AssetRole::Texture { .. });
+                            same.then(|| (p.clone(), n))
+                        })
+                        .collect();
+                    if on_disk.len() != first {
+                        warnings.push(format!(
+                            "{label}: YMT kennt {first} Texturen, auf der Platte liegen {} Dateien",
+                            on_disk.len()
+                        ));
+                    }
+                    let dir = on_disk.first().and_then(|(p, _)| p.parent()).map(|d| d.display().to_string()).unwrap_or_else(|| {
+                        if kind == SlotKind::Component { t.info.component_dir.clone() } else { t.info.prop_dir.clone() }
+                    });
+                    let race_id = match kind {
+                        SlotKind::Component => t.ymt.drawable(slot_index, drawable).and_then(|d| d.textures.last()).map(|x| x[0]).unwrap_or(0),
+                        SlotKind::Prop => 0,
+                    };
+                    let race = (kind == SlotKind::Component)
+                        .then(|| naming::TEXTURE_RACES.get(race_id as usize).unwrap_or(&"uni").to_string());
+                    let n = sources.len();
+                    if first + n > naming::MAX_TEXTURES_PER_DRAWABLE {
+                        errors.push(format!("{label}: {first} + {n} Texturen – maximal 26 (a–z) möglich"));
+                    } else if n > 0 {
+                        let existing_names: std::collections::HashSet<String> = target_files
+                            .iter()
+                            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()))
+                            .collect();
+                        let mut planned = Vec::new();
+                        for (k, src) in sources.iter().enumerate() {
+                            let letter = (b'a' + (first + k) as u8) as char;
+                            let name = ClothingName {
+                                ped: Some(t.info.ped.clone()),
+                                gender: Some(gender),
+                                collection: Some(t.info.collection.clone()),
+                                has_prefix: true,
+                                slot,
+                                drawable: drawable as u16,
+                                role: AssetRole::Texture { letter, race: race.clone() },
+                                suffix: None,
+                                ext: naming::AssetExt::Ytd,
+                                canonical: true,
+                            }
+                            .canonical_file_name();
+                            if existing_names.contains(&name.to_ascii_lowercase()) {
+                                errors.push(format!("{name} existiert im Ziel bereits"));
+                            }
+                            planned.push(PlannedFile {
+                                from: src.display().to_string(),
+                                to: Path::new(&dir).join(&name).display().to_string(),
+                                role: "texture".into(),
+                            });
+                        }
+                        items.push(PlannedItem {
+                            gender,
+                            kind,
+                            slot_code: slot.code().to_string(),
+                            slot_index,
+                            source_name: label.clone(),
+                            source_drawable: drawable as u16,
+                            new_drawable: drawable,
+                            textures: n,
+                            tex_ids: vec![race_id; n],
+                            mode: ItemMode::AddTextures,
+                            first_texture: first,
+                            prop_mask: 0,
+                            owns_cloth: false,
+                            files: planned,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    let source = files.first().and_then(|p| p.parent()).map(|p| p.display().to_string()).unwrap_or_default();
+    Ok(MergePlan {
+        request,
+        source,
         target: target.display().to_string(),
         targets: targets.into_iter().map(|t| t.info).collect(),
         items,
@@ -443,7 +683,7 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
         return Err(CoreError::Invalid("Nichts zu übernehmen".into()));
     }
     // Re-plan: the target must still be in the planned state.
-    let fresh = plan_merge(Path::new(&plan.source), Path::new(&plan.target))?;
+    let fresh = plan_request(&plan.request, Path::new(&plan.target))?;
     let same = fresh.errors.is_empty()
         && fresh.targets.iter().map(|t| &t.ymt_hash).eq(plan.targets.iter().map(|t| &t.ymt_hash))
         && fresh.items.iter().map(|i| (i.files.len(), i.new_drawable)).eq(plan.items.iter().map(|i| (i.files.len(), i.new_drawable)));
@@ -459,13 +699,16 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
         let mut y = PedVariationInfo::parse(&bytes).map_err(|e| CoreError::Invalid(e.to_string()))?;
         let mut touched = false;
         for it in plan.items.iter().filter(|i| i.gender == t.gender) {
-            let idx = match it.kind {
-                SlotKind::Component => y.add_drawable(it.slot_index, it.textures, it.prop_mask, it.owns_cloth),
-                SlotKind::Prop => y.add_prop(it.slot_index, it.textures),
+            let idx = match (it.mode, it.kind) {
+                (ItemMode::New, SlotKind::Component) => y.add_drawable(it.slot_index, &it.tex_ids, it.prop_mask, it.owns_cloth),
+                (ItemMode::New, SlotKind::Prop) => y.add_prop(it.slot_index, it.textures),
+                (ItemMode::AddTextures, SlotKind::Component) => y.add_textures(it.slot_index, it.new_drawable, &it.tex_ids),
+                (ItemMode::AddTextures, SlotKind::Prop) => y.add_prop_textures(it.slot_index, it.new_drawable, it.textures),
             }
             .map_err(|e| CoreError::Invalid(e.to_string()))?;
-            if idx != it.new_drawable {
-                return Err(CoreError::Invalid(format!("Nummer {idx} statt {} – Abbruch", it.new_drawable)));
+            let expected = if it.mode == ItemMode::New { it.new_drawable } else { it.first_texture };
+            if idx != expected {
+                return Err(CoreError::Invalid(format!("Nummer {idx} statt {expected} – Abbruch")));
             }
             touched = true;
         }
@@ -474,9 +717,13 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
             // Self-check: the written file must parse and contain the new entries.
             let check = PedVariationInfo::parse(&out).map_err(|e| CoreError::Invalid(format!("Selbsttest fehlgeschlagen: {e}")))?;
             for it in plan.items.iter().filter(|i| i.gender == t.gender) {
+                let want = it.first_texture + it.textures;
                 let ok = match it.kind {
-                    SlotKind::Component => check.drawable(it.slot_index, it.new_drawable).map(|d| d.textures.len()) == Some(it.textures),
-                    SlotKind::Prop => check.prop_count(it.slot_index) > it.new_drawable,
+                    SlotKind::Component => check
+                        .drawable(it.slot_index, it.new_drawable)
+                        .map(|d| d.textures.len() == want && d.textures[it.first_texture..].iter().map(|t| t[0]).eq(it.tex_ids.iter().copied()))
+                        == Some(true),
+                    SlotKind::Prop => check.prop_texture_count(it.slot_index, it.new_drawable) == Some(want),
                 };
                 if !ok {
                     return Err(CoreError::Invalid("Selbsttest der neuen YMT fehlgeschlagen".into()));
@@ -496,6 +743,7 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
         target: plan.target.clone(),
         ymts: Vec::new(),
         created_files: Vec::new(),
+        ymt_hashes_after: new_ymts.iter().map(|(_, d)| blake3::hash(d).to_hex().to_string()).collect(),
     };
     for (i, (p, _)) in new_ymts.iter().enumerate() {
         let bname = format!("{i}_{}", p.file_name().unwrap().to_string_lossy());
@@ -548,6 +796,17 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
 /// Revert a merge using its backup folder.
 pub fn undo_merge(backup_dir: &Path) -> Result<usize> {
     let manifest: BackupManifest = fsutil::read_json(&backup_dir.join("merge.json"))?;
+    // Refuse if a YMT was changed after this merge (e.g. by a newer merge):
+    // restoring it would silently drop those later entries.
+    for ((orig, _), after) in manifest.ymts.iter().zip(&manifest.ymt_hashes_after) {
+        let now = std::fs::read(orig).map(|b| blake3::hash(&b).to_hex().to_string()).unwrap_or_default();
+        if &now != after {
+            return Err(CoreError::Invalid(format!(
+                "{} wurde nach dieser Zusammenführung verändert. Bitte zuerst die neueren Zusammenführungen rückgängig machen.",
+                Path::new(orig).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+            )));
+        }
+    }
     let mut removed = 0;
     for f in manifest.created_files.iter().rev() {
         if std::fs::remove_file(f).is_ok() {
