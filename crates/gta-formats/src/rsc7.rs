@@ -179,7 +179,7 @@ mod tests {
         // single base page of 0x2000 (ss = 4)
         assert_eq!(size_from_flags((1 << 27) | 4), 0x2000);
         // two pages of 16*base
-        assert_eq!(size_from_flags((2 << 17) | 0), 2 * 16 * 0x200);
+        assert_eq!(size_from_flags(2 << 17), 2 * 16 * 0x200);
         assert_eq!(size_from_flags(0), 0);
     }
 

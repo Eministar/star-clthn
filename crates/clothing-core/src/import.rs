@@ -118,7 +118,7 @@ fn discover(inputs: &[PathBuf], existing_roots: &[PathBuf], ctx: &JobCtx) -> Res
             } else if e.file_type().is_file() && is_relevant(e.path()) {
                 files.push(e.into_path());
                 scanned += 1;
-                if scanned % 2000 == 0 {
+                if scanned.is_multiple_of(2000) {
                     ctx.check()?;
                     ctx.progress("discover", scanned, 0);
                 }

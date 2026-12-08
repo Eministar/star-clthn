@@ -300,7 +300,7 @@ export const api = {
   ) => invoke<MergePlan>("plan_add_textures", { target, gender, kind, slotIndex, drawable, files }),
   startMerge: (plan: MergePlan) => invoke<number>("start_merge", { plan }),
   mergeHistory: () => invoke<MergeHistoryEntry[]>("merge_history"),
-  undoMerge: (backupDir: string) => invoke<number>("undo_merge", { backupDir }),
+  undoMerge: (backupDir: string) => invoke<{ removed: number; keptModified: string[] }>("undo_merge", { backupDir }),
 };
 
 export function formatBytes(n: number): string {

@@ -117,10 +117,24 @@ struct BackupManifest {
     target: String,
     /// (original path, backup file name)
     ymts: Vec<(String, String)>,
+    /// Files this merge creates. Written *before* copying starts, so an
+    /// interrupted merge can still be undone.
     created_files: Vec<String>,
-    /// blake3 of each YMT right after the merge (same order as `ymts`).
+    /// blake3 of each created file after copying (same order; empty = not copied yet).
+    #[serde(default)]
+    created_hashes: Vec<String>,
+    /// blake3 of each YMT before / right after the merge (same order as `ymts`).
+    #[serde(default)]
+    ymt_hashes_before: Vec<String>,
     #[serde(default)]
     ymt_hashes_after: Vec<String>,
+    /// Set when the merge was undone.
+    #[serde(default)]
+    undone_at: Option<String>,
+}
+
+fn blake3_file(p: &Path) -> Option<String> {
+    std::fs::read(p).ok().map(|b| blake3::hash(&b).to_hex().to_string())
 }
 
 fn parse_ymt_name(file_name: &str) -> Option<(Gender, String, String)> {
@@ -684,9 +698,10 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
     }
     // Re-plan: the target must still be in the planned state.
     let fresh = plan_request(&plan.request, Path::new(&plan.target))?;
+    // The preview must be exactly what would be done now.
     let same = fresh.errors.is_empty()
-        && fresh.targets.iter().map(|t| &t.ymt_hash).eq(plan.targets.iter().map(|t| &t.ymt_hash))
-        && fresh.items.iter().map(|i| (i.files.len(), i.new_drawable)).eq(plan.items.iter().map(|i| (i.files.len(), i.new_drawable)));
+        && serde_json::to_value(&fresh.targets).ok() == serde_json::to_value(&plan.targets).ok()
+        && serde_json::to_value(&fresh.items).ok() == serde_json::to_value(&plan.items).ok();
     if !same {
         return Err(CoreError::Invalid("Ziel oder Quelle hat sich seit der Vorschau geändert. Bitte Vorschau neu erstellen.".into()));
     }
@@ -742,15 +757,21 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
         created_at: chrono::Utc::now().to_rfc3339(),
         target: plan.target.clone(),
         ymts: Vec::new(),
-        created_files: Vec::new(),
+        created_files: plan.items.iter().flat_map(|i| i.files.iter().map(|f| f.to.clone())).collect(),
+        created_hashes: Vec::new(),
+        ymt_hashes_before: Vec::new(),
         ymt_hashes_after: new_ymts.iter().map(|(_, d)| blake3::hash(d).to_hex().to_string()).collect(),
+        undone_at: None,
     };
     for (i, (p, _)) in new_ymts.iter().enumerate() {
         let bname = format!("{i}_{}", p.file_name().unwrap().to_string_lossy());
-        std::fs::copy(p, bdir.join(&bname)).map_err(|e| CoreError::io(p, e))?;
+        let orig = std::fs::read(p).map_err(|e| CoreError::io(p, e))?;
+        fsutil::write_atomic(&bdir.join(&bname), &orig)?;
         manifest.ymts.push((p.display().to_string(), bname));
+        manifest.ymt_hashes_before.push(blake3::hash(&orig).to_hex().to_string());
     }
-    fsutil::write_json_atomic(&bdir.join("merge.json"), &manifest)?;
+    let mpath = bdir.join("merge.json");
+    fsutil::write_json_atomic(&mpath, &manifest)?;
 
     // Copy files
     let total = plan.items.iter().map(|i| i.files.len()).sum::<usize>() as u64;
@@ -761,9 +782,13 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
         }
         if restore_ymts {
             for (orig, bname) in &manifest.ymts {
-                let _ = std::fs::copy(bdir.join(bname), orig);
+                if let Ok(data) = std::fs::read(bdir.join(bname)) {
+                    let _ = fsutil::write_atomic(Path::new(orig), &data);
+                }
             }
         }
+        // Nothing of this merge remains: drop its backup so it does not show up in the history.
+        let _ = std::fs::remove_dir_all(&bdir);
     };
     let mut created: Vec<String> = Vec::new();
     for it in &plan.items {
@@ -773,12 +798,15 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
                 return Err(e);
             }
             created.push(f.to.clone());
+            manifest.created_hashes.push(blake3_file(Path::new(&f.to)).unwrap_or_default());
             done += 1;
             ctx.progress("copy", done, total);
         }
     }
-    manifest.created_files = created.clone();
-    fsutil::write_json_atomic(&bdir.join("merge.json"), &manifest)?;
+    if let Err(e) = fsutil::write_json_atomic(&mpath, &manifest) {
+        rollback(&created, false);
+        return Err(e);
+    }
 
     // Write YMTs last (atomic each)
     let mut updated = Vec::new();
@@ -793,14 +821,30 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
     Ok(MergeResult { backup_dir: bdir.display().to_string(), files_written: created.len(), ymts_updated: updated, items: plan.items.len() })
 }
 
-/// Revert a merge using its backup folder.
-pub fn undo_merge(backup_dir: &Path) -> Result<usize> {
-    let manifest: BackupManifest = fsutil::read_json(&backup_dir.join("merge.json"))?;
+/// Result of [`undo_merge`].
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoResult {
+    pub removed: usize,
+    /// Created files that were changed afterwards and therefore kept.
+    pub kept_modified: Vec<String>,
+}
+
+/// Revert a merge using its backup folder. Also works for a merge that was
+/// interrupted (crash, power loss) after it started copying.
+pub fn undo_merge(backup_dir: &Path) -> Result<UndoResult> {
+    let mpath = backup_dir.join("merge.json");
+    let mut manifest: BackupManifest = fsutil::read_json(&mpath)?;
+    if manifest.undone_at.is_some() {
+        return Err(CoreError::Invalid("Diese Zusammenführung wurde bereits rückgängig gemacht.".into()));
+    }
     // Refuse if a YMT was changed after this merge (e.g. by a newer merge):
-    // restoring it would silently drop those later entries.
-    for ((orig, _), after) in manifest.ymts.iter().zip(&manifest.ymt_hashes_after) {
-        let now = std::fs::read(orig).map(|b| blake3::hash(&b).to_hex().to_string()).unwrap_or_default();
-        if &now != after {
+    // restoring it would silently drop those later entries. A YMT still in
+    // its original state (merge interrupted before writing it) is fine.
+    for (i, (orig, _)) in manifest.ymts.iter().enumerate() {
+        let now = blake3_file(Path::new(orig)).unwrap_or_default();
+        let ok = manifest.ymt_hashes_after.get(i) == Some(&now) || manifest.ymt_hashes_before.get(i) == Some(&now);
+        if !ok {
             return Err(CoreError::Invalid(format!(
                 "{} wurde nach dieser Zusammenführung verändert. Bitte zuerst die neueren Zusammenführungen rückgängig machen.",
                 Path::new(orig).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
@@ -808,8 +852,22 @@ pub fn undo_merge(backup_dir: &Path) -> Result<usize> {
         }
     }
     let mut removed = 0;
-    for f in manifest.created_files.iter().rev() {
-        if std::fs::remove_file(f).is_ok() {
+    let mut kept_modified = Vec::new();
+    for (i, f) in manifest.created_files.iter().enumerate().rev() {
+        let p = Path::new(f);
+        if !p.exists() {
+            continue;
+        }
+        // Only delete what this merge wrote. Without a recorded hash (copy was
+        // interrupted) the file can only stem from this merge, because merges never overwrite.
+        let expected = manifest.created_hashes.get(i).filter(|h| !h.is_empty());
+        if let Some(h) = expected {
+            if blake3_file(p).as_ref() != Some(h) {
+                kept_modified.push(f.clone());
+                continue;
+            }
+        }
+        if std::fs::remove_file(p).is_ok() {
             removed += 1;
         }
     }
@@ -817,8 +875,9 @@ pub fn undo_merge(backup_dir: &Path) -> Result<usize> {
         let data = std::fs::read(backup_dir.join(bname)).map_err(|e| CoreError::io(backup_dir.join(bname), e))?;
         fsutil::write_atomic(Path::new(orig), &data)?;
     }
-    std::fs::rename(backup_dir, backup_dir.with_extension("undone")).ok();
-    Ok(removed)
+    manifest.undone_at = Some(chrono::Utc::now().to_rfc3339());
+    fsutil::write_json_atomic(&mpath, &manifest)?;
+    Ok(UndoResult { removed, kept_modified })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -835,9 +894,12 @@ pub fn merge_history(backup_root: &Path) -> Vec<MergeHistoryEntry> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.path().is_dir() && e.path().extension().is_none())
+        .filter(|e| e.path().is_dir())
         .filter_map(|e| {
             let m: BackupManifest = fsutil::read_json(&e.path().join("merge.json")).ok()?;
+            if m.undone_at.is_some() {
+                return None;
+            }
             Some(MergeHistoryEntry {
                 backup_dir: e.path().display().to_string(),
                 created_at: m.created_at,

@@ -45,7 +45,7 @@ pub struct TextureDictionary {
     pub textures: Vec<YtdTexture>,
 }
 
-fn slice<'a>(res: &'a Resource, ptr: u64, len: usize) -> Result<&'a [u8], YtdError> {
+fn slice(res: &Resource, ptr: u64, len: usize) -> Result<&[u8], YtdError> {
     let (seg, off) = res.resolve(ptr).ok_or(YtdError::BadPointer(ptr))?;
     seg.get(off..off.checked_add(len).ok_or(YtdError::OutOfBounds(ptr))?)
         .ok_or(YtdError::OutOfBounds(ptr))
