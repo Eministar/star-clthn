@@ -50,13 +50,13 @@ export function EncodeOptionsEditor({
   return (
     <div className="stack" style={{ alignItems: "flex-start", gap: 8 }}>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <Field label={t("studio.profile")} orientation="horizontal">
+        <Field label={t("studio.profile")} orientation="horizontal" style={{ flexShrink: 0 }}>
           <Dropdown
             value={t(`studio.profile.${value.profile}` as never)}
             selectedOptions={[value.profile]}
             onOptionSelect={(_, d) => onChange({ ...value, profile: d.optionValue as Profile })}
             disabled={disabled}
-            style={{ minWidth: 260 }}
+            style={{ minWidth: 320 }}
           >
             {profiles.map((p) => (
               <Option key={p} value={p} text={t(`studio.profile.${p}` as never)}>
