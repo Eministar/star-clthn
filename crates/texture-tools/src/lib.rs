@@ -266,7 +266,7 @@ pub fn add_mipmaps(t: &TextureData) -> Result<Option<TextureData>> {
         return Ok(None);
     }
     let (w, h) = (t.width as u32, t.height as u32);
-    if t.format.is_block_compressed() && (w % 4 != 0 || h % 4 != 0) {
+    if t.format.is_block_compressed() && (!w.is_multiple_of(4) || !h.is_multiple_of(4)) {
         return Ok(None);
     }
     let levels = mip_levels(w, h, t.format, true);

@@ -191,9 +191,7 @@ impl Engine {
         if paths.is_empty() {
             return Err(CoreError::Invalid("nothing to import".into()));
         }
-        if self.jobs.any_running("import") || self.jobs.any_running("validate") {
-            return Err(CoreError::Invalid("an import or validation is already running".into()));
-        }
+        self.ensure_no_index_job()?;
         let p = self.current()?;
         let s = self.settings();
         let workers = s.effective_workers();
@@ -208,9 +206,7 @@ impl Engine {
     }
 
     pub fn start_validation(&self) -> Result<u64> {
-        if self.jobs.any_running("import") || self.jobs.any_running("validate") {
-            return Err(CoreError::Invalid("an import or validation is already running".into()));
-        }
+        self.ensure_no_index_job()?;
         let p = self.current()?;
         let opts = ValidationOptions { max_texture_size: self.settings().max_texture_size };
         Ok(self.jobs.spawn("validate", "Validation", move |ctx| {
@@ -378,6 +374,73 @@ impl Engine {
         }
         // keep the user's order
         Ok(files.iter().filter_map(|f| out.iter().find(|(s, _)| s == f).map(|(_, o)| o.clone())).collect())
+    }
+
+    // ---- automatic fixes -------------------------------------------------
+
+    pub fn fix_backup_root(&self) -> PathBuf {
+        self.paths.data_dir.join("fix-backups")
+    }
+
+    /// Preview of the automatic fixes for the current project. Changes nothing.
+    pub fn plan_fixes(&self, level: crate::fixes::FixLevel) -> Result<crate::fixes::FixPlan> {
+        let p = self.current()?;
+        crate::fixes::plan_fixes(&p.conn()?, level, self.settings().max_texture_size)
+    }
+
+    fn ensure_no_index_job(&self) -> Result<()> {
+        if ["import", "validate", "fix"].iter().any(|k| self.jobs.any_running(k)) {
+            return Err(CoreError::Invalid("an import, validation or fix is already running".into()));
+        }
+        Ok(())
+    }
+
+    /// Execute a fix plan, then re-import the touched sources and validate again.
+    pub fn start_fixes(&self, plan: crate::fixes::FixPlan) -> Result<u64> {
+        self.ensure_no_index_job()?;
+        let p = self.current()?;
+        let s = self.settings();
+        let (workers, opts) = (s.effective_workers(), ValidationOptions { max_texture_size: s.max_texture_size });
+        let root = self.fix_backup_root();
+        Ok(self.jobs.spawn("fix", "Korrekturen", move |ctx| {
+            let result = crate::fixes::execute_fixes(&plan, &root, ctx)?;
+            let roots: Vec<PathBuf> = result.source_roots.iter().map(PathBuf::from).collect();
+            let summary = if roots.is_empty() {
+                None
+            } else {
+                let inner = crate::jobs::JobCtx::detached();
+                import::import_paths(&p, &roots, workers, &inner)?;
+                Some(validate::validate_project(&p, &opts, &inner)?)
+            };
+            Ok(serde_json::json!({ "fix": result, "validation": summary }))
+        }))
+    }
+
+    pub fn fix_history(&self) -> Vec<crate::fixes::FixHistoryEntry> {
+        crate::fixes::fix_history(&self.fix_backup_root())
+    }
+
+    /// Undo one fix run (as a job: restore, re-import, validate).
+    pub fn start_undo_fixes(&self, backup_dir: &str) -> Result<u64> {
+        self.ensure_no_index_job()?;
+        let dir = PathBuf::from(backup_dir);
+        if !dir.starts_with(self.fix_backup_root()) {
+            return Err(CoreError::Invalid("not a fix backup folder".into()));
+        }
+        let p = self.current()?;
+        let roots: Vec<String> = catalog::list_sources(&p.conn()?)?.into_iter().map(|s| s.root_path).collect();
+        let s = self.settings();
+        let (workers, opts) = (s.effective_workers(), ValidationOptions { max_texture_size: s.max_texture_size });
+        Ok(self.jobs.spawn("fix", "Korrekturen rückgängig", move |_ctx| {
+            let undo = crate::fixes::undo_fixes(&dir, &roots)?;
+            let inner = crate::jobs::JobCtx::detached();
+            let touched: Vec<PathBuf> = undo.source_roots.iter().map(PathBuf::from).collect();
+            if !touched.is_empty() {
+                import::import_paths(&p, &touched, workers, &inner)?;
+                validate::validate_project(&p, &opts, &inner)?;
+            }
+            Ok(serde_json::json!({ "undo": undo }))
+        }))
     }
 
     // ---- merge (works on folders, no project needed) ---------------------

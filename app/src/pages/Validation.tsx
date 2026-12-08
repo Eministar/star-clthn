@@ -1,18 +1,20 @@
 import { useEffect, useState } from "react";
 import { Button, Spinner } from "@fluentui/react-components";
-import { ChevronRight20Regular, CheckmarkCircle24Regular, Play24Regular } from "@fluentui/react-icons";
+import { ChevronRight20Regular, CheckmarkCircle24Regular, Play24Regular, Sparkle24Regular } from "@fluentui/react-icons";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, errorMessage, IssueGroup, IssueRow } from "../api";
 import { formatDate, issueTitle, Key, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { NoProject, PageTitle, SeverityIcon } from "../components/common";
+import { FixPanel } from "./Fixes";
 
 export function ValidationPage() {
   const { t, lang } = useI18n();
   const app = useApp();
   const [groups, setGroups] = useState<IssueGroup[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const running = app.jobs.some((j) => j.status === "running" && (j.kind === "validate" || j.kind === "import"));
+  const running = app.jobs.some((j) => j.status === "running" && (j.kind === "validate" || j.kind === "import" || j.kind === "fix"));
+  const [optimize, setOptimize] = useState(0);
 
   useEffect(() => {
     if (!app.project) return;
@@ -29,6 +31,9 @@ export function ValidationPage() {
       <PageTitle
         actions={
           <>
+            <Button icon={<Sparkle24Regular />} disabled={running || !app.project?.lastValidation} onClick={() => setOptimize((n) => n + 1)}>
+              {t("fix.optimizeAll")}
+            </Button>
             <Button appearance="primary" icon={running ? <Spinner size="tiny" /> : <Play24Regular />} disabled={running} onClick={run}>
               {running ? t("validation.running") : t("validation.run")}
             </Button>
@@ -54,6 +59,8 @@ export function ValidationPage() {
           </div>
         ))}
       </div>
+
+      {p.lastValidation && <FixPanel busy={running} optimizeSignal={optimize} />}
 
       {groups === null ? (
         <Spinner size="small" />

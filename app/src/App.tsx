@@ -37,6 +37,7 @@ import { SettingsPage } from "./pages/Settings";
 import { PlannedPage } from "./pages/Planned";
 import { BuilderPage } from "./pages/Builder";
 import { StudioPage } from "./pages/Studio";
+import { fixResultText } from "./pages/Fixes";
 import { JobInfo } from "./api";
 
 const NAV: { id: PageId; key: Key; icon: ReactElement; footer?: boolean }[] = [
@@ -115,7 +116,9 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
           ? t("jobs.merge")
           : lastJob.kind === "convert"
             ? t("jobs.convert")
-            : t("jobs.validate");
+            : lastJob.kind === "fix"
+              ? t("jobs.fix")
+              : t("jobs.validate");
     if (lastJob.status === "completed") {
       let body: string | undefined;
       if (lastJob.kind === "import" && lastJob.result) {
@@ -136,6 +139,7 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
         const failed = r.filter((x) => x.error).length;
         body = t("jobs.convertResult", { ok: r.length - failed, failed });
       }
+      if (lastJob.kind === "fix" && lastJob.result) body = fixResultText(t, lastJob.result);
       app.notify("success", t("jobs.completed", { title }), body);
     } else if (lastJob.status === "failed") {
       app.notify("error", t("jobs.failed", { title }), lastJob.error ?? undefined);
