@@ -1,5 +1,6 @@
 //! `cargo run -p clothing-core --example merge_cli -- <source> <target> [--execute <backup_root>]`
 //! `... -- --undo <backup_dir>`
+//! `... -- --testkit <pack> <out_dir>`
 //! `... -- --tex <target> <male|female> <slot code> <drawable> <backup_root|-> <file.ytd>...`
 use clothing_core::jobs::JobCtx;
 use clothing_core::merge;
@@ -7,6 +8,10 @@ use std::path::Path;
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    if a.first().map(|s| s == "--testkit").unwrap_or(false) {
+        println!("{:?}", clothing_core::testkit::build_testkit(Path::new(&a[1]), Path::new(&a[2])));
+        return;
+    }
     if a.first().map(|s| s == "--undo").unwrap_or(false) {
         println!("removed {:?}", merge::undo_merge(Path::new(&a[1])));
         return;

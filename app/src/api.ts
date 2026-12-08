@@ -299,6 +299,8 @@ export const api = {
     files: string[],
   ) => invoke<MergePlan>("plan_add_textures", { target, gender, kind, slotIndex, drawable, files }),
   startMerge: (plan: MergePlan) => invoke<number>("start_merge", { plan }),
+  buildTestkit: (pack: string, outDir: string) =>
+    invoke<{ dir: string; collections: number }>("build_testkit", { pack, outDir }),
   mergeHistory: () => invoke<MergeHistoryEntry[]>("merge_history"),
   undoMerge: (backupDir: string) => invoke<{ removed: number; keptModified: string[] }>("undo_merge", { backupDir }),
 };

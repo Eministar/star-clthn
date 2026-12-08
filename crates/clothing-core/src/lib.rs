@@ -13,6 +13,7 @@ pub mod jobs;
 pub mod merge;
 pub mod project;
 pub mod settings;
+pub mod testkit;
 pub mod validate;
 
 pub use engine::Engine;

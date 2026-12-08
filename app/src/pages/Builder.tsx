@@ -4,6 +4,7 @@ import {
   Add20Regular,
   ArrowRight20Regular,
   ArrowUndo20Regular,
+  Beaker20Regular,
   Folder20Regular,
   FolderOpen20Regular,
   Image20Regular,
@@ -176,6 +177,18 @@ export function BuilderPage() {
     }
   };
 
+  const testkit = async () => {
+    const out = await open({ directory: true, title: t("builder.testkitPick") });
+    if (typeof out !== "string") return;
+    try {
+      const r = await api.buildTestkit(target, out);
+      app.notify("success", t("builder.testkitDone", { n: r.collections }), r.dir);
+      revealItemInDir(r.dir);
+    } catch (e) {
+      app.notify("error", errorMessage(e));
+    }
+  };
+
   const running = job?.status === "running";
   const canPreview =
     !!target && !busy && !running && (mode === "pack" ? !!source : drawableValid && texFiles.length > 0 && !!gender);
@@ -204,6 +217,11 @@ export function BuilderPage() {
       </p>
 
       <Card icon={<Folder20Regular />} title={t("builder.target")} description={target || t("builder.targetHint")}>
+        {target && (
+          <Button appearance="subtle" icon={<Beaker20Regular />} onClick={testkit} disabled={running} title={t("builder.testkitHint")}>
+            {t("builder.testkit")}
+          </Button>
+        )}
         <Button icon={<FolderOpen20Regular />} onClick={() => pickFolder(setTarget, target)} disabled={running}>
           {t("builder.choose")}
         </Button>

@@ -158,6 +158,10 @@ const de = {
   "validation.openItem": "Kleidungsstück öffnen",
 
   "builder.tabPack": "Pack anhängen",
+  "builder.testkit": "FiveM-Testressource",
+  "builder.testkitHint": "Erzeugt star_clothing_test: prüft im Spiel mit /startest, ob alle Teile und Texturen dieses Packs geladen werden",
+  "builder.testkitPick": "Ordner für star_clothing_test wählen (z. B. resources des Testservers)",
+  "builder.testkitDone": "Testressource erzeugt ({n} Sammlungen)",
   "builder.tabTextures": "Texturen hinzufügen",
   "builder.texIntro": "Hängt neue Farbvarianten (.ytd) an ein bestehendes Kleidungsstück des Packs an – z. B. jbib_050 hat a–c und bekommt d, e, f. Die Dateien werden passend umbenannt, die YMT wird angepasst und vorher gesichert.",
   "builder.texItem": "Kleidungsstück im Ziel",
@@ -410,6 +414,10 @@ const en: Record<Key, string> = {
   "validation.openItem": "Open clothing item",
 
   "builder.tabPack": "Append pack",
+  "builder.testkit": "FiveM test resource",
+  "builder.testkitHint": "Creates star_clothing_test: checks in-game with /startest whether all items and textures of this pack are loaded",
+  "builder.testkitPick": "Choose folder for star_clothing_test (e.g. the test server's resources)",
+  "builder.testkitDone": "Test resource created ({n} collections)",
   "builder.tabTextures": "Add textures",
   "builder.texIntro": "Appends new colour variations (.ytd) to an existing clothing item of the pack – e.g. jbib_050 has a–c and gets d, e, f. Files are renamed accordingly, the YMT is updated and backed up first.",
   "builder.texItem": "Clothing item in target",

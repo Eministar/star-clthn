@@ -165,6 +165,11 @@ fn start_merge(s: State<AppState>, plan: clothing_core::merge::MergePlan) -> Res
 }
 
 #[tauri::command]
+async fn build_testkit(s: State<'_, AppState>, pack: String, out_dir: String) -> Res<Value> {
+    json(s.engine.build_testkit(&pack, &out_dir).map(|(dir, n)| serde_json::json!({ "dir": dir, "collections": n })))
+}
+
+#[tauri::command]
 fn merge_history(s: State<AppState>) -> Res<Value> {
     json(Ok(s.engine.merge_history()))
 }
@@ -306,6 +311,7 @@ pub fn run() {
             plan_add_textures,
             start_merge,
             merge_history,
+            build_testkit,
             undo_merge
         ])
         .run(tauri::generate_context!())
