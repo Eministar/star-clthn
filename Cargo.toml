@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/gta-formats", "crates/clothing-core", "app/src-tauri"]
+members = ["crates/gta-formats", "crates/texture-tools", "crates/clothing-core", "app/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ rust-version = "1.80"
 [workspace.dependencies]
 gta-formats = { path = "crates/gta-formats" }
 clothing-core = { path = "crates/clothing-core" }
+texture-tools = { path = "crates/texture-tools" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
