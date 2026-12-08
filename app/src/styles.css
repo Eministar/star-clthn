@@ -344,3 +344,17 @@ textarea,
   text-align: center;
   color: var(--text-secondary);
 }
+
+.code-block {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--colorNeutralBackground3, rgba(127, 127, 127, 0.12));
+  border: 1px solid rgba(127, 127, 127, 0.2);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 320px;
+  overflow: auto;
+}

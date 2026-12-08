@@ -28,6 +28,95 @@ export interface Settings {
   backupsToKeep: number;
   projectsDir: string | null;
   watchSources: boolean;
+  mcp: McpSettings;
+}
+
+export type McpPermission = "read" | "edit" | "full";
+
+export interface McpSettings {
+  httpEnabled: boolean;
+  port: number;
+  allowNetwork: boolean;
+  requireToken: boolean;
+  token: string;
+  permission: McpPermission;
+  allowedFolders: string[];
+}
+
+export interface McpSession {
+  id: string;
+  transport: string;
+  clientName: string | null;
+  clientVersion: string | null;
+  protocolVersion: string;
+  startedAt: string;
+  lastSeen: string;
+  calls: number;
+}
+
+export interface McpStatus {
+  enabled: boolean;
+  running: boolean;
+  url: string | null;
+  port: number;
+  error: string | null;
+  permission: McpPermission;
+  allowNetwork: boolean;
+  requireToken: boolean;
+  hasToken: boolean;
+  requests: number;
+  startedAt: string | null;
+  sessions: McpSession[];
+  toolCount: number;
+  toolsByLevel: Record<McpPermission, number>;
+  exePath: string;
+  auditPath: string;
+  logPath: string;
+  protocolVersions: string[];
+  allowedRoots: string[];
+}
+
+export interface McpTool {
+  name: string;
+  title: string;
+  description: string;
+  level: McpPermission;
+  readOnly: boolean;
+  destructive: boolean;
+  available: boolean;
+}
+
+export interface McpAuditEntry {
+  ts: string;
+  pid: number;
+  event: string;
+  transport: string;
+  session: string;
+  client: string | null;
+  tool?: string;
+  level?: McpPermission;
+  ok?: boolean;
+  error?: string | null;
+  ms?: number;
+  args?: unknown;
+  detail?: string;
+}
+
+export interface McpClientConfig {
+  id: string;
+  name: string;
+  transport: "stdio" | "http";
+  target: string;
+  language: string;
+  snippet: string;
+  note: string;
+}
+
+export interface McpTestStep {
+  name: string;
+  ok: boolean;
+  detail: string;
+  ms: number;
 }
 
 export interface RecentProject {
@@ -518,6 +607,13 @@ export const api = {
   setVariantLabels: (target: VariantTarget, labels: (string | null)[]) => invoke<void>("set_variant_labels", { target, labels }),
   changeHistory: (kind?: string) => invoke<ChangeHistoryEntry[]>("change_history", { kind: kind ?? null }),
   startUndoChange: (backupDir: string) => invoke<number>("start_undo_change", { backupDir }),
+  mcpStatus: () => invoke<McpStatus>("mcp_status"),
+  mcpTools: () => invoke<McpTool[]>("mcp_tools"),
+  mcpAudit: (lines: number) => invoke<McpAuditEntry[]>("mcp_audit", { lines }),
+  mcpGenerateToken: () => invoke<string>("mcp_generate_token"),
+  mcpClientConfigs: () => invoke<McpClientConfig[]>("mcp_client_configs"),
+  mcpCloseSession: (id: string) => invoke<void>("mcp_close_session", { id }),
+  mcpTest: (transport: "http" | "stdio") => invoke<McpTestStep[]>("mcp_test", { transport }),
   undoMerge: (backupDir: string) => invoke<{ removed: number; keptModified: string[] }>("undo_merge", { backupDir }),
 };
 

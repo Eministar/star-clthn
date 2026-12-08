@@ -90,8 +90,20 @@ export function AppStateProvider({
         finishedRef.current(j);
       }
     });
+    // Changes made by an AI assistant through the in-app MCP server.
+    let timer: number | undefined;
+    const unMcp = listen<string>("mcp-activity", () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        setDataVersion((v) => v + 1);
+        refreshProject();
+        api.getSettings().then(setSettingsState).catch(() => {});
+      }, 300);
+    });
     return () => {
       un.then((f) => f());
+      unMcp.then((f) => f());
+      window.clearTimeout(timer);
     };
   }, [refreshProject]);
 

@@ -3613,6 +3613,7 @@ name = "star-clothing-app"
 version = "0.1.0"
 dependencies = [
  "clothing-core",
+ "mcp-server",
  "serde",
  "serde_json",
  "tauri",
@@ -3622,6 +3623,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "uuid",
  "winreg 0.55.0",
 ]
 

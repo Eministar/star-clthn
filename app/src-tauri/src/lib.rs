@@ -10,6 +10,8 @@ use serde_json::Value;
 use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 
+mod mcp;
+
 type Res<T> = Result<T, ErrorDto>;
 
 fn map<T>(r: clothing_core::Result<T>) -> Res<T> {
@@ -26,6 +28,7 @@ fn json<T: Serialize>(r: clothing_core::Result<T>) -> Res<Value> {
 
 struct AppState {
     engine: Arc<Engine>,
+    mcp: Arc<mcp::McpHost>,
 }
 
 #[derive(Serialize)]
@@ -75,6 +78,7 @@ fn get_settings(s: State<AppState>) -> Settings {
 fn save_settings(s: State<AppState>, settings: Settings) -> Res<Settings> {
     let r = s.engine.update_settings(settings);
     s.engine.refresh_watch();
+    s.mcp.apply_settings();
     map(r)
 }
 
@@ -482,6 +486,58 @@ fn file_path(s: State<AppState>, id: i64) -> Res<String> {
     map(s.engine.file_path(id))
 }
 
+// ---- MCP ---------------------------------------------------------------
+
+#[tauri::command]
+fn mcp_status(s: State<AppState>) -> mcp::McpStatus {
+    mcp::status(&s.mcp)
+}
+
+#[tauri::command]
+fn mcp_tools(s: State<AppState>) -> Vec<Value> {
+    mcp::tools(&s.mcp)
+}
+
+#[tauri::command]
+fn mcp_audit(s: State<AppState>, lines: usize) -> Vec<Value> {
+    mcp::audit_tail(&s.mcp, lines)
+}
+
+#[tauri::command]
+fn mcp_generate_token(s: State<AppState>) -> Res<String> {
+    let t = mcp::generate_token(&s.engine)?;
+    s.mcp.apply_settings();
+    Ok(t)
+}
+
+#[tauri::command]
+fn mcp_client_configs(s: State<AppState>) -> Value {
+    serde_json::to_value(mcp::client_configs(&s.mcp)).unwrap_or(Value::Null)
+}
+
+#[tauri::command]
+fn mcp_close_session(s: State<AppState>, id: String) {
+    s.mcp.server.close_session(&id);
+}
+
+#[tauri::command]
+async fn mcp_test(s: State<'_, AppState>, transport: String) -> Res<Value> {
+    let host = s.mcp.clone();
+    let steps = tauri::async_runtime::spawn_blocking(move || match transport.as_str() {
+        "stdio" => mcp::test_stdio(),
+        _ => mcp::test_http(&host),
+    })
+    .await
+    .map_err(|e| ErrorDto {
+        code: "mcp".into(),
+        message: e.to_string(),
+    })?;
+    serde_json::to_value(steps).map_err(|e| ErrorDto {
+        code: "json".into(),
+        message: e.to_string(),
+    })
+}
+
 fn init_logging(paths: &AppPaths) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     let dir = paths.logs_dir();
     std::fs::create_dir_all(&dir).ok()?;
@@ -499,16 +555,34 @@ fn init_logging(paths: &AppPaths) -> Option<tracing_appender::non_blocking::Work
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Headless MCP server: `star-clothing-app.exe --mcp-stdio` (started by an
+    // MCP client) or `--mcp-http`. No window, same engine and data folder.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--mcp-stdio" || a == "--mcp-http") {
+        let args: Vec<String> = args
+            .into_iter()
+            .map(|a| {
+                if a == "--mcp-http" {
+                    "--http".into()
+                } else {
+                    a
+                }
+            })
+            .collect();
+        std::process::exit(mcp_server::run_cli(&args));
+    }
     let paths = AppPaths::default_location();
     let _guard = init_logging(&paths);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting");
     let engine = Arc::new(Engine::new(paths));
+    let mcp_host = Arc::new(mcp::McpHost::new(engine.clone()));
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState {
             engine: engine.clone(),
+            mcp: mcp_host.clone(),
         })
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -524,6 +598,14 @@ pub fn run() {
                     }
                 }
             }));
+            // MCP tool calls that change something: the UI reloads its data.
+            let h2 = app.handle().clone();
+            mcp_host
+                .server
+                .set_activity_hook(Arc::new(move |tool: &str| {
+                    let _ = h2.emit("mcp-activity", tool);
+                }));
+            mcp_host.apply_settings();
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("STAR Clothing Manager");
             }
@@ -594,7 +676,14 @@ pub fn run() {
             change_history,
             start_undo_change,
             export_report,
-            watch_status
+            watch_status,
+            mcp_status,
+            mcp_tools,
+            mcp_audit,
+            mcp_generate_token,
+            mcp_client_configs,
+            mcp_close_session,
+            mcp_test
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

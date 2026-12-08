@@ -141,8 +141,7 @@ fn key(p: &Path) -> String {
 
 /// Folders the assistant may use: projects folder, released folders, the open
 /// project and its sources, recent projects, the private staging folder.
-pub fn allowed_roots(ctx: &CallCtx) -> Vec<PathBuf> {
-    let e = &ctx.server.engine;
+pub fn allowed_roots(e: &clothing_core::Engine) -> Vec<PathBuf> {
     let s = e.settings();
     let mut v: Vec<PathBuf> = vec![e.default_projects_dir(), e.paths().data_dir.join("staging")];
     v.extend(s.mcp.allowed_folders.iter().map(PathBuf::from));
@@ -174,7 +173,7 @@ fn check_path(ctx: &CallCtx, p: &str) -> Result<PathBuf, String> {
     }
     let abs = std::path::absolute(&raw).map_err(|e| e.to_string())?;
     let k = key(&abs);
-    let allowed = allowed_roots(ctx);
+    let allowed = allowed_roots(&ctx.server.engine);
     if allowed.iter().any(|r| {
         let rk = key(r);
         k == rk || k.starts_with(&format!("{rk}\\"))
@@ -368,7 +367,7 @@ fn t_capabilities(ctx: &CallCtx, _a: &Value) -> R {
     ok(json!({
         "permission": level,
         "permissionName": crate::level_name(level),
-        "allowedFolders": allowed_roots(ctx),
+        "allowedFolders": allowed_roots(&ctx.server.engine),
         "tools": available,
         "lockedTools": locked,
         "features": {

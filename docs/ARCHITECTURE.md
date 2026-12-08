@@ -18,7 +18,7 @@ Stand: 08.12.2026 · Meilenstein 1 (Foundation) abgeschlossen, Meilenstein 2 (Cl
 | Resource Splitting | **Machbar, Limits zu verifizieren** | Gesichert ist nur: max. 26 Texturvarianten (a–z) je Drawable. Drawable-Limits je Kollektion/Komponente sind noch zu messen (s. LIMITATIONS). |
 | 3D-Vorschau mit Charaktermodellen | **Machbar** | Basis-Ped-Assets müssen aus der Installation des Nutzers gelesen werden (RPF-Archive, verschlüsselt mit Schlüsseln aus dem eigenen Spiel). Keine Auslieferung von Spieldaten. |
 | Texture Studio | **Gut machbar** | Canvas/WebGL im UI, Export über Core (PNG/DDS). |
-| MCP-Server | **Gut machbar** | Offizielles Rust-SDK `rmcp`, stdio-Transport, nutzt `clothing-core::Engine`. |
+| MCP-Server | **Umgesetzt** | Eigene schlanke Protokollschicht (JSON-RPC, stdio + Streamable HTTP über `tiny_http`), nutzt `clothing-core::Engine`. Details: [MCP.md](MCP.md). |
 | Git/GitHub inkl. LFS | **Gut machbar** | Über installierte `git`-CLI (libgit2 hat keine LFS-Unterstützung). |
 | Asset-Escrow-verschlüsselte Dateien | **Bewusst nicht unterstützt** | Werden erkannt und als „nicht lesbar“ gemeldet, keine Umgehung. |
 
@@ -42,6 +42,7 @@ STAR_CLTHN/
 ├─ crates/
 │  ├─ gta-formats/      Formate: naming, rsc7, ytd (+ ytd_write), ymt, meta, texture_format, fxmanifest (keine I/O-, DB- oder UI-Abhängigkeiten)
 │  ├─ texture-tools/    Bildimport, BC-Kompression, Mipmaps, Dekodierung, DDS/PNG (nutzt gta-formats)
+│  ├─ mcp-server/       MCP-Protokoll, Werkzeuge, Berechtigungen, Pläne, Audit-Log; stdio + HTTP (nutzt nur clothing-core)
 │  └─ clothing-core/    Engine: project, db, import, catalog, validate, jobs, settings, fsutil, merge, shopmeta, testkit, texstudio, fixes, report, watch
 │     ├─ tests/         Integrationstests (synthetische Resources)
 │     └─ examples/      bench_import (reproduzierbarer Performance-Test)
@@ -51,7 +52,7 @@ STAR_CLTHN/
 └─ docs/
 ```
 
-Abhängigkeitsrichtung: `app` → `clothing-core` → `texture-tools` → `gta-formats`. Ein künftiger MCP-Server (`crates/clothing-mcp`) hängt ebenfalls nur von `clothing-core` ab – keine doppelte Logik.
+Abhängigkeitsrichtung: `app` → `clothing-core` → `texture-tools` → `gta-formats`. Der MCP-Server (`crates/mcp-server`) hängt ebenfalls nur von `clothing-core` ab – keine doppelte Logik. Die App bindet ihn ein (HTTP-Endpunkt in der App, `--mcp-stdio`/`--mcp-http` für den Betrieb ohne Fenster). Schreibende Vorgänge beider Prozesse sind über Betriebssystem-Dateisperren (`clothing-core::locks`) gegeneinander abgesichert.
 
 ## 4. Kernkonzepte
 
