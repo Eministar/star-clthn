@@ -1,7 +1,7 @@
 //! Merge / add-texture integration tests on synthetic packs (no game files needed).
 
 use clothing_core::jobs::JobCtx;
-use clothing_core::merge::{self, ItemMode};
+use clothing_core::merge::{self, ItemMode, MergePlan, MergeRequest, PackOptions, Selection};
 use gta_formats::naming::{Gender, SlotKind};
 use gta_formats::rsc7::Resource;
 use gta_formats::ymt::PedVariationInfo;
@@ -34,6 +34,18 @@ fn snapshot(root: &Path) -> Vec<(String, String)> {
         .collect();
     v.sort();
     v
+}
+
+fn no_dedup() -> PackOptions {
+    PackOptions { skip_duplicates: false, ..Default::default() }
+}
+
+fn plan_pack(source: &Path, target: &Path, selection: Option<Vec<Selection>>, options: PackOptions, new_resource: bool) -> MergePlan {
+    merge::plan_request(
+        &MergeRequest::Pack { sources: vec![source.display().to_string()], selection, options, new_resource },
+        target,
+    )
+    .unwrap()
 }
 
 struct Fixture {
@@ -141,8 +153,12 @@ fn append_pack_end_to_end() {
     assert_eq!(fx.ymt(&fx.target.join("stream/mp_f_freemode_01_mp_f_tgt.ymt")).drawable_count(6), 2);
     assert!(fx.male_dir().join("mp_m_freemode_01_mp_m_tgt^jbib_diff_002_b_whi.ytd").exists());
 
-    // next plan continues numbering
-    let again = merge::plan_merge(&fx.source, &fx.target).unwrap();
+    // identical models are skipped by default
+    let dup = merge::plan_merge(&fx.source, &fx.target).unwrap();
+    assert!(dup.items.is_empty());
+    assert_eq!(dup.summary.duplicates, 4, "{:?}", dup.warnings);
+    // without duplicate check the next plan continues numbering
+    let again = plan_pack(&fx.source, &fx.target, None, no_dedup(), false);
     assert_eq!(again.items.iter().find(|i| i.slot_code == "jbib").unwrap().new_drawable, 3);
 
     // undo restores the target byte for byte
@@ -202,7 +218,7 @@ fn undo_order_and_modified_files() {
     let p1 = merge::plan_merge(&fx.source, &fx.target).unwrap();
     merge::execute_merge(&p1, &fx.backups, &JobCtx::detached()).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1100));
-    let p2 = merge::plan_merge(&fx.source, &fx.target).unwrap();
+    let p2 = plan_pack(&fx.source, &fx.target, None, no_dedup(), false);
     merge::execute_merge(&p2, &fx.backups, &JobCtx::detached()).unwrap();
     let hist = merge::merge_history(&fx.backups);
     assert_eq!(hist.len(), 2);
@@ -276,4 +292,122 @@ fn rejects_nested_and_missing_folders() {
     fs::create_dir_all(&empty).unwrap();
     let p = merge::plan_merge(&fx.source, &empty).unwrap();
     assert!(!p.errors.is_empty(), "target without YMT");
+}
+
+#[test]
+fn new_resource_from_scratch() {
+    let fx = fixture();
+    let dest = fx.root.join("star_new");
+    let plan = plan_pack(&fx.source, &dest, None, PackOptions::default(), true);
+    assert!(plan.errors.is_empty(), "{:?}", plan.errors);
+    assert!(!dest.exists(), "dry run writes nothing");
+    assert!(plan.summary.new_resource);
+    let kinds: Vec<(&str, &str)> = plan.writes.iter().map(|w| (w.kind.as_str(), w.action.as_str())).collect();
+    assert_eq!(kinds.iter().filter(|k| **k == ("ymt", "create")).count(), 2, "{kinds:?}");
+    assert_eq!(kinds.iter().filter(|k| **k == ("shopMeta", "create")).count(), 2, "{kinds:?}");
+    assert!(kinds.contains(&("manifest", "create")));
+
+    merge::execute_merge(&plan, &fx.backups, &JobCtx::detached()).unwrap();
+    let manifest = fs::read_to_string(dest.join("fxmanifest.lua")).unwrap();
+    assert!(manifest.contains("data_file 'SHOP_PED_APPAREL_META_FILE' 'mp_m_freemode_01_mp_m_star_new_shop.meta'"), "{manifest}");
+    let shop = fs::read_to_string(dest.join("mp_m_freemode_01_mp_m_star_new_shop.meta")).unwrap();
+    assert_eq!(merge_shop_dlc(&shop), "mp_m_star_new");
+    let m = PedVariationInfo::parse(&fs::read(dest.join("stream/mp_m_freemode_01_mp_m_star_new.ymt")).unwrap()).unwrap();
+    assert_eq!((m.drawable_count(11), m.drawable_count(4), m.prop_count(0)), (1, 1, 1));
+    assert_eq!(m.drawable(11, 0).unwrap().textures.iter().map(|t| t[0]).collect::<Vec<_>>(), vec![0, 1]);
+    assert!(dest.join("stream/mp_m_freemode_01_mp_m_star_new/mp_m_freemode_01_mp_m_star_new^jbib_000_u.ydd").exists());
+
+    // a second "new" resource into the same, now non-empty, folder is refused
+    let again = merge::plan_request(
+        &MergeRequest::Pack { sources: vec![fx.source.display().to_string()], selection: None, options: no_dedup(), new_resource: true },
+        &dest,
+    );
+    assert!(again.is_err() || !again.unwrap().errors.is_empty());
+
+    // undo removes the whole resource again
+    let h = merge::merge_history(&fx.backups);
+    merge::undo_merge(Path::new(&h[0].backup_dir)).unwrap();
+    assert!(!dest.exists() || snapshot(&dest).is_empty());
+}
+
+fn merge_shop_dlc(text: &str) -> String {
+    clothing_core::shopmeta::dlc_name(text).unwrap()
+}
+
+#[test]
+fn overflow_into_new_collection() {
+    let fx = fixture();
+    let before = snapshot(&fx.target);
+    // male jbib already has 2 drawables -> with a limit of 2 the new one overflows
+    let opts = PackOptions { max_per_collection: 2, ..Default::default() };
+    let plan = plan_pack(&fx.source, &fx.target, None, opts, false);
+    assert!(plan.errors.is_empty(), "{:?}", plan.errors);
+    let jbib = plan.items.iter().find(|i| i.slot_code == "jbib").unwrap();
+    assert_eq!((jbib.target_collection.as_str(), jbib.new_drawable), ("mp_m_tgt_2", 0));
+    let lowr = plan.items.iter().find(|i| i.slot_code == "lowr").unwrap();
+    assert_eq!(lowr.target_collection, "mp_m_tgt", "slot with room stays in the old collection");
+    assert_eq!(plan.summary.new_collections, vec!["mp_m_tgt_2".to_string()]);
+    assert!(plan.writes.iter().any(|w| w.kind == "manifest" && w.action == "modify"));
+
+    merge::execute_merge(&plan, &fx.backups, &JobCtx::detached()).unwrap();
+    let manifest = fs::read_to_string(fx.target.join("fxmanifest.lua")).unwrap();
+    assert!(manifest.starts_with("fx_version 'cerulean'\ngame 'gta5'\n"), "original lines kept");
+    assert!(manifest.contains("'mp_m_freemode_01_mp_m_tgt_2_shop.meta'"));
+    let n = PedVariationInfo::parse(&fs::read(fx.target.join("stream/mp_m_freemode_01_mp_m_tgt_2.ymt")).unwrap()).unwrap();
+    assert_eq!(n.drawable_count(11), 1);
+    assert_eq!(fx.ymt(&fx.male_ymt()).drawable_count(11), 2, "existing ids unchanged");
+
+    let h = merge::merge_history(&fx.backups);
+    let u = merge::undo_merge(Path::new(&h[0].backup_dir)).unwrap();
+    assert!(u.kept_modified.is_empty());
+    assert_eq!(snapshot(&fx.target), before);
+}
+
+#[test]
+fn selection_with_letters_and_mapping() {
+    let fx = fixture();
+    let scan = merge::scan_sources(std::slice::from_ref(&fx.source), Some(&fx.target)).unwrap();
+    assert_eq!(scan.items.len(), 4);
+    assert!(scan.items.iter().all(|e| e.problem.is_none() && e.duplicate_of.is_none()));
+    let jbib = scan.items.iter().find(|e| e.slot_code == "jbib").unwrap();
+    assert_eq!(jbib.key, "male|src|c|jbib|000");
+    let sel = vec![Selection { key: jbib.key.clone(), letters: vec!['b'], collection: None }];
+    let plan = plan_pack(&fx.source, &fx.target, Some(sel), PackOptions::default(), false);
+    assert!(plan.errors.is_empty(), "{:?}", plan.errors);
+    assert_eq!(plan.items.len(), 1);
+    let it = &plan.items[0];
+    assert_eq!((it.textures, it.tex_ids.clone(), it.texture_map.clone()), (1, vec![1], vec![('b', 'a')]));
+    assert!(it.files.iter().any(|f| f.to.ends_with("^jbib_diff_002_a_whi.ytd")));
+
+    let rows = merge::id_mapping(&plan);
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].source_drawable, rows[0].source_texture, rows[0].target_drawable, rows[0].target_texture), (0, 'b', 2, 'a'));
+    let csv = merge::id_mapping_csv(&rows);
+    assert!(csv.lines().count() == 2 && csv.lines().nth(1).unwrap().contains("jbib"), "{csv}");
+    let out = fx.root.join("map.csv");
+    assert_eq!(merge::export_mapping(&plan, &out).unwrap(), 1);
+    assert!(fs::read_to_string(&out).unwrap().contains("mp_m_tgt"));
+
+    // unknown key is an error, not silently ignored
+    let bad = vec![Selection { key: "male|src|c|jbib|099".into(), letters: vec![], collection: None }];
+    assert!(!plan_pack(&fx.source, &fx.target, Some(bad), PackOptions::default(), false).errors.is_empty());
+}
+
+#[test]
+fn shop_meta_is_appended() {
+    let fx = fixture();
+    let shop = fx.target.join("mp_m_freemode_01_mp_m_tgt_shop.meta");
+    let original = clothing_core::shopmeta::generate(Gender::Male, "mp_m_tgt", &[]);
+    write(&shop, original.as_bytes());
+    let plan = merge::plan_merge(&fx.source, &fx.target).unwrap();
+    assert!(plan.writes.iter().any(|w| w.kind == "shopMeta" && w.action == "modify" && w.path.ends_with("mp_m_tgt_shop.meta")));
+    merge::execute_merge(&plan, &fx.backups, &JobCtx::detached()).unwrap();
+    let text = fs::read_to_string(&shop).unwrap();
+    // jbib 2 a+b, lowr 0 a, p_head 1 a
+    assert_eq!(text.matches("<Item>").count(), 4, "{text}");
+    assert!(text.contains("<localDrawableIndex value=\"2\" />"));
+    assert!(text.contains("<localPropIndex value=\"1\" />"));
+    let h = merge::merge_history(&fx.backups);
+    merge::undo_merge(Path::new(&h[0].backup_dir)).unwrap();
+    assert_eq!(fs::read_to_string(&shop).unwrap(), original);
 }

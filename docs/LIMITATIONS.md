@@ -11,6 +11,15 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 - Fehleranalyse mit 24 Problemcodes in 5 Schweregraden, Lösungsvorschlag je Problem.
 - **Kleidung an ein Pack anhängen** (Resource Builder): Quelle (Dateien + XML- oder binäre YMT) wird ans Ende eines Addon-Packs mit binärer YMT übernommen – neue Nummern, umbenannte Dateien, YMT-Einträge (CPedVariationInfo, Komponenten und Props), Vorschau, Bestätigung, YMT-Sicherung, Rollback bei Fehlern, Rückgängig. Getestet an einer Kopie eines echten Durty-Packs (799 YDD); die geschriebene YMT wird vor dem Speichern neu eingelesen und geprüft. **Im Spiel noch nicht bestätigt** – der erste FiveM-Test steht aus.
 - **Texturen zu einem bestehenden Teil hinzufügen** (Resource Builder, Tab „Texturen hinzufügen“): fertige .ytd-Dateien werden als nächste Buchstaben angehängt (Komponenten und Props), Rassen-Suffix und `texId` werden vom Teil übernommen (`uni` = 0, `whi` = 1 – an 3.076 echten Texturen geprüft). Gleiche Sicherung/Rückgängig wie beim Anhängen. Im Spiel noch nicht bestätigt.
+- **Resource Builder v0.2** (technisch implementiert, im Spiel noch nicht validiert):
+  - *Selektiver Import*: mehrere Quellordner, Liste aller erkannten Teile (virtualisiert) mit Auswahl je Teil und je Texturbuchstabe, Filter nach Geschlecht/Suche, unvollständige Teile werden markiert und nicht übernommen.
+  - *Duplikaterkennung*: Modelle, die byteidentisch (Größe, dann BLAKE3) schon im Ziel liegen, werden markiert und standardmäßig übersprungen.
+  - *Neues Pack*: erzeugt Resource-Ordner, YMT(s) von Grund auf (Schema byteidentisch zu echten YMTs), Shop-Meta je Sammlung und `fxmanifest.lua`. Mit echten Daten geprüft (KAITO → neues Pack; Probelauf neroclothing_6 → neues Pack mit 799 Modellen / 3.107 Texturen in ~0,5 s).
+  - *Automatisches Splitting*: Ist eine Sammlung für einen Slot voll (Standard 255, einstellbar), wird im selben Pack eine neue Sammlung (`<name>_2`, …) mit eigener YMT und Shop-Meta angelegt und im fxmanifest eingetragen. Bestehende Nummern ändern sich nie; der Probelauf meldet neue Sammlungen ausdrücklich.
+  - *Shop-Meta*: Bei neuen Sammlungen wird eine erzeugt; bei bestehenden wird die Shop-Meta mit passendem `dlcName` ergänzt (abschaltbar). Fehlt sie, gibt es eine Warnung – das Teil ist trotzdem per Nummer nutzbar.
+  - *ID-Mapping*: Zuordnung alt → neu (Sammlung, Nummer, Buchstabe) als CSV/JSON exportierbar; wird bei jeder Ausführung zusätzlich im Sicherungsordner abgelegt.
+  - *Dry Run*: Vorschau zeigt Modelle, Texturen, Größe, jede neu erzeugte und jede geänderte Datei; vor der Ausführung wird der Plan neu berechnet und muss exakt übereinstimmen.
+  - Geänderte Dateien (YMT, Shop-Meta, fxmanifest) werden vor dem Schreiben gesichert und atomar ersetzt; Rückgängig stellt sie wieder her, sofern sie danach nicht verändert wurden.
 - Rückgängig ist reihenfolgesicher: Eine ältere Zusammenführung lässt sich nicht zurücknehmen, solange eine neuere dieselbe YMT verändert hat.
 - Binäre YMT lesen/schreiben: alle 9 Datenblöcke echter YMTs bleiben nach Roundtrip byteidentisch.
 - UI: Navigation, Kleidungsliste und Texturliste virtualisiert (getestet mit 10.000 Items / 100.000 Texturen), Filter, Suche, Detailansicht, eigene Bezeichnungen, native Kontextmenüs/Dialoge, Drag-and-drop, Hell/Dunkel/Akzentfarbe, Deutsch/Englisch.
@@ -21,11 +30,11 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 |---|---|---|
 | Texturvarianten ersetzen/löschen/umbenennen, Texturen *innerhalb* einer YTD bearbeiten | nicht verfügbar (Hinzufügen ganzer .ytd-Dateien geht) | YTD-Writer mit verifiziertem Page-Layout |
 | Dateien umbenennen / „Alle sicheren Fehler beheben“ | nicht verfügbar | Änderungs-Pipeline mit Vorschau + Bestätigung + Backup (Meilenstein 3) |
-| YMT neu erzeugen (Pack ohne YMT) | nicht verfügbar; Bearbeiten bestehender binärer YMTs geht | Schema-Vorlage ohne Spieldateien |
-| Anhängen: Shop-Meta / pedalternatevariations | werden nicht angepasst (für FiveM nicht nötig) | – |
+| `pedalternatevariations.meta` | wird übernommen, wenn vorhanden, aber nicht für neue Teile ergänzt (nur für Haar-/Masken-Alternativen relevant) | Eintragsformat an echten Beispielen prüfen |
+| Sammlung pro Teil manuell wählen | im Core vorhanden (`Selection.collection`), noch nicht in der UI | – |
 | Anhängen in ein Ziel mit XML-YMT | nicht verfügbar (klare Fehlermeldung) | XML-Writer |
 | Texturkompression, Mipmap-Erzeugung | nicht verfügbar; Probleme werden erkannt | BC-Encoder-Integration (Meilenstein 3) |
-| Splitting, ZIP-Export, Neuerstellung kompletter Packs | nicht verfügbar | – |
+| Aufteilen in *mehrere Resources*, ZIP-Export | nicht verfügbar (Splitting innerhalb einer Resource geht) | – |
 | Texture Studio, 3D-Vorschau, Thumbnails | nicht verfügbar (eigene Seite) | Meilenstein 4 |
 | MCP-Server, Git/GitHub | nicht verfügbar (eigene Seite) | Meilenstein 5 |
 | Wiederaufnahme unterbrochener Jobs | teilweise: Re-Import überspringt bereits verarbeitete Dateien automatisch | – |

@@ -54,9 +54,17 @@ Komponenten: 1 Maske, 3 Oberkörper, 4 Hose, 5 Tasche, 6 Schuhe, 7 Accessoire, 8
 - STAR: alle Einträge unter *Letzte Zusammenführungen* von oben nach unten rückgängig machen.
 - Im Spiel nach Neustart: `/startest` → 0 fehlerhaft, Anzahl Teile wie vor T1.
 
-### T6 – Neues Pack von Grund auf *(sobald „Neues Pack“ verfügbar ist)*
-- STAR erzeugt eine neue Resource mit eigener Sammlung, z. B. `star_test`.
-- Im Spiel: `/startest` → Sammlung geladen, 0 fehlerhaft; Sichtprüfung je Teil.
+### T6 – Neues Pack von Grund auf
+- STAR: Resource Builder → *Pack anhängen* → „Neues Pack erstellen“, Name z. B. `star_test`, Speicherort = `resources` des Testservers, Quelle `KAITO PB-Visuals` → Vorschau → Anhängen.
+- `ensure star_test` in der server.cfg.
+- Im Spiel (männlich): `/startest` → Sammlung `mp_m_star_test` geladen, 0 fehlerhaft. `/starcoll mp_m_star_test`, `/starwear 11 0 0`, `/starwear 11 1 0`.
+
+### T7 – Automatisches Splitting
+- STAR: Ziel = Kopie eines Packs, *Erweiterte Optionen* → „Max. Teile je Slot“ auf die aktuelle Anzahl eines Slots setzen (z. B. 109 für jbib in neroclothing_6) → Vorschau muss „Neue Sammlungen: mp_m_…_2“ zeigen → Anhängen.
+- Im Spiel: `/startest` → beide Sammlungen geladen, 0 fehlerhaft; `/starcoll mp_m_neroclothing_6_2`, `/starwear 11 0 0`.
+
+### T8 – Shop-Meta
+- Nach T1/T6 in einem Kleidungsmenü, das Shop-Metas liest (falls auf dem Server vorhanden), prüfen, ob die neuen Teile erscheinen. Nicht jedes Menü nutzt Shop-Metas; ein Fehlen ist dann kein Fehler von STAR.
 
 ## Ergebnisprotokoll
 
@@ -68,5 +76,7 @@ Komponenten: 1 Maske, 3 Oberkörper, 4 Hose, 5 Tasche, 6 Schuhe, 7 Accessoire, 8
 | T4 | | | | | |
 | T5 | | | | | |
 | T6 | | | | | |
+| T7 | | | | | |
+| T8 | | | | | |
 
 Bei Fehlern bitte die F8-Ausgabe von `/startest`, die Serverkonsole beim Start der Resource und die betroffene YMT (aus STARs Sicherungsordner) aufbewahren.

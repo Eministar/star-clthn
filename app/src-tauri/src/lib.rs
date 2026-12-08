@@ -142,6 +142,21 @@ async fn plan_merge(s: State<'_, AppState>, source: String, target: String) -> R
 }
 
 #[tauri::command]
+async fn plan_request(s: State<'_, AppState>, request: clothing_core::merge::MergeRequest, target: String) -> Res<Value> {
+    json(s.engine.plan_request(&request, &target))
+}
+
+#[tauri::command]
+async fn scan_sources(s: State<'_, AppState>, sources: Vec<String>, target: Option<String>) -> Res<Value> {
+    json(s.engine.scan_sources(&sources, target.as_deref()))
+}
+
+#[tauri::command]
+async fn export_mapping(s: State<'_, AppState>, plan: clothing_core::merge::MergePlan, path: String) -> Res<usize> {
+    map(s.engine.export_mapping(&plan, &path))
+}
+
+#[tauri::command]
 async fn pack_info(s: State<'_, AppState>, target: String) -> Res<Value> {
     json(s.engine.pack_info(&target).map(|(targets, errors)| serde_json::json!({ "targets": targets, "errors": errors })))
 }
@@ -307,6 +322,9 @@ pub fn run() {
             issue_groups,
             file_path,
             plan_merge,
+            plan_request,
+            scan_sources,
+            export_mapping,
             pack_info,
             plan_add_textures,
             start_merge,

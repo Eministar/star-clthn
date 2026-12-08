@@ -272,6 +272,22 @@ impl Engine {
         merge::plan_merge(Path::new(source), Path::new(target))
     }
 
+    /// Dry run for any merge request (selective import, new pack, options).
+    pub fn plan_request(&self, request: &merge::MergeRequest, target: &str) -> Result<merge::MergePlan> {
+        merge::plan_request(request, Path::new(target))
+    }
+
+    /// Clothing items in source folders, duplicates marked against `target`.
+    pub fn scan_sources(&self, sources: &[String], target: Option<&str>) -> Result<merge::SourceScan> {
+        let src: Vec<PathBuf> = sources.iter().map(PathBuf::from).collect();
+        merge::scan_sources(&src, target.map(Path::new))
+    }
+
+    /// Write the ID mapping of a plan as `.json` or `.csv` (by extension).
+    pub fn export_mapping(&self, plan: &merge::MergePlan, path: &str) -> Result<usize> {
+        merge::export_mapping(plan, Path::new(path))
+    }
+
     pub fn pack_info(&self, target: &str) -> Result<(Vec<merge::TargetCollection>, Vec<String>)> {
         merge::pack_info(Path::new(target))
     }

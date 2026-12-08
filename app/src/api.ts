@@ -215,6 +215,7 @@ export interface MergeTarget {
   propDir: string;
   components: [number, number, number][];
   anchors: [number, number][];
+  isNew?: boolean;
 }
 
 export interface MergeItem {
@@ -223,7 +224,9 @@ export interface MergeItem {
   slotCode: string;
   slotIndex: number;
   sourceName: string;
+  sourceCollection: string;
   sourceDrawable: number;
+  targetCollection: string;
   newDrawable: number;
   textures: number;
   texIds: number[];
@@ -231,11 +234,60 @@ export interface MergeItem {
   firstTexture: number;
   propMask: number;
   ownsCloth: boolean;
-  files: { from: string; to: string; role: string }[];
+  textureMap: [string, string][];
+  files: { from: string; to: string; role: string; size: number }[];
+}
+
+export interface PackOptions {
+  maxPerCollection: number;
+  shopMeta: boolean;
+  skipDuplicates: boolean;
+}
+
+export const defaultPackOptions: PackOptions = { maxPerCollection: 255, shopMeta: true, skipDuplicates: true };
+
+export interface Selection {
+  key: string;
+  letters: string[];
+  collection?: string | null;
+}
+
+export interface SourceEntry {
+  key: string;
+  gender: "male" | "female";
+  kind: "component" | "prop";
+  slotCode: string;
+  slotIndex: number;
+  collection: string;
+  drawable: number;
+  model: string;
+  modelSize: number;
+  physics: string[];
+  textures: { letter: string; race: string | null; file: string; size: number }[];
+  duplicateOf: string | null;
+  problem: string | null;
+}
+
+export interface PlannedWrite {
+  path: string;
+  action: "create" | "modify";
+  kind: "ymt" | "shopMeta" | "manifest";
+}
+
+export interface PlanSummary {
+  models: number;
+  textures: number;
+  filesCopied: number;
+  filesCreated: number;
+  filesModified: number;
+  newCollections: string[];
+  newResource: boolean;
+  addedBytes: number;
+  duplicates: number;
 }
 
 export type MergeRequest =
-  | { type: "pack"; source: string }
+  | { type: "pack"; sources: string[]; selection: Selection[] | null; options: PackOptions; newResource: boolean }
   | { type: "textures"; gender: string; kind: string; slotIndex: number; drawable: number; files: string[] };
 
 export interface MergePlan {
@@ -244,6 +296,8 @@ export interface MergePlan {
   target: string;
   targets: MergeTarget[];
   items: MergeItem[];
+  writes: PlannedWrite[];
+  summary: PlanSummary;
   warnings: string[];
   errors: string[];
 }
@@ -289,6 +343,10 @@ export const api = {
   issueGroups: () => invoke<IssueGroup[]>("issue_groups"),
   filePath: (id: number) => invoke<string>("file_path", { id }),
   planMerge: (source: string, target: string) => invoke<MergePlan>("plan_merge", { source, target }),
+  planRequest: (request: MergeRequest, target: string) => invoke<MergePlan>("plan_request", { request, target }),
+  scanSources: (sources: string[], target: string | null) =>
+    invoke<{ items: SourceEntry[]; warnings: string[] }>("scan_sources", { sources, target }),
+  exportMapping: (plan: MergePlan, path: string) => invoke<number>("export_mapping", { plan, path }),
   packInfo: (target: string) => invoke<{ targets: MergeTarget[]; errors: string[] }>("pack_info", { target }),
   planAddTextures: (
     target: string,
