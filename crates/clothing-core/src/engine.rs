@@ -297,6 +297,11 @@ impl Engine {
         Ok(self.jobs.spawn("merge", "Merge", move |ctx| Ok(serde_json::to_value(merge::execute_merge(&plan, &root, ctx)?)?)))
     }
 
+    /// Generate the FiveM test resource for `pack` into `out_dir`.
+    pub fn build_testkit(&self, pack: &str, out_dir: &str) -> Result<(String, usize)> {
+        crate::testkit::build_testkit(Path::new(pack), Path::new(out_dir)).map(|(p, n)| (p.display().to_string(), n))
+    }
+
     pub fn merge_history(&self) -> Vec<merge::MergeHistoryEntry> {
         merge::merge_history(&self.merge_backup_root())
     }
