@@ -301,7 +301,7 @@ impl Engine {
         merge::merge_history(&self.merge_backup_root())
     }
 
-    pub fn undo_merge(&self, backup_dir: &str) -> Result<usize> {
+    pub fn undo_merge(&self, backup_dir: &str) -> Result<merge::UndoResult> {
         let p = PathBuf::from(backup_dir);
         if !p.starts_with(self.merge_backup_root()) {
             return Err(CoreError::Invalid("not a merge backup folder".into()));

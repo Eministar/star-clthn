@@ -164,8 +164,10 @@ export function BuilderPage() {
     });
     if (!ok) return;
     try {
-      const n = await api.undoMerge(h.backupDir);
-      app.notify("success", t("builder.undone", { files: n }));
+      const r = await api.undoMerge(h.backupDir);
+      app.notify("success", t("builder.undone", { files: r.removed }));
+      if (r.keptModified.length)
+        app.notify("warning", t("builder.keptModified", { n: r.keptModified.length }), r.keptModified.map(fileName).join(", "));
       setPlan(null);
       loadHistory();
       if (target) refreshInfo(target);

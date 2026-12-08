@@ -170,8 +170,8 @@ fn merge_history(s: State<AppState>) -> Res<Value> {
 }
 
 #[tauri::command]
-async fn undo_merge(s: State<'_, AppState>, backup_dir: String) -> Res<usize> {
-    map(s.engine.undo_merge(&backup_dir))
+async fn undo_merge(s: State<'_, AppState>, backup_dir: String) -> Res<Value> {
+    json(s.engine.undo_merge(&backup_dir))
 }
 
 #[tauri::command]

@@ -65,7 +65,7 @@ fn import_group_validate_reimport() {
 
     let proj = Project::create(&tmp.path().join("projects"), "Test").unwrap();
     let ctx = JobCtx::detached();
-    let r = import::import_paths(&proj, &[packs.clone()], 4, &ctx).unwrap();
+    let r = import::import_paths(&proj, std::slice::from_ref(&packs), 4, &ctx).unwrap();
     assert_eq!(r.sources, 2, "pack_a (manifest) and pack_b (loose folder with stream/): {r:?}");
     assert_eq!(r.files_seen, 14);
     assert_eq!(r.damaged_files, 2);
@@ -124,7 +124,7 @@ fn import_group_validate_reimport() {
     catalog::set_item_label(&conn, jbib0.id, Some("Police vest")).unwrap();
 
     // Incremental re-import: nothing changed
-    let r2 = import::import_paths(&proj, &[packs.clone()], 4, &ctx).unwrap();
+    let r2 = import::import_paths(&proj, std::slice::from_ref(&packs), 4, &ctx).unwrap();
     assert_eq!(r2.files_unchanged, 14);
     assert_eq!(r2.files_processed, 0);
     let labelled = catalog::list_items(&conn, &ItemFilter { search: Some("Police".into()), ..Default::default() }, 0, 10)
@@ -133,7 +133,7 @@ fn import_group_validate_reimport() {
 
     // Remove a file → removed from index
     fs::remove_file(s.join("whatever_000.ydd")).unwrap();
-    let r3 = import::import_paths(&proj, &[packs.clone()], 2, &ctx).unwrap();
+    let r3 = import::import_paths(&proj, std::slice::from_ref(&packs), 2, &ctx).unwrap();
     assert_eq!(r3.files_removed, 1);
 
     // Original files were never modified

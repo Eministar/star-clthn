@@ -60,6 +60,7 @@ struct Sink<'a> {
 }
 
 impl Sink<'_> {
+    #[allow(clippy::too_many_arguments)]
     fn add(
         &mut self,
         sev: Severity,
@@ -347,7 +348,8 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
             "SELECT f.id, f.file_name, f.item_id, t.name, t.width, t.height, t.format, t.compressed, t.levels
              FROM ytd_textures t JOIN files f ON f.id = t.file_id",
         )?;
-        let rows: Vec<(i64, String, Option<i64>, String, i64, i64, String, bool, i64)> = st
+        type Row = (i64, String, Option<i64>, String, i64, i64, String, bool, i64);
+        let rows: Vec<Row> = st
             .query_map([], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
             })?

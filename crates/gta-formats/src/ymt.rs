@@ -117,7 +117,7 @@ fn set_arr(b: &mut [u8], off: usize, ptr: u32, count: usize) {
     b[off + 12..off + 16].copy_from_slice(&0u32.to_le_bytes());
 }
 
-fn items<'a>(meta: &'a Meta, ptr: u32, count: usize, size: usize) -> Result<Vec<&'a [u8]>, MetaError> {
+fn items(meta: &Meta, ptr: u32, count: usize, size: usize) -> Result<Vec<&[u8]>, MetaError> {
     if count == 0 {
         return Ok(Vec::new());
     }

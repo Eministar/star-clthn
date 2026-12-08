@@ -91,6 +91,13 @@ impl JobCtx {
         self.mgr.emit(&snapshot);
     }
 
+    /// A detached context that is already cancelled (tests).
+    pub fn cancelled() -> JobCtx {
+        let c = Self::detached();
+        c.cancel.store(true, Ordering::Relaxed);
+        c
+    }
+
     /// A no-op context for synchronous use (tests, CLI).
     pub fn detached() -> JobCtx {
         let mgr = JobManager::new();
