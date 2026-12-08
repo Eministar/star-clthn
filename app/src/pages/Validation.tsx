@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button, Spinner } from "@fluentui/react-components";
-import { ChevronRight20Regular, CheckmarkCircle24Regular, Play24Regular, Sparkle24Regular } from "@fluentui/react-icons";
+import { ChevronRight20Regular, CheckmarkCircle24Regular, Play24Regular, Sparkle24Regular, DocumentArrowDown24Regular } from "@fluentui/react-icons";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { save } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage, IssueGroup, IssueRow } from "../api";
 import { formatDate, issueTitle, Key, useI18n } from "../i18n";
 import { useApp } from "../state";
@@ -25,12 +26,32 @@ export function ValidationPage() {
   const p = app.project;
 
   const run = () => api.startValidation().catch((e) => app.notify("error", errorMessage(e)));
+  const exportReport = async () => {
+    const path = await save({
+      defaultPath: `${p.name}-bericht.html`,
+      filters: [
+        { name: "HTML", extensions: ["html"] },
+        { name: "JSON", extensions: ["json"] },
+        { name: "CSV", extensions: ["csv"] },
+      ],
+    });
+    if (!path) return;
+    try {
+      await api.exportReport(path);
+      app.notify("success", t("report.saved"), path);
+    } catch (e) {
+      app.notify("error", errorMessage(e));
+    }
+  };
 
   return (
     <div className="page">
       <PageTitle
         actions={
           <>
+            <Button icon={<DocumentArrowDown24Regular />} disabled={!p.lastValidation} onClick={exportReport}>
+              {t("report.export")}
+            </Button>
             <Button icon={<Sparkle24Regular />} disabled={running || !app.project?.lastValidation} onClick={() => setOptimize((n) => n + 1)}>
               {t("fix.optimizeAll")}
             </Button>

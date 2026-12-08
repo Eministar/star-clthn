@@ -17,6 +17,8 @@ const de = {
   "nav.collapse": "Navigation ein-/ausklappen",
 
   "common.cancel": "Abbrechen",
+  "report.export": "Bericht exportieren",
+  "report.saved": "Bericht gespeichert",
   "fix.title": "Automatische Korrekturen",
   "fix.safe": "Sicher",
   "fix.standard": "Standard",
@@ -398,6 +400,8 @@ const en: Record<Key, string> = {
   "nav.collapse": "Toggle navigation",
 
   "common.cancel": "Cancel",
+  "report.export": "Export report",
+  "report.saved": "Report saved",
   "fix.title": "Automatic fixes",
   "fix.safe": "Safe",
   "fix.standard": "Standard",
