@@ -255,8 +255,10 @@ impl PedVariationInfo {
         self.components[a as usize].drawables.get(index)
     }
 
-    /// Append a drawable to a component. Returns its new drawable index.
-    pub fn add_drawable(&mut self, component_id: u8, textures: usize, prop_mask: u8, owns_cloth: bool) -> Result<usize, MetaError> {
+    /// Append a drawable to a component. `tex_ids` holds one race id per
+    /// texture variation (see [`crate::naming::race_id`]). Returns the new drawable index.
+    pub fn add_drawable(&mut self, component_id: u8, tex_ids: &[u8], prop_mask: u8, owns_cloth: bool) -> Result<usize, MetaError> {
+        let textures = tex_ids.len();
         if component_id as usize >= 12 {
             return Err(MetaError::Unsupported(format!("component id {component_id}")));
         }
@@ -286,7 +288,7 @@ impl PedVariationInfo {
         let mut raw = [0u8; DRAWBL_SIZE];
         raw[0] = prop_mask;
         raw[24] = owns_cloth as u8;
-        let tex = (0..textures).map(|_| [0u8, 255, 0]).collect();
+        let tex = tex_ids.iter().map(|&id| [id, 255, 0]).collect();
         comp.drawables.push(Drawable { raw, textures: tex });
 
         // CComponentInfo: copy an existing entry as template (keeps audio id etc.).
@@ -351,6 +353,61 @@ impl PedVariationInfo {
             .unwrap_or(self.prop_metas.len());
         self.prop_metas.insert(pos, PropMeta { raw, textures: tex });
         Ok(index)
+    }
+
+    /// Texture count of an existing prop.
+    pub fn prop_texture_count(&self, anchor_id: u8, prop: usize) -> Option<usize> {
+        self.prop_metas.iter().find(|m| m.anchor() == anchor_id && m.prop_id() as usize == prop).map(|m| m.textures.len())
+    }
+
+    /// Append texture variations (one race id each) to an existing drawable.
+    /// Returns the index of the first new texture (= previous texture count).
+    pub fn add_textures(&mut self, component_id: u8, drawable: usize, tex_ids: &[u8]) -> Result<usize, MetaError> {
+        let n = tex_ids.len();
+        let a = *self.avail_comp.get(component_id as usize).unwrap_or(&255);
+        let d = (a != 255)
+            .then(|| self.components[a as usize].drawables.get_mut(drawable))
+            .flatten()
+            .ok_or_else(|| MetaError::Unsupported(format!("drawable {drawable} of component {component_id} does not exist")))?;
+        let first = d.textures.len();
+        if n == 0 || first + n > 26 {
+            return Err(MetaError::Unsupported(format!("{first} + {n} textures (allowed up to 26)")));
+        }
+        // Keep the distribution/padding bytes of the existing entries, set texId = race id.
+        let template = d.textures.last().copied().unwrap_or([0, 255, 0]);
+        d.textures.extend(tex_ids.iter().map(|&id| [id, template[1], template[2]]));
+        Ok(first)
+    }
+
+    /// Append `n` texture variations to an existing prop. Returns the index of the first new texture.
+    pub fn add_prop_textures(&mut self, anchor_id: u8, prop: usize, n: usize) -> Result<usize, MetaError> {
+        let ai = self
+            .anchors
+            .iter()
+            .position(|a| a.anchor_id() == anchor_id as u32)
+            .filter(|&i| prop < self.anchors[i].props.len())
+            .ok_or_else(|| MetaError::Unsupported(format!("prop {prop} on anchor {anchor_id} does not exist")))?;
+        let m = self
+            .prop_metas
+            .iter_mut()
+            .find(|m| m.anchor() == anchor_id && m.prop_id() as usize == prop)
+            .ok_or_else(|| MetaError::Unsupported(format!("prop {prop} on anchor {anchor_id} has no metadata")))?;
+        let first = m.textures.len();
+        if n == 0 || first + n > 26 {
+            return Err(MetaError::Unsupported(format!("{first} + {n} textures (allowed up to 26)")));
+        }
+        let template = m.textures.last().copied().unwrap_or_else(|| {
+            let mut t = [0u8; PROP_TEX_SIZE];
+            t[11] = 255;
+            t
+        });
+        for k in first..first + n {
+            let mut t = template;
+            t[8] = k as u8;
+            m.textures.push(t);
+        }
+        self.anchors[ai].props[prop] = (first + n) as u8;
+        Ok(first)
     }
 
     /// Rebuild the data blocks and serialise the file.

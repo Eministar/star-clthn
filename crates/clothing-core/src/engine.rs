@@ -272,6 +272,23 @@ impl Engine {
         merge::plan_merge(Path::new(source), Path::new(target))
     }
 
+    pub fn pack_info(&self, target: &str) -> Result<(Vec<merge::TargetCollection>, Vec<String>)> {
+        merge::pack_info(Path::new(target))
+    }
+
+    pub fn plan_add_textures(
+        &self,
+        target: &str,
+        gender: gta_formats::naming::Gender,
+        kind: gta_formats::naming::SlotKind,
+        slot_index: u8,
+        drawable: usize,
+        files: Vec<String>,
+    ) -> Result<merge::MergePlan> {
+        let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
+        merge::plan_add_textures(Path::new(target), gender, kind, slot_index, drawable, &files)
+    }
+
     pub fn start_merge(&self, plan: merge::MergePlan) -> Result<u64> {
         if self.jobs.any_running("merge") {
             return Err(CoreError::Invalid("a merge is already running".into()));

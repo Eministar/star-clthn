@@ -78,6 +78,12 @@ pub const PROP_CODES: [&str; 13] = [
 pub const TEXTURE_RACES: [&str; 11] =
     ["uni", "whi", "bla", "chi", "lat", "ara", "bal", "jam", "kor", "ita", "pak"];
 
+/// Race id as stored in `CPVTextureData.texId` (index into [`TEXTURE_RACES`]; `uni` = 0).
+/// Verified against real packs: every `_whi` texture has texId 1, every `_uni` texId 0.
+pub fn race_id(race: Option<&str>) -> u8 {
+    race.and_then(|r| TEXTURE_RACES.iter().position(|x| x.eq_ignore_ascii_case(r))).unwrap_or(0) as u8
+}
+
 /// Maximum number of texture variations per drawable (letters `a`..=`z`).
 pub const MAX_TEXTURES_PER_DRAWABLE: usize = 26;
 

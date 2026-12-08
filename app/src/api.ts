@@ -214,6 +214,7 @@ export interface MergeTarget {
   componentDir: string;
   propDir: string;
   components: [number, number, number][];
+  anchors: [number, number][];
 }
 
 export interface MergeItem {
@@ -225,12 +226,20 @@ export interface MergeItem {
   sourceDrawable: number;
   newDrawable: number;
   textures: number;
+  texIds: number[];
+  mode: "new" | "addTextures";
+  firstTexture: number;
   propMask: number;
   ownsCloth: boolean;
   files: { from: string; to: string; role: string }[];
 }
 
+export type MergeRequest =
+  | { type: "pack"; source: string }
+  | { type: "textures"; gender: string; kind: string; slotIndex: number; drawable: number; files: string[] };
+
 export interface MergePlan {
+  request: MergeRequest;
   source: string;
   target: string;
   targets: MergeTarget[];
@@ -280,6 +289,15 @@ export const api = {
   issueGroups: () => invoke<IssueGroup[]>("issue_groups"),
   filePath: (id: number) => invoke<string>("file_path", { id }),
   planMerge: (source: string, target: string) => invoke<MergePlan>("plan_merge", { source, target }),
+  packInfo: (target: string) => invoke<{ targets: MergeTarget[]; errors: string[] }>("pack_info", { target }),
+  planAddTextures: (
+    target: string,
+    gender: "male" | "female",
+    kind: "component" | "prop",
+    slotIndex: number,
+    drawable: number,
+    files: string[],
+  ) => invoke<MergePlan>("plan_add_textures", { target, gender, kind, slotIndex, drawable, files }),
   startMerge: (plan: MergePlan) => invoke<number>("start_merge", { plan }),
   mergeHistory: () => invoke<MergeHistoryEntry[]>("merge_history"),
   undoMerge: (backupDir: string) => invoke<number>("undo_merge", { backupDir }),
