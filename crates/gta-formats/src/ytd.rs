@@ -22,6 +22,8 @@ pub enum YtdError {
     OutOfBounds(u64),
     #[error("too many textures ({0})")]
     TooManyTextures(usize),
+    #[error("{0}")]
+    Invalid(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

@@ -12,7 +12,9 @@
 //!
 //! * [`meta`] / [`ymt`] – binary meta resources and `CPedVariationInfo` editing
 //!
-//! Not yet supported (explicitly): YDD geometry, YLD cloth data, YTD writing.
+//! * [`ytd_write`] – texture dictionary reading with pixel data and writing
+//!
+//! Not yet supported (explicitly): YDD geometry, YLD cloth data.
 
 pub mod fxmanifest;
 pub mod meta;
@@ -20,6 +22,7 @@ pub mod naming;
 pub mod rsc7;
 pub mod texture_format;
 pub mod ytd;
+pub mod ytd_write;
 pub mod ymt;
 pub mod ymt_schema;
 

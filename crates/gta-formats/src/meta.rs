@@ -265,8 +265,13 @@ impl Meta {
 
 /// Jenkins one-at-a-time hash as used by RAGE (`joaat`), lower-cases ASCII.
 pub fn joaat(s: &str) -> u32 {
+    joaat_bytes(s.as_bytes())
+}
+
+/// [`joaat`] over raw bytes (lower-cases ASCII only).
+pub fn joaat_bytes(s: &[u8]) -> u32 {
     let mut h: u32 = 0;
-    for b in s.bytes() {
+    for &b in s {
         h = h.wrapping_add(b.to_ascii_lowercase() as u32);
         h = h.wrapping_add(h << 10);
         h ^= h >> 6;
