@@ -37,6 +37,7 @@ import { SettingsPage } from "./pages/Settings";
 import { PlannedPage } from "./pages/Planned";
 import { BuilderPage } from "./pages/Builder";
 import { StudioPage } from "./pages/Studio";
+import { IntegrationsPage } from "./pages/Integrations";
 import { fixResultText } from "./pages/Fixes";
 import { variantResultText } from "./pages/Variants";
 import { JobInfo } from "./api";
@@ -265,6 +266,6 @@ function PageView({ page }: { page: PageId }) {
     case "builder":
       return <BuilderPage />;
     case "integrations":
-      return <PlannedPage key="integrations" kind="integrations" milestone={5} />;
+      return <IntegrationsPage key="integrations" />;
   }
 }

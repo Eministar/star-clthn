@@ -3,7 +3,7 @@ import { Clock24Regular } from "@fluentui/react-icons";
 import { Key, useI18n } from "../i18n";
 import { PageTitle } from "../components/common";
 
-type Kind = "studio" | "preview" | "builder" | "integrations";
+type Kind = "studio" | "preview" | "builder";
 
 /**
  * Explicit "not available yet" page. No placeholder controls – the feature is
