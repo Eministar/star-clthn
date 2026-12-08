@@ -443,8 +443,57 @@ export const api = {
   buildTestkit: (pack: string, outDir: string) =>
     invoke<{ dir: string; collections: number }>("build_testkit", { pack, outDir }),
   mergeHistory: () => invoke<MergeHistoryEntry[]>("merge_history"),
+  planFixes: (level: FixLevel) => invoke<FixPlan>("plan_fixes", { level }),
+  startFixes: (plan: FixPlan) => invoke<number>("start_fixes", { plan }),
+  fixHistory: () => invoke<FixHistoryEntry[]>("fix_history"),
+  startUndoFixes: (backupDir: string) => invoke<number>("start_undo_fixes", { backupDir }),
   undoMerge: (backupDir: string) => invoke<{ removed: number; keptModified: string[] }>("undo_merge", { backupDir }),
 };
+
+// ---- automatic fixes
+
+export type FixLevel = "safe" | "standard" | "maximum";
+export type TextureChange =
+  | { mode: "addMipmaps" }
+  | { mode: "reencode"; format: string; max_edge: number; power_of_two: boolean };
+export interface TextureFix {
+  texture: string;
+  issues: string[];
+  width: number;
+  height: number;
+  format: string;
+  levels: number;
+  change: TextureChange;
+  result: string;
+  lossy: boolean;
+}
+export interface FixAction {
+  fileId: number;
+  path: string;
+  fileName: string;
+  sourceRoot: string;
+  size: number;
+  mtime: number;
+  textures: TextureFix[];
+  renameTo: string | null;
+  lossy: boolean;
+}
+export interface FixPlan {
+  level: FixLevel;
+  maxTextureSize: number;
+  actions: FixAction[];
+  notFixed: { code: string; count: number; reason: string }[];
+  textureCount: number;
+  renameCount: number;
+  lossyCount: number;
+}
+export interface FixHistoryEntry {
+  backupDir: string;
+  createdAt: string;
+  level: FixLevel;
+  files: number;
+  failed: number;
+}
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;

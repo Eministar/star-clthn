@@ -132,6 +132,26 @@ fn start_import(s: State<AppState>, paths: Vec<String>) -> Res<u64> {
 }
 
 #[tauri::command]
+async fn plan_fixes(s: State<'_, AppState>, level: clothing_core::fixes::FixLevel) -> Res<Value> {
+    json(s.engine.plan_fixes(level))
+}
+
+#[tauri::command]
+fn start_fixes(s: State<AppState>, plan: clothing_core::fixes::FixPlan) -> Res<u64> {
+    map(s.engine.start_fixes(plan))
+}
+
+#[tauri::command]
+fn fix_history(s: State<AppState>) -> Res<Value> {
+    json(Ok(s.engine.fix_history()))
+}
+
+#[tauri::command]
+fn start_undo_fixes(s: State<AppState>, backup_dir: String) -> Res<u64> {
+    map(s.engine.start_undo_fixes(&backup_dir))
+}
+
+#[tauri::command]
 fn start_validation(s: State<AppState>) -> Res<u64> {
     map(s.engine.start_validation())
 }
@@ -416,7 +436,11 @@ pub fn run() {
             start_merge,
             merge_history,
             build_testkit,
-            undo_merge
+            undo_merge,
+            plan_fixes,
+            start_fixes,
+            fix_history,
+            start_undo_fixes
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod db;
 pub mod engine;
 pub mod error;
+pub mod fixes;
 pub mod fsutil;
 pub mod import;
 pub mod jobs;
