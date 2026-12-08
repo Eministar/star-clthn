@@ -142,6 +142,11 @@ fn start_fixes(s: State<AppState>, plan: clothing_core::fixes::FixPlan) -> Res<u
 }
 
 #[tauri::command]
+async fn export_report(s: State<'_, AppState>, path: String) -> Res<()> {
+    map(s.engine.export_report(&path))
+}
+
+#[tauri::command]
 fn fix_history(s: State<AppState>) -> Res<Value> {
     json(Ok(s.engine.fix_history()))
 }
@@ -440,7 +445,8 @@ pub fn run() {
             plan_fixes,
             start_fixes,
             fix_history,
-            start_undo_fixes
+            start_undo_fixes,
+            export_report
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

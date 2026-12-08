@@ -13,6 +13,7 @@ pub mod import;
 pub mod jobs;
 pub mod merge;
 pub mod project;
+pub mod report;
 pub mod settings;
 pub mod shopmeta;
 pub mod testkit;

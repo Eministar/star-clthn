@@ -376,6 +376,14 @@ impl Engine {
         Ok(files.iter().filter_map(|f| out.iter().find(|(s, _)| s == f).map(|(_, o)| o.clone())).collect())
     }
 
+    // ---- reports ---------------------------------------------------------
+
+    /// Write a build report of the current project (.json, .csv or .html).
+    pub fn export_report(&self, path: &str) -> Result<()> {
+        let r = crate::report::build_report(&*self.current()?)?;
+        crate::report::write_report(&r, Path::new(path))
+    }
+
     // ---- automatic fixes -------------------------------------------------
 
     pub fn fix_backup_root(&self) -> PathBuf {

@@ -445,6 +445,7 @@ export const api = {
   mergeHistory: () => invoke<MergeHistoryEntry[]>("merge_history"),
   planFixes: (level: FixLevel) => invoke<FixPlan>("plan_fixes", { level }),
   startFixes: (plan: FixPlan) => invoke<number>("start_fixes", { plan }),
+  exportReport: (path: string) => invoke<void>("export_report", { path }),
   fixHistory: () => invoke<FixHistoryEntry[]>("fix_history"),
   startUndoFixes: (backupDir: string) => invoke<number>("start_undo_fixes", { backupDir }),
   undoMerge: (backupDir: string) => invoke<{ removed: number; keptModified: string[] }>("undo_merge", { backupDir }),
