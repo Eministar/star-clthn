@@ -32,13 +32,27 @@ fn roundtrip_blocks_identical() {
         assert_eq!(orig.blocks.len(), again.blocks.len(), "{}", p.display());
         for (a, b) in orig.blocks.iter().zip(&again.blocks) {
             assert_eq!(a.struct_hash, b.struct_hash);
-            assert!(a.data == b.data, "{}: block 0x{:08X} differs", p.display(), a.struct_hash);
+            assert!(
+                a.data == b.data,
+                "{}: block 0x{:08X} differs",
+                p.display(),
+                a.struct_hash
+            );
         }
         assert_eq!(orig.name, again.name);
-        assert_eq!(info.dlc_name_hash(), gta_formats::meta::joaat(&orig.name), "dlcName hash");
+        assert_eq!(
+            info.dlc_name_hash(),
+            gta_formats::meta::joaat(&orig.name),
+            "dlcName hash"
+        );
         let info2 = PedVariationInfo::parse(&written).unwrap();
         assert_eq!(info.summary(), info2.summary());
-        eprintln!("{}: {} blocks identical, {:?}", p.display(), orig.blocks.len(), info.summary().components);
+        eprintln!(
+            "{}: {} blocks identical, {:?}",
+            p.display(),
+            orig.blocks.len(),
+            info.summary().components
+        );
     }
 }
 
@@ -46,7 +60,9 @@ fn roundtrip_blocks_identical() {
 fn append_drawable_and_prop() {
     for p in samples() {
         let bytes = std::fs::read(&p).unwrap();
-        let Ok(mut info) = PedVariationInfo::parse(&bytes) else { continue };
+        let Ok(mut info) = PedVariationInfo::parse(&bytes) else {
+            continue;
+        };
         let before = info.drawable_count(11);
         let total_before: usize = info.comp_infos.len();
         let idx = info.add_drawable(11, &[0, 0, 1], 1, false).unwrap();
@@ -75,13 +91,19 @@ fn append_drawable_and_prop() {
 fn append_textures_to_existing() {
     for p in samples() {
         let bytes = std::fs::read(&p).unwrap();
-        let Ok(mut info) = PedVariationInfo::parse(&bytes) else { continue };
+        let Ok(mut info) = PedVariationInfo::parse(&bytes) else {
+            continue;
+        };
         let orig = info.clone();
         let n = info.drawable(11, 0).unwrap().textures.len();
         assert_eq!(info.add_textures(11, 0, &[0, 1]).unwrap(), n);
         assert!(info.add_textures(11, 0, &[0; 27]).is_err());
         assert!(info.add_textures(11, 9999, &[0]).is_err());
-        let prop = info.anchors.first().filter(|a| !a.props.is_empty()).map(|a| a.anchor_id() as u8);
+        let prop = info
+            .anchors
+            .first()
+            .filter(|a| !a.props.is_empty())
+            .map(|a| a.anchor_id() as u8);
         let prop_before = prop.and_then(|a| info.prop_texture_count(a, 0));
         if let (Some(a), Some(pb)) = (prop, prop_before) {
             if pb < 26 {
@@ -101,7 +123,11 @@ fn append_textures_to_existing() {
         if let (Some(a), Some(pb)) = (prop, prop_before) {
             if pb < 26 {
                 assert_eq!(re.prop_texture_count(a, 0), Some(pb + 1));
-                let anchor = re.anchors.iter().find(|x| x.anchor_id() == a as u32).unwrap();
+                let anchor = re
+                    .anchors
+                    .iter()
+                    .find(|x| x.anchor_id() == a as u32)
+                    .unwrap();
                 assert_eq!(anchor.props[0] as usize, pb + 1);
             }
         }
@@ -126,10 +152,19 @@ fn schema_matches_real_files() {
         };
         let (a, b) = (masked(real), masked(&generated));
         if let Some(i) = (0..a.len()).find(|&i| a[i] != b[i]) {
-            panic!("{}: schema differs at 0x{i:X}: real {:02X?} generated {:02X?}", p.display(), &a[i..(i + 16).min(a.len())], &b[i..(i + 16).min(b.len())]);
+            panic!(
+                "{}: schema differs at 0x{i:X}: real {:02X?} generated {:02X?}",
+                p.display(),
+                &a[i..(i + 16).min(a.len())],
+                &b[i..(i + 16).min(b.len())]
+            );
         }
         let info = PedVariationInfo::parse(&bytes).unwrap();
-        eprintln!("root flags {:02X?} propInfo {:02X?}", &info.root[0..4], &info.root[64..72]);
+        eprintln!(
+            "root flags {:02X?} propInfo {:02X?}",
+            &info.root[0..4],
+            &info.root[64..72]
+        );
     }
 }
 
@@ -137,7 +172,9 @@ fn schema_matches_real_files() {
 fn num_avail_props_is_prop_count() {
     for p in samples() {
         let bytes = std::fs::read(&p).unwrap();
-        let Ok(mut info) = PedVariationInfo::parse(&bytes) else { continue };
+        let Ok(mut info) = PedVariationInfo::parse(&bytes) else {
+            continue;
+        };
         assert_eq!(info.root[64] as usize, info.prop_metas.len());
         info.add_prop(1, 2).unwrap();
         let re = PedVariationInfo::parse(&info.to_bytes().unwrap()).unwrap();
@@ -151,13 +188,19 @@ fn num_avail_props_is_prop_count() {
 fn rebuild_from_scratch_matches() {
     for p in samples() {
         let bytes = std::fs::read(&p).unwrap();
-        let Ok(orig) = PedVariationInfo::parse(&bytes) else { continue };
+        let Ok(orig) = PedVariationInfo::parse(&bytes) else {
+            continue;
+        };
         let mut y = PedVariationInfo::new_empty(orig.dlc_name()).unwrap();
         for (cid, n, _) in orig.summary().components {
             for i in 0..n {
                 let d = orig.drawable(cid, i).unwrap();
                 let ids: Vec<u8> = d.textures.iter().map(|t| t[0]).collect();
-                assert_eq!(y.add_drawable(cid, &ids, d.prop_mask(), d.owns_cloth()).unwrap(), i);
+                assert_eq!(
+                    y.add_drawable(cid, &ids, d.prop_mask(), d.owns_cloth())
+                        .unwrap(),
+                    i
+                );
             }
         }
         for a in &orig.anchors {
@@ -184,13 +227,37 @@ fn rebuild_from_scratch_matches() {
             assert_eq!((a.anchor(), a.prop_id()), (b.anchor(), b.prop_id()));
         }
         // How much of CComponentInfo / CPedPropMetaData differs from real data?
-        let ci_diff = re.comp_infos.iter().zip(&orig.comp_infos).filter(|(a, b)| a != b).count();
-        let pm_diff = re.prop_metas.iter().zip(&orig.prop_metas).filter(|(a, b)| a.raw != b.raw).count();
-        eprintln!("{}: rebuilt; compInfo differs {ci_diff}/{}, propMeta raw differs {pm_diff}", p.display(), re.comp_infos.len());
-        if let Some((a, b)) = re.comp_infos.iter().zip(&orig.comp_infos).find(|(a, b)| a != b) {
+        let ci_diff = re
+            .comp_infos
+            .iter()
+            .zip(&orig.comp_infos)
+            .filter(|(a, b)| a != b)
+            .count();
+        let pm_diff = re
+            .prop_metas
+            .iter()
+            .zip(&orig.prop_metas)
+            .filter(|(a, b)| a.raw != b.raw)
+            .count();
+        eprintln!(
+            "{}: rebuilt; compInfo differs {ci_diff}/{}, propMeta raw differs {pm_diff}",
+            p.display(),
+            re.comp_infos.len()
+        );
+        if let Some((a, b)) = re
+            .comp_infos
+            .iter()
+            .zip(&orig.comp_infos)
+            .find(|(a, b)| a != b)
+        {
             eprintln!("  built {:02X?}\n  real  {:02X?}", a, b);
         }
-        if let Some((a, b)) = re.prop_metas.iter().zip(&orig.prop_metas).find(|(a, b)| a.raw != b.raw) {
+        if let Some((a, b)) = re
+            .prop_metas
+            .iter()
+            .zip(&orig.prop_metas)
+            .find(|(a, b)| a.raw != b.raw)
+        {
             eprintln!("  built {:02X?}\n  real  {:02X?}", a.raw, b.raw);
         }
     }

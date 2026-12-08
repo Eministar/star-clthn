@@ -75,13 +75,15 @@ pub const PROP_CODES: [&str; 13] = [
 ];
 
 /// Race/skin suffixes used by component diffuse textures.
-pub const TEXTURE_RACES: [&str; 11] =
-    ["uni", "whi", "bla", "chi", "lat", "ara", "bal", "jam", "kor", "ita", "pak"];
+pub const TEXTURE_RACES: [&str; 11] = [
+    "uni", "whi", "bla", "chi", "lat", "ara", "bal", "jam", "kor", "ita", "pak",
+];
 
 /// Race id as stored in `CPVTextureData.texId` (index into [`TEXTURE_RACES`]; `uni` = 0).
 /// Verified against real packs: every `_whi` texture has texId 1, every `_uni` texId 0.
 pub fn race_id(race: Option<&str>) -> u8 {
-    race.and_then(|r| TEXTURE_RACES.iter().position(|x| x.eq_ignore_ascii_case(r))).unwrap_or(0) as u8
+    race.and_then(|r| TEXTURE_RACES.iter().position(|x| x.eq_ignore_ascii_case(r)))
+        .unwrap_or(0) as u8
 }
 
 /// Maximum number of texture variations per drawable (letters `a`..=`z`).
@@ -103,12 +105,15 @@ impl Slot {
 
     pub fn from_code(code: &str) -> Option<Slot> {
         if let Some(i) = COMPONENT_CODES.iter().position(|c| *c == code) {
-            return Some(Slot { kind: SlotKind::Component, index: i as u8 });
+            return Some(Slot {
+                kind: SlotKind::Component,
+                index: i as u8,
+            });
         }
-        PROP_CODES
-            .iter()
-            .position(|c| *c == code)
-            .map(|i| Slot { kind: SlotKind::Prop, index: i as u8 })
+        PROP_CODES.iter().position(|c| *c == code).map(|i| Slot {
+            kind: SlotKind::Prop,
+            index: i as u8,
+        })
     }
 }
 
@@ -217,7 +222,11 @@ fn parse_prefix(p: &str) -> PrefixInfo {
     }
     // Unknown (custom) ped: we cannot separate ped and collection reliably.
     let ped = p.strip_suffix("_p").unwrap_or(p).to_string();
-    PrefixInfo { ped, gender: None, collection: None }
+    PrefixInfo {
+        ped,
+        gender: None,
+        collection: None,
+    }
 }
 
 fn parse_number(tok: Option<&&str>) -> Result<(u16, bool), NameError> {
@@ -238,10 +247,15 @@ fn parse_number(tok: Option<&&str>) -> Result<(u16, bool), NameError> {
 /// `context_ped` is used when the name has no `prefix^` part, e.g. replacement
 /// files stored in a `mp_f_freemode_01` folder. It may itself be a prefix like
 /// `mp_m_freemode_01_p`.
-pub fn parse_file_name(file_name: &str, context_ped: Option<&str>) -> Result<ClothingName, NameError> {
+pub fn parse_file_name(
+    file_name: &str,
+    context_ped: Option<&str>,
+) -> Result<ClothingName, NameError> {
     let lower = file_name.to_ascii_lowercase();
     let same_case = lower == file_name;
-    let (stem, ext) = lower.rsplit_once('.').ok_or(NameError::UnsupportedExtension)?;
+    let (stem, ext) = lower
+        .rsplit_once('.')
+        .ok_or(NameError::UnsupportedExtension)?;
     let ext = match ext {
         "ydd" => AssetExt::Ydd,
         "ytd" => AssetExt::Ytd,
@@ -257,7 +271,10 @@ pub fn parse_file_name(file_name: &str, context_ped: Option<&str>) -> Result<Clo
         return Err(NameError::Malformed("more than one '^'".into()));
     }
     let has_prefix = prefix.is_some();
-    let pinfo = prefix.or(context_ped).filter(|p| !p.is_empty()).map(parse_prefix);
+    let pinfo = prefix
+        .or(context_ped)
+        .filter(|p| !p.is_empty())
+        .map(parse_prefix);
 
     let tokens: Vec<&str> = body.split('_').collect();
     if tokens.iter().any(|t| t.is_empty()) {
@@ -269,7 +286,8 @@ pub fn parse_file_name(file_name: &str, context_ped: Option<&str>) -> Result<Clo
         let slot = Slot::from_code(&code).ok_or(NameError::UnknownSlot(code))?;
         (slot, &tokens[2.min(tokens.len())..])
     } else {
-        let slot = Slot::from_code(tokens[0]).ok_or_else(|| NameError::UnknownSlot(tokens[0].to_string()))?;
+        let slot = Slot::from_code(tokens[0])
+            .ok_or_else(|| NameError::UnknownSlot(tokens[0].to_string()))?;
         if slot.kind != SlotKind::Component {
             return Err(NameError::UnknownSlot(tokens[0].to_string()));
         }
@@ -338,11 +356,19 @@ pub fn parse_file_name(file_name: &str, context_ped: Option<&str>) -> Result<Clo
             } else {
                 None
             };
-            (n, AssetRole::Texture { letter, race }, &rest[idx.min(rest.len())..])
+            (
+                n,
+                AssetRole::Texture { letter, race },
+                &rest[idx.min(rest.len())..],
+            )
         }
     };
 
-    let suffix = if extra.is_empty() { None } else { Some(extra.join("_")) };
+    let suffix = if extra.is_empty() {
+        None
+    } else {
+        Some(extra.join("_"))
+    };
     let name = ClothingName {
         ped: pinfo.as_ref().map(|p| p.ped.clone()),
         gender: pinfo.as_ref().and_then(|p| p.gender),
@@ -439,7 +465,14 @@ pub struct ItemKey {
 
 impl fmt::Display for ItemKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}:{}_{:03}", self.ped, self.collection, self.slot.code(), self.drawable)
+        write!(
+            f,
+            "{}:{}:{}_{:03}",
+            self.ped,
+            self.collection,
+            self.slot.code(),
+            self.drawable
+        )
     }
 }
 
@@ -465,7 +498,13 @@ mod tests {
         let n = parse_file_name("mp_m_freemode_01_mycoll^jbib_000_u.ydd", None).unwrap();
         assert_eq!(n.gender, Some(Gender::Male));
         assert_eq!(n.collection.as_deref(), Some("mycoll"));
-        assert_eq!(n.slot, Slot { kind: SlotKind::Component, index: 11 });
+        assert_eq!(
+            n.slot,
+            Slot {
+                kind: SlotKind::Component,
+                index: 11
+            }
+        );
         assert_eq!(n.drawable, 0);
         assert_eq!(n.role, AssetRole::Drawable { variant: Some('u') });
         assert!(n.canonical);
@@ -476,7 +515,13 @@ mod tests {
         let n = parse_file_name("mp_f_freemode_01_x^uppr_diff_012_c_whi.ytd", None).unwrap();
         assert_eq!(n.gender, Some(Gender::Female));
         assert_eq!(n.drawable, 12);
-        assert_eq!(n.role, AssetRole::Texture { letter: 'c', race: Some("whi".into()) });
+        assert_eq!(
+            n.role,
+            AssetRole::Texture {
+                letter: 'c',
+                race: Some("whi".into())
+            }
+        );
         assert!(n.canonical);
     }
 
@@ -488,7 +533,13 @@ mod tests {
         assert_eq!(d.collection.as_deref(), Some("hats"));
         assert!(d.canonical, "{}", d.canonical_file_name());
         let t = parse_file_name("mp_m_freemode_01_p_hats^p_head_diff_007_b.ytd", None).unwrap();
-        assert_eq!(t.role, AssetRole::Texture { letter: 'b', race: None });
+        assert_eq!(
+            t.role,
+            AssetRole::Texture {
+                letter: 'b',
+                race: None
+            }
+        );
         assert!(t.canonical);
         let h = parse_file_name("mp_f_freemode_01_p^ph_lhand_001.ydd", None).unwrap();
         assert_eq!(h.slot.index, 11);
@@ -509,10 +560,16 @@ mod tests {
     fn non_canonical_detected_and_corrected() {
         let n = parse_file_name("MP_M_FREEMODE_01_Coll^JBIB_5_U.ydd", None).unwrap();
         assert!(!n.canonical);
-        assert_eq!(n.canonical_file_name(), "mp_m_freemode_01_coll^jbib_005_u.ydd");
+        assert_eq!(
+            n.canonical_file_name(),
+            "mp_m_freemode_01_coll^jbib_005_u.ydd"
+        );
         let t = parse_file_name("mp_m_freemode_01_coll^jbib_diff_005_a.ytd", None).unwrap();
         assert!(!t.canonical);
-        assert_eq!(t.canonical_file_name(), "mp_m_freemode_01_coll^jbib_diff_005_a_uni.ytd");
+        assert_eq!(
+            t.canonical_file_name(),
+            "mp_m_freemode_01_coll^jbib_diff_005_a_uni.ytd"
+        );
     }
 
     #[test]
@@ -524,12 +581,30 @@ mod tests {
 
     #[test]
     fn errors() {
-        assert_eq!(parse_file_name("foo.png", None), Err(NameError::UnsupportedExtension));
-        assert!(matches!(parse_file_name("mp_m_freemode_01^xxxx_000_u.ydd", None), Err(NameError::UnknownSlot(_))));
-        assert_eq!(parse_file_name("jbib_abc_u.ydd", None), Err(NameError::BadDrawableNumber));
-        assert_eq!(parse_file_name("jbib_000_a_uni.ytd", None), Err(NameError::MissingDiff));
-        assert_eq!(parse_file_name("jbib_diff_000_aa_uni.ytd", None), Err(NameError::BadTextureLetter));
-        assert!(matches!(parse_file_name("jbib_diff_000_a_xyz.ytd", None), Err(NameError::UnknownRace(_))));
+        assert_eq!(
+            parse_file_name("foo.png", None),
+            Err(NameError::UnsupportedExtension)
+        );
+        assert!(matches!(
+            parse_file_name("mp_m_freemode_01^xxxx_000_u.ydd", None),
+            Err(NameError::UnknownSlot(_))
+        ));
+        assert_eq!(
+            parse_file_name("jbib_abc_u.ydd", None),
+            Err(NameError::BadDrawableNumber)
+        );
+        assert_eq!(
+            parse_file_name("jbib_000_a_uni.ytd", None),
+            Err(NameError::MissingDiff)
+        );
+        assert_eq!(
+            parse_file_name("jbib_diff_000_aa_uni.ytd", None),
+            Err(NameError::BadTextureLetter)
+        );
+        assert!(matches!(
+            parse_file_name("jbib_diff_000_a_xyz.ytd", None),
+            Err(NameError::UnknownRace(_))
+        ));
         assert!(parse_file_name("a^b^jbib_000_u.ydd", None).is_err());
         assert!(parse_file_name("jbib__000_u.ydd", None).is_err());
     }

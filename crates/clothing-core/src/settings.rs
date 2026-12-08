@@ -22,6 +22,52 @@ pub struct Settings {
     pub projects_dir: Option<String>,
     /// Watch the source folders of the open project and re-import changes.
     pub watch_sources: bool,
+    /// MCP server (AI assistants).
+    pub mcp: McpSettings,
+}
+
+/// What a connected AI assistant may do.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum McpPermission {
+    /// Analyse projects, clothing, textures, previews, issues, metadata.
+    #[default]
+    Read,
+    /// Additionally import, edit, optimise and build (with plan confirmation).
+    Edit,
+    /// Additionally destructive operations (deleting variants, lossy fixes, restoring backups).
+    Full,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct McpSettings {
+    /// Run the Streamable HTTP endpoint inside the desktop app.
+    pub http_enabled: bool,
+    pub port: u16,
+    /// Listen on all interfaces instead of 127.0.0.1 only (token required).
+    pub allow_network: bool,
+    /// Require the bearer token also for local connections.
+    pub require_token: bool,
+    pub token: String,
+    pub permission: McpPermission,
+    /// Folders the assistant may read from / write to besides the projects
+    /// folder and the source folders of the open project.
+    pub allowed_folders: Vec<String>,
+}
+
+impl Default for McpSettings {
+    fn default() -> Self {
+        Self {
+            http_enabled: false,
+            port: 47821,
+            allow_network: false,
+            require_token: false,
+            token: String::new(),
+            permission: McpPermission::Read,
+            allowed_folders: Vec::new(),
+        }
+    }
 }
 
 impl Default for Settings {
@@ -35,6 +81,7 @@ impl Default for Settings {
             backups_to_keep: 20,
             projects_dir: None,
             watch_sources: false,
+            mcp: McpSettings::default(),
         }
     }
 }
@@ -45,7 +92,10 @@ impl Settings {
             return self.worker_threads.min(64);
         }
         // Leave headroom for the UI; I/O bound work rarely benefits from > 8 threads.
-        std::thread::available_parallelism().map(|n| n.get().saturating_sub(1)).unwrap_or(2).clamp(1, 8)
+        std::thread::available_parallelism()
+            .map(|n| n.get().saturating_sub(1))
+            .unwrap_or(2)
+            .clamp(1, 8)
     }
 }
 
@@ -57,10 +107,14 @@ pub struct AppPaths {
 impl AppPaths {
     pub fn default_location() -> Self {
         let base = dirs::data_dir().unwrap_or_else(std::env::temp_dir);
-        Self { data_dir: base.join("StarClothingManager") }
+        Self {
+            data_dir: base.join("StarClothingManager"),
+        }
     }
     pub fn at(dir: impl Into<PathBuf>) -> Self {
-        Self { data_dir: dir.into() }
+        Self {
+            data_dir: dir.into(),
+        }
     }
     pub fn settings_file(&self) -> PathBuf {
         self.data_dir.join("settings.json")
@@ -71,8 +125,13 @@ impl AppPaths {
     pub fn logs_dir(&self) -> PathBuf {
         self.data_dir.join("logs")
     }
+    pub fn mcp_dir(&self) -> PathBuf {
+        self.data_dir.join("mcp")
+    }
     pub fn default_projects_dir(&self) -> PathBuf {
-        dirs::document_dir().unwrap_or_else(|| self.data_dir.clone()).join("Clothing Projects")
+        dirs::document_dir()
+            .unwrap_or_else(|| self.data_dir.clone())
+            .join("Clothing Projects")
     }
 }
 
@@ -102,7 +161,11 @@ impl RecentProjects {
         self.entries.retain(|e| !e.path.eq_ignore_ascii_case(path));
         self.entries.insert(
             0,
-            RecentEntry { path: path.into(), name: name.into(), last_opened: chrono::Utc::now().to_rfc3339() },
+            RecentEntry {
+                path: path.into(),
+                name: name.into(),
+                last_opened: chrono::Utc::now().to_rfc3339(),
+            },
         );
         self.entries.truncate(30);
     }

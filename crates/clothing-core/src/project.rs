@@ -81,7 +81,11 @@ impl Project {
         if root.join(PROJECT_FILE).exists() {
             return Err(CoreError::AlreadyExists(root.display().to_string()));
         }
-        if root.exists() && fs::read_dir(&root).map(|mut d| d.next().is_some()).unwrap_or(false) {
+        if root.exists()
+            && fs::read_dir(&root)
+                .map(|mut d| d.next().is_some())
+                .unwrap_or(false)
+        {
             return Err(CoreError::AlreadyExists(root.display().to_string()));
         }
         fs::create_dir_all(root.join(BACKUP_DIR)).map_err(|e| CoreError::io(&root, e))?;
@@ -97,7 +101,10 @@ impl Project {
         // Create database first so a half-created project is never "valid".
         db::open(&root.join(DB_FILE))?;
         fsutil::write_json_atomic(&root.join(PROJECT_FILE), &manifest)?;
-        Ok(Project { root, manifest: Mutex::new(manifest) })
+        Ok(Project {
+            root,
+            manifest: Mutex::new(manifest),
+        })
     }
 
     /// Open from a project folder or a path to `project.json`.
@@ -118,7 +125,10 @@ impl Project {
         fs::create_dir_all(root.join(BACKUP_DIR)).map_err(|e| CoreError::io(&root, e))?;
         fs::create_dir_all(root.join(CACHE_DIR)).map_err(|e| CoreError::io(&root, e))?;
         db::open(&root.join(DB_FILE))?; // runs migrations
-        Ok(Project { root, manifest: Mutex::new(manifest) })
+        Ok(Project {
+            root,
+            manifest: Mutex::new(manifest),
+        })
     }
 
     pub fn conn(&self) -> Result<Connection> {
@@ -166,7 +176,10 @@ impl Project {
     /// Duplicate into a sibling folder. The database is copied with the SQLite
     /// backup API (consistent even while open); cache and backups are skipped.
     pub fn duplicate(&self, new_name: &str) -> Result<PathBuf> {
-        let parent = self.root.parent().ok_or_else(|| CoreError::Invalid("project has no parent folder".into()))?;
+        let parent = self
+            .root
+            .parent()
+            .ok_or_else(|| CoreError::Invalid("project has no parent folder".into()))?;
         let target = fsutil::unique_dir(parent, &fsutil::sanitize_file_name(new_name));
         fs::create_dir_all(target.join(BACKUP_DIR)).map_err(|e| CoreError::io(&target, e))?;
         fs::create_dir_all(target.join(CACHE_DIR)).map_err(|e| CoreError::io(&target, e))?;
@@ -225,15 +238,28 @@ impl Project {
     }
 
     pub fn create_backup(&self, reason: &str) -> Result<BackupInfo> {
-        let reason: String = reason.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(24).collect();
-        let reason = if reason.is_empty() { "manual".to_string() } else { reason };
+        let reason: String = reason
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .take(24)
+            .collect();
+        let reason = if reason.is_empty() {
+            "manual".to_string()
+        } else {
+            reason
+        };
         let now = chrono::Utc::now();
         let name = format!("backup-{}-{}.db", now.format("%Y%m%d-%H%M%S%3f"), reason);
         let path = self.backup_dir().join(&name);
         fs::create_dir_all(self.backup_dir()).map_err(|e| CoreError::io(self.backup_dir(), e))?;
         self.conn()?.backup(MAIN_DB, &path, None::<fn(Progress)>)?;
         let bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        Ok(BackupInfo { file_name: name, created_at: now.to_rfc3339(), reason, bytes })
+        Ok(BackupInfo {
+            file_name: name,
+            created_at: now.to_rfc3339(),
+            reason,
+            bytes,
+        })
     }
 
     pub fn list_backups(&self) -> Result<Vec<BackupInfo>> {
@@ -244,16 +270,33 @@ impl Project {
         };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            let Some(core) = name.strip_prefix("backup-").and_then(|n| n.strip_suffix(".db")) else { continue };
+            let Some(core) = name
+                .strip_prefix("backup-")
+                .and_then(|n| n.strip_suffix(".db"))
+            else {
+                continue;
+            };
             // core = YYYYMMDD-HHMMSSmmm-reason
             let mut parts = core.splitn(3, '-');
-            let (Some(d), Some(t), reason) = (parts.next(), parts.next(), parts.next().unwrap_or("")) else { continue };
-            let created = chrono::NaiveDateTime::parse_from_str(&format!("{d}{}", &t[..t.len().min(6)]), "%Y%m%d%H%M%S")
-                .map(|dt| dt.and_utc().to_rfc3339())
-                .unwrap_or_default();
+            let (Some(d), Some(t), reason) =
+                (parts.next(), parts.next(), parts.next().unwrap_or(""))
+            else {
+                continue;
+            };
+            let created = chrono::NaiveDateTime::parse_from_str(
+                &format!("{d}{}", &t[..t.len().min(6)]),
+                "%Y%m%d%H%M%S",
+            )
+            .map(|dt| dt.and_utc().to_rfc3339())
+            .unwrap_or_default();
             let bytes = e.metadata().map(|m| m.len()).unwrap_or(0);
             let reason = reason.to_string();
-            out.push(BackupInfo { file_name: name.clone(), created_at: created, reason, bytes });
+            out.push(BackupInfo {
+                file_name: name.clone(),
+                created_at: created,
+                reason,
+                bytes,
+            });
         }
         out.sort_by(|a, b| b.file_name.cmp(&a.file_name));
         Ok(out)
@@ -261,7 +304,10 @@ impl Project {
 
     /// Restore a backup. The current state is saved as a `pre-restore` backup first.
     pub fn restore_backup(&self, file_name: &str) -> Result<()> {
-        if file_name.contains(['/', '\\']) || file_name.contains("..") || !file_name.ends_with(".db") {
+        if file_name.contains(['/', '\\'])
+            || file_name.contains("..")
+            || !file_name.ends_with(".db")
+        {
             return Err(CoreError::Invalid("invalid backup name".into()));
         }
         let src = self.backup_dir().join(file_name);
@@ -296,8 +342,12 @@ impl Project {
             return Ok(None);
         }
         let newest = self.list_backups()?.into_iter().next();
-        let due = match newest.and_then(|b| chrono::DateTime::parse_from_rfc3339(&b.created_at).ok()) {
-            Some(t) => chrono::Utc::now().signed_duration_since(t) > chrono::Duration::hours(hours as i64),
+        let due = match newest
+            .and_then(|b| chrono::DateTime::parse_from_rfc3339(&b.created_at).ok())
+        {
+            Some(t) => {
+                chrono::Utc::now().signed_duration_since(t) > chrono::Duration::hours(hours as i64)
+            }
             None => true,
         };
         if !due {
@@ -337,7 +387,10 @@ mod tests {
         let b = p.create_backup("manual").unwrap();
         db::set_meta(&p.conn().unwrap(), "x", "2").unwrap();
         p.restore_backup(&b.file_name).unwrap();
-        assert_eq!(db::get_meta(&p.conn().unwrap(), "x").unwrap().as_deref(), Some("1"));
+        assert_eq!(
+            db::get_meta(&p.conn().unwrap(), "x").unwrap().as_deref(),
+            Some("1")
+        );
         let list = p.list_backups().unwrap();
         assert_eq!(list.len(), 2);
         assert!(list.iter().any(|b| b.reason == "pre-restore"));

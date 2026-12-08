@@ -7,7 +7,9 @@ use gta_formats::ytd_write::{Dictionary, DICT_LEN, TEXTURE_LEN};
 use std::path::{Path, PathBuf};
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -36,7 +38,10 @@ fn rewrite_real_ytds() {
         let orig = std::fs::read(f).unwrap();
         let d = Dictionary::read(&orig).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
         let out = d.write().unwrap_or_else(|e| panic!("{}: {e}", f.display()));
-        let (a, b) = (Resource::from_bytes(&orig).unwrap(), Resource::from_bytes(&out).unwrap());
+        let (a, b) = (
+            Resource::from_bytes(&orig).unwrap(),
+            Resource::from_bytes(&out).unwrap(),
+        );
         // the rewritten file reads back to the same textures (names, sizes, formats, pixels, headers)
         let back = Dictionary::read(&out).unwrap();
         let mut x = d.textures.clone();
@@ -59,18 +64,40 @@ fn rewrite_real_ytds() {
         let pb = gta_formats::ytd::parse(&out).unwrap();
         for t in &pa.textures {
             let u = pb.textures.iter().find(|u| u.name == t.name).unwrap();
-            assert_eq!((t.data_offset, t.stride), (u.data_offset, u.stride), "{}: {}", f.display(), t.name);
+            assert_eq!(
+                (t.data_offset, t.stride),
+                (u.data_offset, u.stride),
+                "{}: {}",
+                f.display(),
+                t.name
+            );
         }
         // same page sizes; pixel data identical; anything after it is unused (we write zeros)
-        assert_eq!(a.graphics.len(), b.graphics.len(), "{}: graphics page", f.display());
-        assert_eq!(a.system.len(), b.system.len(), "{}: system page", f.display());
-        let used: usize = d.textures.iter().map(|t| t.data.len().div_ceil(16) * 16).sum();
+        assert_eq!(
+            a.graphics.len(),
+            b.graphics.len(),
+            "{}: graphics page",
+            f.display()
+        );
+        assert_eq!(
+            a.system.len(),
+            b.system.len(),
+            "{}: system page",
+            f.display()
+        );
+        let used: usize = d
+            .textures
+            .iter()
+            .map(|t| t.data.len().div_ceil(16) * 16)
+            .sum();
         let used = used.min(b.graphics.len());
         assert!(b.graphics[used..].iter().all(|&x| x == 0));
         if a.graphics == b.graphics {
             gfx_identical += 1;
         }
-        if (a.header.system_flags, a.header.graphics_flags) == (b.header.system_flags, b.header.graphics_flags) {
+        if (a.header.system_flags, a.header.graphics_flags)
+            == (b.header.system_flags, b.header.graphics_flags)
+        {
             flags_identical += 1;
         }
         // system segment: identical when the original used the same block order
@@ -78,13 +105,22 @@ fn rewrite_real_ytds() {
             sys_identical += 1;
         } else if u64_at(&a.system, 8) == gta_formats::rsc7::SYSTEM_BASE + DICT_LEN as u64 {
             // same writer family: dictionary and texture structs must be at the same places
-            let t0 = (u64_at(&a.system, u64_at(&a.system, 0x30) as usize - 0x5000_0000) - 0x5000_0000) as usize;
+            let t0 = (u64_at(&a.system, u64_at(&a.system, 0x30) as usize - 0x5000_0000)
+                - 0x5000_0000) as usize;
             assert_eq!(t0, 0x1060, "{}", f.display());
-            assert_eq!(&a.system[0x40..0x1060], &b.system[0x40..0x1060], "{}: page info", f.display());
+            assert_eq!(
+                &a.system[0x40..0x1060],
+                &b.system[0x40..0x1060],
+                "{}: page info",
+                f.display()
+            );
             let _ = TEXTURE_LEN;
         }
     }
     let n = files.len();
     println!("{n} files: graphics identical {gfx_identical}, page flags identical {flags_identical}, system identical {sys_identical}");
-    assert!(sys_identical * 2 > n, "system layout drifted from the reference writer");
+    assert!(
+        sys_identical * 2 > n,
+        "system layout drifted from the reference writer"
+    );
 }

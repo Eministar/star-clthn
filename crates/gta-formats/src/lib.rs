@@ -21,9 +21,9 @@ pub mod meta;
 pub mod naming;
 pub mod rsc7;
 pub mod texture_format;
-pub mod ytd;
-pub mod ytd_write;
 pub mod ymt;
 pub mod ymt_schema;
+pub mod ytd;
+pub mod ytd_write;
 
 pub use texture_format::TextureFormat;

@@ -40,7 +40,13 @@ const STRUCTS: &[StructDef] = &[
         entries: &[(0x6A6B_87C3, 0, 0x11, 0, 0), (0x3689_6D17, 1, 0x11, 0, 0)],
     },
     // CPVDrawblData__CPVClothComponentData (24)
-    StructDef { hash: 0x8555_9CF3, key: 0x1E55_BE07, unknown: 0, size: 24, entries: &[(0xA893_A361, 0, 0x01, 0, 0)] },
+    StructDef {
+        hash: 0x8555_9CF3,
+        key: 0x1E55_BE07,
+        unknown: 0,
+        size: 24,
+        entries: &[(0xA893_A361, 0, 0x01, 0, 0)],
+    },
     // CPVDrawblData (48)
     StructDef {
         hash: 0x5B7E_F462,
@@ -61,7 +67,11 @@ const STRUCTS: &[StructDef] = &[
         key: 0x78A5_141F,
         unknown: 0x300,
         size: 24,
-        entries: &[(0xC8F5_438B, 0, 0x11, 0, 0), (ARRAYINFO, 0, 0x05, 0, 0x5B7E_F462), (0x68AC_8351, 8, 0x52, 1, 0)],
+        entries: &[
+            (0xC8F5_438B, 0, 0x11, 0, 0),
+            (ARRAYINFO, 0, 0x05, 0, 0x5B7E_F462),
+            (0x68AC_8351, 8, 0x52, 1, 0),
+        ],
     },
     // CComponentInfo (48)
     StructDef {
@@ -124,7 +134,11 @@ const STRUCTS: &[StructDef] = &[
         key: 0x180E_0DA4,
         unknown: 0x300,
         size: 24,
-        entries: &[(ARRAYINFO, 0, 0x11, 0, 0), (0x8856_F65A, 0, 0x52, 0, 0), (0x7019_CA89, 16, 0x62, 0, 0xA8F3_C93D)],
+        entries: &[
+            (ARRAYINFO, 0, 0x11, 0, 0),
+            (0x8856_F65A, 0, 0x52, 0, 0),
+            (0x7019_CA89, 16, 0x62, 0, 0xA8F3_C93D),
+        ],
     },
     // CPedPropInfo (40)
     StructDef {
@@ -188,7 +202,11 @@ const ENUMS: &[EnumDef] = &[
         ],
     },
     // ePropRenderFlags
-    EnumDef { hash: 0xFB1C_EDD7, key: 0x5C80_52A1, values: &[(0xDFFA_FA64, 0), (0xDEA3_391A, 1), (0xCA68_7C03, 2)] },
+    EnumDef {
+        hash: 0xFB1C_EDD7,
+        key: 0x5C80_52A1,
+        values: &[(0xDFFA_FA64, 0), (0xDEA3_391A, 1), (0xCA68_7C03, 2)],
+    },
     // eAnchorPoints
     EnumDef {
         hash: 0xA8F3_C93D,
@@ -290,6 +308,9 @@ mod tests {
         let p = ped_variation_prefix();
         // Matches the offsets observed in real files.
         assert_eq!(p.len(), 0x16F0);
-        assert_eq!(u64::from_le_bytes(p[0x28..0x30].try_into().unwrap()), SYSTEM_BASE + 0x15A0);
+        assert_eq!(
+            u64::from_le_bytes(p[0x28..0x30].try_into().unwrap()),
+            SYSTEM_BASE + 0x15A0
+        );
     }
 }

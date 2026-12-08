@@ -69,7 +69,11 @@ fn c_string(res: &Resource, ptr: u64) -> Result<String, YtdError> {
     }
     let (seg, off) = res.resolve(ptr).ok_or(YtdError::BadPointer(ptr))?;
     let tail = seg.get(off..).ok_or(YtdError::OutOfBounds(ptr))?;
-    let end = tail.iter().take(256).position(|&b| b == 0).ok_or(YtdError::OutOfBounds(ptr))?;
+    let end = tail
+        .iter()
+        .take(256)
+        .position(|&b| b == 0)
+        .ok_or(YtdError::OutOfBounds(ptr))?;
     Ok(String::from_utf8_lossy(&tail[..end]).into_owned())
 }
 
@@ -90,7 +94,10 @@ pub fn parse_resource(res: &Resource) -> Result<TextureDictionary, YtdError> {
     }
     let mut textures = Vec::with_capacity(count);
     if count == 0 {
-        return Ok(TextureDictionary { version: res.header.version, textures });
+        return Ok(TextureDictionary {
+            version: res.header.version,
+            textures,
+        });
     }
     let ptrs = slice(res, tex_list_ptr, count * 8)?;
     for i in 0..count {
@@ -117,7 +124,10 @@ pub fn parse_resource(res: &Resource) -> Result<TextureDictionary, YtdError> {
             data_offset,
         });
     }
-    Ok(TextureDictionary { version: res.header.version, textures })
+    Ok(TextureDictionary {
+        version: res.header.version,
+        textures,
+    })
 }
 
 /// Synthetic YTD generation for tests and benchmarks.
@@ -161,12 +171,16 @@ pub mod synthetic {
         sys[0x3A..0x3C].copy_from_slice(&(n as u16).to_le_bytes());
         for (i, t) in textures.iter().enumerate() {
             let so = structs_off + i * TEXTURE_STRUCT_LEN;
-            sys[ptrs_off + i * 8..ptrs_off + i * 8 + 8].copy_from_slice(&(sb + so as u64).to_le_bytes());
+            sys[ptrs_off + i * 8..ptrs_off + i * 8 + 8]
+                .copy_from_slice(&(sb + so as u64).to_le_bytes());
             let name_ptr = sb + sys.len() as u64;
             sys.extend_from_slice(t.name.as_bytes());
             sys.push(0);
             let data_off = align(gfx.len(), 16);
-            let size = t.format.total_size(t.width as u32, t.height as u32, t.levels as u32).unwrap_or(0);
+            let size = t
+                .format
+                .total_size(t.width as u32, t.height as u32, t.levels as u32)
+                .unwrap_or(0);
             gfx.resize(data_off + size as usize, 0);
             let s = &mut sys[so..so + TEXTURE_STRUCT_LEN];
             s[0x04..0x08].copy_from_slice(&1u32.to_le_bytes());
@@ -191,8 +205,20 @@ mod tests {
     #[test]
     fn roundtrip_synthetic() {
         let bytes = build(&[
-            Spec { name: "jbib_diff_000_a_uni", width: 1024, height: 1024, format: TextureFormat::Dxt5, levels: 11 },
-            Spec { name: "jbib_normal_000", width: 512, height: 256, format: TextureFormat::Ati2, levels: 1 },
+            Spec {
+                name: "jbib_diff_000_a_uni",
+                width: 1024,
+                height: 1024,
+                format: TextureFormat::Dxt5,
+                levels: 11,
+            },
+            Spec {
+                name: "jbib_normal_000",
+                width: 512,
+                height: 256,
+                format: TextureFormat::Ati2,
+                levels: 1,
+            },
         ]);
         let d = parse(&bytes).unwrap();
         assert_eq!(d.textures.len(), 2);

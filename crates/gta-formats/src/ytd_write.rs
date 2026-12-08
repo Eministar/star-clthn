@@ -85,14 +85,37 @@ impl std::fmt::Debug for TextureData {
 
 impl TextureData {
     /// A new texture with default header fields.
-    pub fn new(name: &str, width: u16, height: u16, format: TextureFormat, levels: u8, data: Vec<u8>, usage: u8) -> Self {
-        Self { name: name.to_string(), name_bytes: name.as_bytes().to_vec(), width, height, format, levels, data, raw: default_header(usage) }
+    pub fn new(
+        name: &str,
+        width: u16,
+        height: u16,
+        format: TextureFormat,
+        levels: u8,
+        data: Vec<u8>,
+        usage: u8,
+    ) -> Self {
+        Self {
+            name: name.to_string(),
+            name_bytes: name.as_bytes().to_vec(),
+            width,
+            height,
+            format,
+            levels,
+            data,
+            raw: default_header(usage),
+        }
     }
 
     /// Rename (new names must be ASCII).
     pub fn set_name(&mut self, name: &str) -> Result<(), String> {
-        if name.is_empty() || name.len() > MAX_NAME_LEN || !name.is_ascii() || name.bytes().any(|b| b == 0 || b.is_ascii_control()) {
-            return Err(format!("ungültiger Texturname „{name}“ (1–255 ASCII-Zeichen)"));
+        if name.is_empty()
+            || name.len() > MAX_NAME_LEN
+            || !name.is_ascii()
+            || name.bytes().any(|b| b == 0 || b.is_ascii_control())
+        {
+            return Err(format!(
+                "ungültiger Texturname „{name}“ (1–255 ASCII-Zeichen)"
+            ));
         }
         self.name = name.to_string();
         self.name_bytes = name.as_bytes().to_vec();
@@ -119,31 +142,63 @@ impl TextureData {
             return None;
         }
         let (w, h) = (self.width as u32, self.height as u32);
-        let start = if level == 0 { 0 } else { self.format.total_size(w, h, level as u32)? as usize };
-        let len = self.format.level_size((w >> level).max(1), (h >> level).max(1))? as usize;
+        let start = if level == 0 {
+            0
+        } else {
+            self.format.total_size(w, h, level as u32)? as usize
+        };
+        let len = self
+            .format
+            .level_size((w >> level).max(1), (h >> level).max(1))? as usize;
         Some(start..start + len)
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if self.name_bytes.is_empty() || self.name_bytes.len() > MAX_NAME_LEN || self.name_bytes.contains(&0) {
+        if self.name_bytes.is_empty()
+            || self.name_bytes.len() > MAX_NAME_LEN
+            || self.name_bytes.contains(&0)
+        {
             return Err(format!("ungültiger Texturname „{}“", self.name));
         }
-        if self.width == 0 || self.height == 0 || self.width > MAX_DIMENSION || self.height > MAX_DIMENSION {
-            return Err(format!("{}: ungültige Größe {}×{}", self.name, self.width, self.height));
+        if self.width == 0
+            || self.height == 0
+            || self.width > MAX_DIMENSION
+            || self.height > MAX_DIMENSION
+        {
+            return Err(format!(
+                "{}: ungültige Größe {}×{}",
+                self.name, self.width, self.height
+            ));
         }
         if let TextureFormat::Unknown(v) = self.format {
             return Err(format!("{}: unbekanntes Format 0x{v:08X}", self.name));
         }
-        if self.format.is_block_compressed() && (!self.width.is_multiple_of(4) || !self.height.is_multiple_of(4)) {
-            return Err(format!("{}: BC-Formate brauchen Kantenlängen, die durch 4 teilbar sind ({}×{})", self.name, self.width, self.height));
+        if self.format.is_block_compressed()
+            && (!self.width.is_multiple_of(4) || !self.height.is_multiple_of(4))
+        {
+            return Err(format!(
+                "{}: BC-Formate brauchen Kantenlängen, die durch 4 teilbar sind ({}×{})",
+                self.name, self.width, self.height
+            ));
         }
-        let max_levels = crate::texture_format::full_mip_count(self.width as u32, self.height as u32);
+        let max_levels =
+            crate::texture_format::full_mip_count(self.width as u32, self.height as u32);
         if self.levels == 0 || self.levels as u32 > max_levels {
-            return Err(format!("{}: {} Mip-Stufen (erlaubt 1–{max_levels})", self.name, self.levels));
+            return Err(format!(
+                "{}: {} Mip-Stufen (erlaubt 1–{max_levels})",
+                self.name, self.levels
+            ));
         }
-        let expected = self.format.total_size(self.width as u32, self.height as u32, self.levels as u32).unwrap_or(0);
+        let expected = self
+            .format
+            .total_size(self.width as u32, self.height as u32, self.levels as u32)
+            .unwrap_or(0);
         if self.data.len() as u64 != expected {
-            return Err(format!("{}: {} Byte Pixeldaten, erwartet {expected}", self.name, self.data.len()));
+            return Err(format!(
+                "{}: {} Byte Pixeldaten, erwartet {expected}",
+                self.name,
+                self.data.len()
+            ));
         }
         Ok(())
     }
@@ -159,7 +214,10 @@ pub struct Dictionary {
 
 impl Default for Dictionary {
     fn default() -> Self {
-        Self { textures: Vec::new(), raw: default_dict_header() }
+        Self {
+            textures: Vec::new(),
+            raw: default_dict_header(),
+        }
     }
 }
 
@@ -175,7 +233,8 @@ fn u64_at(b: &[u8], o: usize) -> u64 {
 
 fn slice(res: &Resource, ptr: u64, len: usize) -> Result<&[u8], YtdError> {
     let (seg, off) = res.resolve(ptr).ok_or(YtdError::BadPointer(ptr))?;
-    seg.get(off..off.checked_add(len).ok_or(YtdError::OutOfBounds(ptr))?).ok_or(YtdError::OutOfBounds(ptr))
+    seg.get(off..off.checked_add(len).ok_or(YtdError::OutOfBounds(ptr))?)
+        .ok_or(YtdError::OutOfBounds(ptr))
 }
 
 impl Dictionary {
@@ -202,9 +261,15 @@ impl Dictionary {
                 traw.copy_from_slice(t);
                 let name_ptr = u64_at(t, 0x28);
                 let name_bytes = {
-                    let (seg, off) = res.resolve(name_ptr).ok_or(YtdError::BadPointer(name_ptr))?;
+                    let (seg, off) = res
+                        .resolve(name_ptr)
+                        .ok_or(YtdError::BadPointer(name_ptr))?;
                     let tail = seg.get(off..).ok_or(YtdError::OutOfBounds(name_ptr))?;
-                    let end = tail.iter().take(MAX_NAME_LEN + 1).position(|&b| b == 0).ok_or(YtdError::OutOfBounds(name_ptr))?;
+                    let end = tail
+                        .iter()
+                        .take(MAX_NAME_LEN + 1)
+                        .position(|&b| b == 0)
+                        .ok_or(YtdError::OutOfBounds(name_ptr))?;
                     tail[..end].to_vec()
                 };
                 // names of existing files may be Latin-1 (e.g. "ä"); show them correctly
@@ -219,7 +284,16 @@ impl Dictionary {
                     .total_size(width as u32, height as u32, levels as u32)
                     .ok_or(YtdError::OutOfBounds(tp))? as usize;
                 let data = slice(&res, u64_at(t, 0x70), size)?.to_vec();
-                textures.push(TextureData { name, name_bytes, width, height, format, levels, data, raw: traw });
+                textures.push(TextureData {
+                    name,
+                    name_bytes,
+                    width,
+                    height,
+                    format,
+                    levels,
+                    data,
+                    raw: traw,
+                });
             }
         }
         Ok(Self { textures, raw })
@@ -227,7 +301,9 @@ impl Dictionary {
 
     pub fn find(&self, name: &str) -> Option<usize> {
         let h = joaat_bytes(name.as_bytes());
-        self.textures.iter().position(|t| joaat_bytes(&t.name_bytes) == h)
+        self.textures
+            .iter()
+            .position(|t| joaat_bytes(&t.name_bytes) == h)
     }
 
     /// Serialize to a `.ytd` file.
@@ -240,7 +316,12 @@ impl Dictionary {
             t.validate().map_err(YtdError::Invalid)?;
         }
         // sort by name hash; duplicate hashes are not allowed
-        let mut order: Vec<(u32, usize)> = self.textures.iter().enumerate().map(|(i, t)| (joaat_bytes(&t.name_bytes), i)).collect();
+        let mut order: Vec<(u32, usize)> = self
+            .textures
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (joaat_bytes(&t.name_bytes), i))
+            .collect();
         order.sort();
         for w in order.windows(2) {
             if w[0].0 == w[1].0 {
@@ -273,7 +354,8 @@ impl Dictionary {
         }
         blocks.sort_by_key(|b| std::cmp::Reverse(b.0)); // stable: largest first
         let mut pos = DICT_LEN + PAGES_INFO_LEN;
-        let (mut tex_off, mut name_off, mut list_off, mut hash_off) = (vec![0; n], vec![0; n], 0, 0);
+        let (mut tex_off, mut name_off, mut list_off, mut hash_off) =
+            (vec![0; n], vec![0; n], 0, 0);
         for (len, b) in &blocks {
             match b {
                 Block::Tex(i) => tex_off[*i] = pos,
@@ -297,19 +379,36 @@ impl Dictionary {
         let gfx_len = gpos;
 
         let (sys_flags, sys_page) = page_flags(sys_len as u64, 0)?;
-        let (gfx_flags, gfx_page) =
-            if gfx_len == 0 { ((VERSION_YTD & 0xF) << 28, 0) } else { page_flags(gfx_len as u64, VERSION_YTD & 0xF)? };
+        let (gfx_flags, gfx_page) = if gfx_len == 0 {
+            ((VERSION_YTD & 0xF) << 28, 0)
+        } else {
+            page_flags(gfx_len as u64, VERSION_YTD & 0xF)?
+        };
 
         let mut sys = vec![0u8; sys_page as usize];
         let mut gfx = vec![0u8; gfx_page as usize];
         // dictionary
         sys[..DICT_LEN].copy_from_slice(&self.raw);
         sys[0x08..0x10].copy_from_slice(&(SYSTEM_BASE + DICT_LEN as u64).to_le_bytes());
-        sys[0x20..0x28].copy_from_slice(&(if n > 0 { SYSTEM_BASE + hash_off as u64 } else { 0 }).to_le_bytes());
+        sys[0x20..0x28].copy_from_slice(
+            &(if n > 0 {
+                SYSTEM_BASE + hash_off as u64
+            } else {
+                0
+            })
+            .to_le_bytes(),
+        );
         sys[0x28..0x2A].copy_from_slice(&(n as u16).to_le_bytes());
         sys[0x2A..0x2C].copy_from_slice(&(n as u16).to_le_bytes());
         sys[0x2C..0x30].fill(0);
-        sys[0x30..0x38].copy_from_slice(&(if n > 0 { SYSTEM_BASE + list_off as u64 } else { 0 }).to_le_bytes());
+        sys[0x30..0x38].copy_from_slice(
+            &(if n > 0 {
+                SYSTEM_BASE + list_off as u64
+            } else {
+                0
+            })
+            .to_le_bytes(),
+        );
         sys[0x38..0x3A].copy_from_slice(&(n as u16).to_le_bytes());
         sys[0x3A..0x3C].copy_from_slice(&(n as u16).to_le_bytes());
         sys[0x3C..0x40].fill(0);
@@ -324,17 +423,24 @@ impl Dictionary {
             s[0x50..0x52].copy_from_slice(&t.width.to_le_bytes());
             s[0x52..0x54].copy_from_slice(&t.height.to_le_bytes());
             s[0x54..0x56].copy_from_slice(&1u16.to_le_bytes());
-            let stride = t.stride().ok_or_else(|| YtdError::Invalid(format!("{}: Zeilenbreite zu groß", t.name)))?;
+            let stride = t
+                .stride()
+                .ok_or_else(|| YtdError::Invalid(format!("{}: Zeilenbreite zu groß", t.name)))?;
             s[0x56..0x58].copy_from_slice(&stride.to_le_bytes());
             s[0x58..0x5C].copy_from_slice(&t.format.to_raw().to_le_bytes());
             s[0x5D] = t.levels;
             s[0x70..0x78].copy_from_slice(&(GRAPHICS_BASE + data_off[i] as u64).to_le_bytes());
             sys[name_off[i]..name_off[i] + t.name_bytes.len()].copy_from_slice(&t.name_bytes);
-            sys[list_off + i * 8..list_off + i * 8 + 8].copy_from_slice(&(SYSTEM_BASE + o as u64).to_le_bytes());
+            sys[list_off + i * 8..list_off + i * 8 + 8]
+                .copy_from_slice(&(SYSTEM_BASE + o as u64).to_le_bytes());
             sys[hash_off + i * 4..hash_off + i * 4 + 4].copy_from_slice(&order[i].0.to_le_bytes());
             gfx[data_off[i]..data_off[i] + t.data.len()].copy_from_slice(&t.data);
         }
-        let header = Rsc7Header { version: VERSION_YTD, system_flags: sys_flags, graphics_flags: gfx_flags };
+        let header = Rsc7Header {
+            version: VERSION_YTD,
+            system_flags: sys_flags,
+            graphics_flags: gfx_flags,
+        };
         compress(header, &sys, &gfx).map_err(YtdError::Resource)
     }
 }
@@ -354,9 +460,16 @@ pub fn page_flags(size: u64, version_nibble: u32) -> Result<(u32, u64), Rsc7Erro
 fn compress(header: Rsc7Header, sys: &[u8], gfx: &[u8]) -> Result<Vec<u8>, Rsc7Error> {
     use flate2::write::DeflateEncoder;
     use std::io::Write;
-    let mut enc = DeflateEncoder::new(Vec::with_capacity((sys.len() + gfx.len()) / 2), flate2::Compression::default());
-    enc.write_all(sys).and_then(|_| enc.write_all(gfx)).map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
-    let comp = enc.finish().map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
+    let mut enc = DeflateEncoder::new(
+        Vec::with_capacity((sys.len() + gfx.len()) / 2),
+        flate2::Compression::default(),
+    );
+    enc.write_all(sys)
+        .and_then(|_| enc.write_all(gfx))
+        .map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
+    let comp = enc
+        .finish()
+        .map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
     let mut out = header.to_bytes().to_vec();
     out.extend_from_slice(&comp);
     Ok(out)
@@ -374,12 +487,26 @@ mod tests {
     #[test]
     fn write_read_roundtrip() {
         let mut d = Dictionary::default();
-        d.textures.push(tex("asd", 1024, 1024, TextureFormat::Dxt5, 9, 7));
-        d.textures.push(tex("accs_diff_009_a_uni", 1024, 1024, TextureFormat::Dxt1, 9, 9));
+        d.textures
+            .push(tex("asd", 1024, 1024, TextureFormat::Dxt5, 9, 7));
+        d.textures.push(tex(
+            "accs_diff_009_a_uni",
+            1024,
+            1024,
+            TextureFormat::Dxt1,
+            9,
+            9,
+        ));
         let bytes = d.write().unwrap();
         let r = Dictionary::read(&bytes).unwrap();
         // sorted by hash: accs_diff_009_a_uni (0x5d2dcdab) before asd (0xabd6fbf8)
-        assert_eq!(r.textures.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["accs_diff_009_a_uni", "asd"]);
+        assert_eq!(
+            r.textures
+                .iter()
+                .map(|t| t.name.as_str())
+                .collect::<Vec<_>>(),
+            ["accs_diff_009_a_uni", "asd"]
+        );
         assert_eq!(r.textures[1].data, d.textures[0].data);
         assert_eq!(r.textures[0].data, d.textures[1].data);
         // the plain reader agrees
@@ -394,7 +521,10 @@ mod tests {
         assert_eq!(res.graphics.len(), 0x200000);
         assert_eq!(res.header.system_flags, 0x20000);
         assert_eq!(res.header.graphics_flags, 0xD002_0008);
-        assert_eq!(u32::from_le_bytes(res.system[0x20..0x24].try_into().unwrap()) as u64 >> 28, 5);
+        assert_eq!(
+            u32::from_le_bytes(res.system[0x20..0x24].try_into().unwrap()) as u64 >> 28,
+            5
+        );
         // rewriting what was read is byte-identical
         assert_eq!(r.write().unwrap(), bytes);
     }
@@ -409,13 +539,17 @@ mod tests {
         d.textures.push(tex("x", 64, 64, TextureFormat::Dxt1, 1, 0));
         d.textures.push(tex("X", 64, 64, TextureFormat::Dxt1, 1, 0));
         assert!(d.write().is_err(), "same hash (case-insensitive)");
-        assert!(tex("ok", 4, 4, TextureFormat::Dxt1, 1, 0).set_name("grün").is_err());
+        assert!(tex("ok", 4, 4, TextureFormat::Dxt1, 1, 0)
+            .set_name("grün")
+            .is_err());
         let mut d = Dictionary::default();
-        d.textures.push(tex("odd", 64, 64, TextureFormat::Dxt1, 1, 0));
+        d.textures
+            .push(tex("odd", 64, 64, TextureFormat::Dxt1, 1, 0));
         d.textures[0].width = 62;
         assert!(d.write().is_err());
         let mut d = Dictionary::default();
-        d.textures.push(tex("lv", 64, 64, TextureFormat::A8R8G8B8, 1, 0));
+        d.textures
+            .push(tex("lv", 64, 64, TextureFormat::A8R8G8B8, 1, 0));
         d.textures[0].levels = 8;
         assert!(d.write().is_err());
         assert!(Dictionary::default().write().is_ok(), "empty dictionary");

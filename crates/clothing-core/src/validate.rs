@@ -50,7 +50,9 @@ pub struct ValidationOptions {
 
 impl Default for ValidationOptions {
     fn default() -> Self {
-        Self { max_texture_size: 2048 }
+        Self {
+            max_texture_size: 2048,
+        }
     }
 }
 
@@ -81,23 +83,40 @@ impl Sink<'_> {
 }
 
 fn ids(csv: Option<String>) -> Vec<i64> {
-    csv.unwrap_or_default().split(',').filter_map(|s| s.parse().ok()).collect()
+    csv.unwrap_or_default()
+        .split(',')
+        .filter_map(|s| s.parse().ok())
+        .collect()
 }
 
-pub fn validate_project(project: &Project, opts: &ValidationOptions, ctx: &JobCtx) -> Result<ValidationSummary> {
+pub fn validate_project(
+    project: &Project,
+    opts: &ValidationOptions,
+    ctx: &JobCtx,
+) -> Result<ValidationSummary> {
     let started = std::time::Instant::now();
     let mut conn = project.conn()?;
     let summary = run(&mut conn, opts, ctx)?;
     db::set_meta(&conn, "last_validation", &chrono::Utc::now().to_rfc3339())?;
-    Ok(ValidationSummary { duration_ms: started.elapsed().as_millis(), ..summary })
+    Ok(ValidationSummary {
+        duration_ms: started.elapsed().as_millis(),
+        ..summary
+    })
 }
 
 const RULES: usize = 14;
 
-pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Result<ValidationSummary> {
+pub fn run(
+    conn: &mut Connection,
+    opts: &ValidationOptions,
+    ctx: &JobCtx,
+) -> Result<ValidationSummary> {
     let tx = conn.transaction()?;
     tx.execute("DELETE FROM issues", [])?;
-    let mut s = Sink { tx: &tx, counts: [0; 5] };
+    let mut s = Sink {
+        tx: &tx,
+        counts: [0; 5],
+    };
     let mut step = 0u64;
     let mut next = |ctx: &JobCtx| -> Result<()> {
         step += 1;
@@ -109,10 +128,18 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
     // 1. Damaged / unreadable resources
     next(ctx)?;
     {
-        let mut st = tx.prepare("SELECT id, file_name, parse_error, item_id FROM files WHERE parse_ok = 0")?;
-        let rows: Vec<(i64, String, String, Option<i64>)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default(), r.get(3)?)))?
-                .collect::<Result<_, _>>()?;
+        let mut st =
+            tx.prepare("SELECT id, file_name, parse_error, item_id FROM files WHERE parse_ok = 0")?;
+        let rows: Vec<(i64, String, String, Option<i64>)> = st
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    r.get(3)?,
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
         for (id, name, err, item) in rows {
             let escrow = err.contains("not an RSC7");
             s.add(
@@ -137,9 +164,15 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
         let mut st = tx.prepare(
             "SELECT id, file_name, name_error FROM files WHERE name_ok = 0 AND ext IN ('ydd','ytd','yld')",
         )?;
-        let rows: Vec<(i64, String, String)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default())))?
-                .collect::<Result<_, _>>()?;
+        let rows: Vec<(i64, String, String)> = st
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
         for (id, name, err) in rows {
             s.add(
                 Severity::Error,
@@ -160,8 +193,9 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
             "SELECT id, file_name, canonical_name, item_id FROM files
              WHERE name_ok = 1 AND canonical_name IS NOT NULL AND canonical_name != file_name",
         )?;
-        let rows: Vec<(i64, String, String, Option<i64>)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<Result<_, _>>()?;
+        let rows: Vec<(i64, String, String, Option<i64>)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<Result<_, _>>()?;
         for (id, name, canon, item) in rows {
             s.add(
                 Severity::Warning,
@@ -184,9 +218,18 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
              WHERE (i.has_model = 1 AND i.texture_count = 0) OR (i.has_model = 0 AND i.texture_count > 0)
              GROUP BY i.id",
         )?;
-        let rows: Vec<(i64, String, i64, bool, i64, Option<String>)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
-                .collect::<Result<_, _>>()?;
+        let rows: Vec<(i64, String, i64, bool, i64, Option<String>)> = st
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
         for (item, slot, d, has_model, _tc, files) in rows {
             let label = format!("{slot}_{d:03}");
             if has_model {
@@ -221,15 +264,27 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
              FROM items i JOIN files f ON f.item_id = i.id AND f.role = 'texture'
              GROUP BY i.id",
         )?;
-        let rows: Vec<(i64, String, i64, String)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, Option<String>>(3)?.unwrap_or_default())))?
-                .collect::<Result<_, _>>()?;
+        let rows: Vec<(i64, String, i64, String)> = st
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
         for (item, slot, d, letters) in rows {
-            let mut l: Vec<char> = letters.split(',').filter_map(|x| x.chars().next()).collect();
+            let mut l: Vec<char> = letters
+                .split(',')
+                .filter_map(|x| x.chars().next())
+                .collect();
             l.sort_unstable();
             let max = l.last().copied().unwrap_or('a');
-            let missing: Vec<String> =
-                ('a'..=max).filter(|c| !l.contains(c)).map(|c| c.to_string()).collect();
+            let missing: Vec<String> = ('a'..=max)
+                .filter(|c| !l.contains(c))
+                .map(|c| c.to_string())
+                .collect();
             if !missing.is_empty() {
                 let label = format!("{slot}_{d:03}");
                 s.add(
@@ -253,8 +308,11 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
              FROM items i JOIN files f ON f.item_id = i.id AND f.role = 'drawable'
              GROUP BY i.id HAVING COUNT(*) > 1",
         )?;
-        let rows: Vec<(i64, String, i64, i64, Option<String>)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<Result<_, _>>()?;
+        let rows: Vec<(i64, String, i64, i64, Option<String>)> = st
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
+            .collect::<Result<_, _>>()?;
         for (item, slot, d, n, files) in rows {
             let label = format!("{slot}_{d:03}");
             s.add(
@@ -277,8 +335,9 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
              FROM files WHERE in_stream = 1 AND ext IN ('ydd','ytd','yld','ymt')
              GROUP BY LOWER(file_name) HAVING COUNT(DISTINCT source_id) > 1",
         )?;
-        let rows: Vec<(String, i64, Option<String>)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
+        let rows: Vec<(String, i64, Option<String>)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<Result<_, _>>()?;
         for (name, n, files) in rows {
             s.add(
                 Severity::Error,
@@ -300,8 +359,11 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
              WHERE hash IS NOT NULL AND ext IN ('ydd','ytd','yld')
              GROUP BY hash HAVING COUNT(*) > 1",
         )?;
-        let rows: Vec<(String, i64, i64, Option<String>, String)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<Result<_, _>>()?;
+        let rows: Vec<(String, i64, i64, Option<String>, String)> = st
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
+            .collect::<Result<_, _>>()?;
         for (_h, n, bytes, files, first) in rows {
             let file_ids = ids(files);
             let wasted = bytes - bytes / n;
@@ -324,8 +386,11 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
             "SELECT id, file_name, ext, rsc_version, item_id FROM files WHERE parse_ok = 1 AND
              ((ext = 'ytd' AND rsc_version != 13) OR (ext = 'ydd' AND rsc_version != 165))",
         )?;
-        let rows: Vec<(i64, String, String, i64, Option<i64>)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<Result<_, _>>()?;
+        let rows: Vec<(i64, String, String, i64, Option<i64>)> = st
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
+            .collect::<Result<_, _>>()?;
         for (id, name, ext, v, item) in rows {
             let expected = if ext == "ytd" { 13 } else { 165 };
             s.add(
@@ -348,10 +413,30 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
             "SELECT f.id, f.file_name, f.item_id, t.name, t.width, t.height, t.format, t.compressed, t.levels
              FROM ytd_textures t JOIN files f ON f.id = t.file_id",
         )?;
-        type Row = (i64, String, Option<i64>, String, i64, i64, String, bool, i64);
+        type Row = (
+            i64,
+            String,
+            Option<i64>,
+            String,
+            i64,
+            i64,
+            String,
+            bool,
+            i64,
+        );
         let rows: Vec<Row> = st
             .query_map([], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                    r.get(8)?,
+                ))
             })?
             .collect::<Result<_, _>>()?;
         for (fid, file, item, name, w, h, fmt, compressed, levels) in rows {
@@ -391,12 +476,19 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
             "SELECT f.id, f.file_name, f.item_id FROM files f WHERE f.ext = 'ytd' AND f.parse_ok = 1
              AND NOT EXISTS (SELECT 1 FROM ytd_textures t WHERE t.file_id = f.id)",
         )?;
-        let rows: Vec<(i64, String, Option<i64>)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
+        let rows: Vec<(i64, String, Option<i64>)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<Result<_, _>>()?;
         for (id, name, item) in rows {
-            s.add(Severity::Error, "EMPTY_YTD", json!({ "file": name }),
+            s.add(
+                Severity::Error,
+                "EMPTY_YTD",
+                json!({ "file": name }),
                 format!("{name} contains no textures"),
-                "Replace it with a texture dictionary that contains the diffuse texture.", item, &[id])?;
+                "Replace it with a texture dictionary that contains the diffuse texture.",
+                item,
+                &[id],
+            )?;
         }
     }
 
@@ -411,8 +503,11 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
              WHERE NOT EXISTS (SELECT 1 FROM y WHERE y.source_id = g.source_id
                                AND y.n = LOWER(g.ped || '_' || g.collection || '.ymt'))",
         )?;
-        let rows: Vec<(i64, String, String, i64, i64)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<Result<_, _>>()?;
+        let rows: Vec<(i64, String, String, i64, i64)> = st
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
+            .collect::<Result<_, _>>()?;
         for (_src, ped, coll, n, _) in rows {
             let ymt = format!("{ped}_{coll}.ymt");
             s.add(Severity::Warning, "MISSING_YMT", json!({ "ymt": ymt, "count": n }),
@@ -425,22 +520,40 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
     // 13. Manifest checks: data_file references and loose stream files
     next(ctx)?;
     {
-        let mut st = tx.prepare("SELECT id, resource_name, manifest_kind, manifest_json FROM sources")?;
-        let rows: Vec<(i64, String, String, Option<String>)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<Result<_, _>>()?;
+        let mut st =
+            tx.prepare("SELECT id, resource_name, manifest_kind, manifest_json FROM sources")?;
+        let rows: Vec<(i64, String, String, Option<String>)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<Result<_, _>>()?;
         for (sid, name, kind, json_s) in rows {
             if kind == "none" {
-                s.add(Severity::Info, "NO_MANIFEST", json!({ "resource": name }),
+                s.add(
+                    Severity::Info,
+                    "NO_MANIFEST",
+                    json!({ "resource": name }),
                     format!("{name} has no fxmanifest.lua (loose folder import)"),
-                    "This is fine for editing. The Resource Builder will generate a manifest.", None, &[])?;
+                    "This is fine for editing. The Resource Builder will generate a manifest.",
+                    None,
+                    &[],
+                )?;
                 continue;
             }
             if kind == "legacy" {
-                s.add(Severity::Info, "LEGACY_MANIFEST", json!({ "resource": name }),
+                s.add(
+                    Severity::Info,
+                    "LEGACY_MANIFEST",
+                    json!({ "resource": name }),
                     format!("{name} uses the deprecated __resource.lua"),
-                    "Replace it with fxmanifest.lua (fx_version 'cerulean', game 'gta5').", None, &[])?;
+                    "Replace it with fxmanifest.lua (fx_version 'cerulean', game 'gta5').",
+                    None,
+                    &[],
+                )?;
             }
-            let Some(m) = json_s.and_then(|j| serde_json::from_str::<gta_formats::fxmanifest::FxManifest>(&j).ok()) else { continue };
+            let Some(m) = json_s
+                .and_then(|j| serde_json::from_str::<gta_formats::fxmanifest::FxManifest>(&j).ok())
+            else {
+                continue;
+            };
             let file_names: Vec<String> = {
                 let mut q = tx.prepare("SELECT LOWER(rel_path) FROM files WHERE source_id = ?1")?;
                 let r = q.query_map([sid], |r| r.get(0))?;
@@ -448,7 +561,9 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
             };
             for df in &m.data_files {
                 let p = df.path.replace('\\', "/").to_ascii_lowercase();
-                let ext_known = [".meta", ".ymt", ".ydd", ".ytd"].iter().any(|e| p.ends_with(e));
+                let ext_known = [".meta", ".ymt", ".ydd", ".ytd"]
+                    .iter()
+                    .any(|e| p.ends_with(e));
                 if ext_known && !p.contains('*') && !file_names.iter().any(|f| f == &p) {
                     s.add(Severity::Error, "MISSING_DEPENDENCY", json!({ "resource": name, "path": df.path, "kind": df.kind }),
                         format!("{name}: data_file '{}' references missing file {}", df.kind, df.path),
@@ -456,7 +571,10 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
                 }
             }
             let has_ymt = file_names.iter().any(|f| f.ends_with(".ymt"));
-            let has_apparel = m.data_files.iter().any(|d| d.kind.eq_ignore_ascii_case("SHOP_PED_APPAREL_META_FILE"));
+            let has_apparel = m
+                .data_files
+                .iter()
+                .any(|d| d.kind.eq_ignore_ascii_case("SHOP_PED_APPAREL_META_FILE"));
             if has_ymt && !has_apparel {
                 s.add(Severity::Warning, "MISSING_APPAREL_META", json!({ "resource": name }),
                     format!("{name} streams YMT files but declares no SHOP_PED_APPAREL_META_FILE"),
@@ -478,22 +596,35 @@ pub fn run(conn: &mut Connection, opts: &ValidationOptions, ctx: &JobCtx) -> Res
     // 14. Items whose gender could not be determined
     next(ctx)?;
     {
-        let n: i64 = tx.query_row("SELECT COUNT(*) FROM items WHERE gender IS NULL", [], |r| r.get(0))?;
+        let n: i64 = tx.query_row("SELECT COUNT(*) FROM items WHERE gender IS NULL", [], |r| {
+            r.get(0)
+        })?;
         if n > 0 {
-            s.add(Severity::Info, "UNKNOWN_PED", json!({ "count": n }),
+            s.add(
+                Severity::Info,
+                "UNKNOWN_PED",
+                json!({ "count": n }),
                 format!("{n} items belong to an unknown ped model (not mp_m/mp_f_freemode_01)"),
-                "Custom ped clothing is indexed but male/female specific checks are skipped.", None, &[])?;
+                "Custom ped clothing is indexed but male/female specific checks are skipped.",
+                None,
+                &[],
+            )?;
         }
     }
 
     let counts = s.counts;
     tx.commit()?;
-    Ok(ValidationSummary { counts, total: counts.iter().sum(), duration_ms: 0 })
+    Ok(ValidationSummary {
+        counts,
+        total: counts.iter().sum(),
+        duration_ms: 0,
+    })
 }
 
-const ISSUE_SELECT: &str = "SELECT id, severity, code, params, message, suggestion, item_id, file_ids FROM issues";
+pub(crate) const ISSUE_SELECT: &str =
+    "SELECT id, severity, code, params, message, suggestion, item_id, file_ids FROM issues";
 
-fn issue_row(r: &rusqlite::Row) -> rusqlite::Result<IssueRow> {
+pub(crate) fn issue_row(r: &rusqlite::Row) -> rusqlite::Result<IssueRow> {
     let params: String = r.get(3)?;
     let files: String = r.get(7)?;
     Ok(IssueRow {
@@ -509,7 +640,9 @@ fn issue_row(r: &rusqlite::Row) -> rusqlite::Result<IssueRow> {
 }
 
 pub fn issues_for_item(conn: &Connection, item_id: i64) -> Result<Vec<IssueRow>> {
-    let mut st = conn.prepare(&format!("{ISSUE_SELECT} WHERE item_id = ?1 ORDER BY severity, code"))?;
+    let mut st = conn.prepare(&format!(
+        "{ISSUE_SELECT} WHERE item_id = ?1 ORDER BY severity, code"
+    ))?;
     let r = st.query_map([item_id], issue_row)?;
     Ok(r.collect::<Result<_, _>>()?)
 }
@@ -526,10 +659,22 @@ pub fn list_issues(
     let sev = severity.unwrap_or(-1);
     let code = code.unwrap_or("");
     let filter = "WHERE (?1 < 0 OR severity = ?1) AND (?2 = '' OR code = ?2)";
-    let total: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM issues {filter}"), params![sev, code], |r| r.get(0))?;
-    let mut st = conn.prepare(&format!("{ISSUE_SELECT} {filter} ORDER BY severity, code, id LIMIT {limit} OFFSET {offset}"))?;
-    let rows = st.query_map(params![sev, code], issue_row)?.collect::<Result<Vec<_>, _>>()?;
-    Ok(crate::catalog::Page { total, offset, rows })
+    let total: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM issues {filter}"),
+        params![sev, code],
+        |r| r.get(0),
+    )?;
+    let mut st = conn.prepare(&format!(
+        "{ISSUE_SELECT} {filter} ORDER BY severity, code, id LIMIT {limit} OFFSET {offset}"
+    ))?;
+    let rows = st
+        .query_map(params![sev, code], issue_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(crate::catalog::Page {
+        total,
+        offset,
+        rows,
+    })
 }
 
 /// Issue counts grouped by (severity, code), for the overview.

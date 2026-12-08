@@ -16,7 +16,13 @@ fn ydd() -> Vec<u8> {
 }
 
 fn ytd(w: u16, h: u16, fmt: TextureFormat, levels: u8) -> Vec<u8> {
-    build(&[Spec { name: "tex", width: w, height: h, format: fmt, levels }])
+    build(&[Spec {
+        name: "tex",
+        width: w,
+        height: h,
+        format: fmt,
+        levels,
+    }])
 }
 
 fn write(p: &Path, data: &[u8]) {
@@ -25,8 +31,13 @@ fn write(p: &Path, data: &[u8]) {
 }
 
 fn codes(conn: &rusqlite::Connection) -> Vec<String> {
-    let mut st = conn.prepare("SELECT code FROM issues ORDER BY code").unwrap();
-    st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect()
+    let mut st = conn
+        .prepare("SELECT code FROM issues ORDER BY code")
+        .unwrap();
+    st.query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
 }
 
 #[test]
@@ -44,29 +55,54 @@ fn import_group_validate_reimport() {
     // jbib 000: model + textures a, b, d (c missing)
     write(&s.join(format!("{p}^jbib_000_u.ydd")), &ydd());
     for l in ['a', 'b', 'd'] {
-        write(&s.join(format!("{p}^jbib_diff_000_{l}_uni.ytd")), &ytd(1024, 1024, TextureFormat::Dxt5, 11));
+        write(
+            &s.join(format!("{p}^jbib_diff_000_{l}_uni.ytd")),
+            &ytd(1024, 1024, TextureFormat::Dxt5, 11),
+        );
     }
     // jbib 001: model without textures
     write(&s.join(format!("{p}^jbib_001_u.ydd")), &ydd());
     // jbib 002: textures without model; oversized, no mips
-    write(&s.join(format!("{p}^jbib_diff_002_a_uni.ytd")), &ytd(4096, 4096, TextureFormat::Dxt1, 1));
+    write(
+        &s.join(format!("{p}^jbib_diff_002_a_uni.ytd")),
+        &ytd(4096, 4096, TextureFormat::Dxt1, 1),
+    );
     // damaged file, bad name, non canonical name
-    write(&s.join(format!("{p}^lowr_000_u.ydd")), b"garbage that is not a resource");
-    write(&s.join(format!("{p}^lowr_diff_000_a_uni.ytd")), &ytd(512, 512, TextureFormat::A8R8G8B8, 10));
+    write(
+        &s.join(format!("{p}^lowr_000_u.ydd")),
+        b"garbage that is not a resource",
+    );
+    write(
+        &s.join(format!("{p}^lowr_diff_000_a_uni.ytd")),
+        &ytd(512, 512, TextureFormat::A8R8G8B8, 10),
+    );
     let mut truncated = ydd();
     truncated.truncate(24);
     write(&s.join(format!("{p}^hand_000_u.ydd")), &truncated);
     write(&s.join("whatever_000.ydd"), &ydd());
     write(&s.join("MP_M_FREEMODE_01_COLL^FEET_1_U.ydd"), &ydd());
-    write(&s.join(format!("{p}^feet_diff_001_a_uni.ytd")), &ytd(512, 512, TextureFormat::Dxt1, 10));
+    write(
+        &s.join(format!("{p}^feet_diff_001_a_uni.ytd")),
+        &ytd(512, 512, TextureFormat::Dxt1, 10),
+    );
     // pack_b: loose folder streaming the same file name as pack_a -> conflict
-    write(&b.join("stream").join(format!("{p}^jbib_000_u.ydd")), &ydd());
-    write(&b.join("stream").join(format!("{p}^jbib_diff_000_a_uni.ytd")), &ytd(1000, 1000, TextureFormat::Dxt5, 1));
+    write(
+        &b.join("stream").join(format!("{p}^jbib_000_u.ydd")),
+        &ydd(),
+    );
+    write(
+        &b.join("stream")
+            .join(format!("{p}^jbib_diff_000_a_uni.ytd")),
+        &ytd(1000, 1000, TextureFormat::Dxt5, 1),
+    );
 
     let proj = Project::create(&tmp.path().join("projects"), "Test").unwrap();
     let ctx = JobCtx::detached();
     let r = import::import_paths(&proj, std::slice::from_ref(&packs), 4, &ctx).unwrap();
-    assert_eq!(r.sources, 2, "pack_a (manifest) and pack_b (loose folder with stream/): {r:?}");
+    assert_eq!(
+        r.sources, 2,
+        "pack_a (manifest) and pack_b (loose folder with stream/): {r:?}"
+    );
     assert_eq!(r.files_seen, 14);
     assert_eq!(r.damaged_files, 2);
 
@@ -74,20 +110,32 @@ fn import_group_validate_reimport() {
     let items = catalog::list_items(&conn, &ItemFilter::default(), 0, 100).unwrap();
     // pack_a: jbib0, jbib1, jbib2, lowr0, hand0, feet1 ; pack_b: jbib0
     assert_eq!(items.total, 7, "{:#?}", items.rows);
-    let jbib0 = items.rows.iter().find(|i| i.slot_code == "jbib" && i.drawable == 0 && i.texture_count == 3).unwrap();
+    let jbib0 = items
+        .rows
+        .iter()
+        .find(|i| i.slot_code == "jbib" && i.drawable == 0 && i.texture_count == 3)
+        .unwrap();
     assert_eq!(jbib0.gender.as_deref(), Some("male"));
     assert_eq!(jbib0.collection, "coll");
 
     let filtered = catalog::list_items(
         &conn,
-        &ItemFilter { search: Some("feet_001".into()), ..Default::default() },
+        &ItemFilter {
+            search: Some("feet_001".into()),
+            ..Default::default()
+        },
         0,
         10,
     )
     .unwrap();
     assert_eq!(filtered.total, 1);
 
-    let summary = validate::run(&mut proj.conn().unwrap(), &ValidationOptions::default(), &ctx).unwrap();
+    let summary = validate::run(
+        &mut proj.conn().unwrap(),
+        &ValidationOptions::default(),
+        &ctx,
+    )
+    .unwrap();
     assert!(summary.total > 0);
     let c = codes(&conn);
     for expected in [
@@ -107,7 +155,10 @@ fn import_group_validate_reimport() {
         "MISSING_DEPENDENCY",
         "NO_MANIFEST",
     ] {
-        assert!(c.iter().any(|x| x == expected), "missing {expected} in {c:?}");
+        assert!(
+            c.iter().any(|x| x == expected),
+            "missing {expected} in {c:?}"
+        );
     }
 
     let detail = catalog::get_item(&conn, jbib0.id).unwrap();
@@ -116,8 +167,16 @@ fn import_group_validate_reimport() {
     assert_eq!(detail.variations[0].textures[0].width, 1024);
     assert!(detail.issues.iter().any(|i| i.code == "TEXTURE_GAP"));
 
-    let tex = catalog::list_textures(&conn, &TextureFilter { problem: Some("oversized".into()), ..Default::default() }, 0, 10)
-        .unwrap();
+    let tex = catalog::list_textures(
+        &conn,
+        &TextureFilter {
+            problem: Some("oversized".into()),
+            ..Default::default()
+        },
+        0,
+        10,
+    )
+    .unwrap();
     assert_eq!(tex.total, 1);
 
     // Labels survive re-grouping
@@ -127,8 +186,16 @@ fn import_group_validate_reimport() {
     let r2 = import::import_paths(&proj, std::slice::from_ref(&packs), 4, &ctx).unwrap();
     assert_eq!(r2.files_unchanged, 14);
     assert_eq!(r2.files_processed, 0);
-    let labelled = catalog::list_items(&conn, &ItemFilter { search: Some("Police".into()), ..Default::default() }, 0, 10)
-        .unwrap();
+    let labelled = catalog::list_items(
+        &conn,
+        &ItemFilter {
+            search: Some("Police".into()),
+            ..Default::default()
+        },
+        0,
+        10,
+    )
+    .unwrap();
     assert_eq!(labelled.total, 1);
 
     // Remove a file → removed from index
@@ -137,19 +204,34 @@ fn import_group_validate_reimport() {
     assert_eq!(r3.files_removed, 1);
 
     // Original files were never modified
-    assert_eq!(fs::read(s.join(format!("{p}^lowr_000_u.ydd"))).unwrap(), b"garbage that is not a resource");
+    assert_eq!(
+        fs::read(s.join(format!("{p}^lowr_000_u.ydd"))).unwrap(),
+        b"garbage that is not a resource"
+    );
 }
 
 #[test]
 fn single_file_import_and_cancel() {
     let tmp = tempfile::tempdir().unwrap();
-    let f = tmp.path().join("in").join("mp_f_freemode_01_x^uppr_diff_003_a_uni.ytd");
+    let f = tmp
+        .path()
+        .join("in")
+        .join("mp_f_freemode_01_x^uppr_diff_003_a_uni.ytd");
     write(&f, &ytd(256, 256, TextureFormat::Dxt1, 9));
     let proj = Project::create(&tmp.path().join("p"), "Single").unwrap();
     let r = import::import_paths(&proj, &[f], 1, &JobCtx::detached()).unwrap();
     assert_eq!(r.files_processed, 1);
     let conn = proj.conn().unwrap();
-    let items = catalog::list_items(&conn, &ItemFilter { gender: Some("female".into()), ..Default::default() }, 0, 10).unwrap();
+    let items = catalog::list_items(
+        &conn,
+        &ItemFilter {
+            gender: Some("female".into()),
+            ..Default::default()
+        },
+        0,
+        10,
+    )
+    .unwrap();
     assert_eq!(items.total, 1);
     assert_eq!(items.rows[0].slot_code, "uppr");
 }

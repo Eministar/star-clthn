@@ -34,8 +34,20 @@ const COMP_TYPES: [&str; 12] = [
     "PV_COMP_DECL",
     "PV_COMP_JBIB",
 ];
-const COMP_LABELS: [&str; 12] =
-    ["HEAD", "MASK", "HAIR", "BODY", "LEGS", "BAG", "SHOES", "ACCESSORIES", "UNDERSHIRT", "ARMOR", "DECAL", "TOP"];
+const COMP_LABELS: [&str; 12] = [
+    "HEAD",
+    "MASK",
+    "HAIR",
+    "BODY",
+    "LEGS",
+    "BAG",
+    "SHOES",
+    "ACCESSORIES",
+    "UNDERSHIRT",
+    "ARMOR",
+    "DECAL",
+    "TOP",
+];
 const ANCHORS: [&str; 13] = [
     "ANCHOR_HEAD",
     "ANCHOR_EYES",
@@ -73,21 +85,41 @@ pub fn file_name(gender: Gender, collection: &str) -> String {
 }
 
 fn unique_name(gender: Gender, collection: &str, it: &ShopItem) -> String {
-    let coll = collection.trim_start_matches("mp_m_").trim_start_matches("mp_f_").to_ascii_uppercase();
+    let coll = collection
+        .trim_start_matches("mp_m_")
+        .trim_start_matches("mp_f_")
+        .to_ascii_uppercase();
     let label = match it.kind {
-        SlotKind::Component => COMP_LABELS.get(it.slot_index as usize).copied().unwrap_or("COMP"),
-        SlotKind::Prop => PROP_LABELS.get(it.slot_index as usize).copied().unwrap_or("PROP"),
+        SlotKind::Component => COMP_LABELS
+            .get(it.slot_index as usize)
+            .copied()
+            .unwrap_or("COMP"),
+        SlotKind::Prop => PROP_LABELS
+            .get(it.slot_index as usize)
+            .copied()
+            .unwrap_or("PROP"),
     };
     let g = if gender == Gender::Male { 'M' } else { 'F' };
-    format!("CLO_STAR_{coll}_{label}_{}_{}_{g}", it.local_index, it.texture)
+    format!(
+        "CLO_STAR_{coll}_{label}_{}_{}_{g}",
+        it.local_index, it.texture
+    )
 }
 
 fn item_xml(gender: Gender, collection: &str, it: &ShopItem) -> String {
     let mut s = String::new();
     let letter = (b'a' + it.texture as u8) as char;
-    let _ = writeln!(s, "        <!-- STAR: {} {} {:03} {letter} -->", collection, it.slot_index, it.local_index);
+    let _ = writeln!(
+        s,
+        "        <!-- STAR: {} {} {:03} {letter} -->",
+        collection, it.slot_index, it.local_index
+    );
     s.push_str("        <Item>\n            <lockHash />\n            <cost value=\"0\"/>\n            <textLabel />\n");
-    let _ = writeln!(s, "            <uniqueNameHash>{}</uniqueNameHash>", unique_name(gender, collection, it));
+    let _ = writeln!(
+        s,
+        "            <uniqueNameHash>{}</uniqueNameHash>",
+        unique_name(gender, collection, it)
+    );
     s.push_str("            <eShopEnum>CLO_SHOP_NONE</eShopEnum>\n\t\t\t<locate value=\"-99\" />\n\t\t\t<scriptSaveData value=\"0\" />\n\t\t\t<restrictionTags>\n\t\t\t</restrictionTags>\n            <forcedComponents />\n            <forcedProps />\n            <variantComponents />\n            <variantProps />\n");
     match it.kind {
         SlotKind::Component => {
@@ -107,7 +139,11 @@ fn item_xml(gender: Gender, collection: &str, it: &ShopItem) -> String {
             );
         }
     }
-    let _ = write!(s, "\t\t\t<textureIndex value=\"{}\" />\n\t\t\t<isInOutfit value=\"false\" />\n\t\t</Item>\n", it.texture);
+    let _ = write!(
+        s,
+        "\t\t\t<textureIndex value=\"{}\" />\n\t\t\t<isInOutfit value=\"false\" />\n\t\t</Item>\n",
+        it.texture
+    );
     s
 }
 
@@ -139,9 +175,17 @@ pub fn dlc_name(text: &str) -> Option<String> {
 }
 
 /// Insert items into an existing shop meta. Everything else is kept as is.
-pub fn append(text: &str, gender: Gender, collection: &str, items: &[ShopItem]) -> Result<String, String> {
+pub fn append(
+    text: &str,
+    gender: Gender,
+    collection: &str,
+    items: &[ShopItem],
+) -> Result<String, String> {
     let mut out = text.to_string();
-    for (kind, tag) in [(SlotKind::Component, "pedComponents"), (SlotKind::Prop, "pedProps")] {
+    for (kind, tag) in [
+        (SlotKind::Component, "pedComponents"),
+        (SlotKind::Prop, "pedProps"),
+    ] {
         let mut block = String::new();
         for it in items.iter().filter(|i| i.kind == kind) {
             block.push_str(&item_xml(gender, collection, it));
@@ -155,13 +199,23 @@ pub fn append(text: &str, gender: Gender, collection: &str, items: &[ShopItem]) 
         if let Some(pos) = out.rfind(&close) {
             // insert before the closing tag's line indentation
             let line_start = out[..pos].rfind('\n').map(|i| i + 1).unwrap_or(pos);
-            let insert_at = if out[line_start..pos].trim().is_empty() { line_start } else { pos };
+            let insert_at = if out[line_start..pos].trim().is_empty() {
+                line_start
+            } else {
+                pos
+            };
             out.insert_str(insert_at, &block);
         } else if let Some(pos) = out.find(&empty).or_else(|| out.find(&empty2)) {
-            let len = if out[pos..].starts_with(&empty) { empty.len() } else { empty2.len() };
+            let len = if out[pos..].starts_with(&empty) {
+                empty.len()
+            } else {
+                empty2.len()
+            };
             out.replace_range(pos..pos + len, &format!("<{tag}>\n{block}\t{close}"));
         } else {
-            let end = out.rfind("</ShopPedApparel>").ok_or("kein </ShopPedApparel> gefunden")?;
+            let end = out
+                .rfind("</ShopPedApparel>")
+                .ok_or("kein </ShopPedApparel> gefunden")?;
             out.insert_str(end, &format!("\t<{tag}>\n{block}\t{close}\n"));
         }
     }
@@ -184,25 +238,38 @@ fn elem_text(block: &str, tag: &str) -> Option<String> {
 /// Byte range of every `<Item>` block in `section` (incl. a directly
 /// preceding `<!-- STAR: ... -->` line and the trailing newline).
 fn item_blocks(text: &str, section: &str) -> Vec<(usize, usize)> {
-    let (Some(s), Some(e)) = (text.find(&format!("<{section}>")), text.find(&format!("</{section}>"))) else { return Vec::new() };
+    let (Some(s), Some(e)) = (
+        text.find(&format!("<{section}>")),
+        text.find(&format!("</{section}>")),
+    ) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     let mut pos = s;
     while let Some(rel) = text[pos..e].find("<Item>") {
         let start_tag = pos + rel;
-        let Some(end_rel) = text[start_tag..e].find("</Item>") else { break };
+        let Some(end_rel) = text[start_tag..e].find("</Item>") else {
+            break;
+        };
         let mut end = start_tag + end_rel + "</Item>".len();
         if text[end..].starts_with("\r\n") {
             end += 2;
         } else if text[end..].starts_with('\n') {
             end += 1;
         }
-        let mut start = text[..start_tag].rfind('\n').map(|i| i + 1).unwrap_or(start_tag);
+        let mut start = text[..start_tag]
+            .rfind('\n')
+            .map(|i| i + 1)
+            .unwrap_or(start_tag);
         if !text[start..start_tag].trim().is_empty() {
             start = start_tag;
         } else if start > 0 {
             // include a STAR comment on the previous line
             let prev_start = text[..start - 1].rfind('\n').map(|i| i + 1).unwrap_or(0);
-            if text[prev_start..start].trim_start().starts_with("<!-- STAR:") {
+            if text[prev_start..start]
+                .trim_start()
+                .starts_with("<!-- STAR:")
+            {
                 start = prev_start;
             }
         }
@@ -231,8 +298,18 @@ pub fn remap_textures(
     sources: &[Option<usize>],
 ) -> Option<String> {
     let (section, idx_tag, type_tag, type_name) = match kind {
-        SlotKind::Component => ("pedComponents", "localDrawableIndex", "eCompType", COMP_TYPES.get(slot_index as usize).copied()?),
-        SlotKind::Prop => ("pedProps", "localPropIndex", "eAnchorPoint", ANCHORS.get(slot_index as usize).copied()?),
+        SlotKind::Component => (
+            "pedComponents",
+            "localDrawableIndex",
+            "eCompType",
+            COMP_TYPES.get(slot_index as usize).copied()?,
+        ),
+        SlotKind::Prop => (
+            "pedProps",
+            "localPropIndex",
+            "eAnchorPoint",
+            ANCHORS.get(slot_index as usize).copied()?,
+        ),
     };
     let mut old: std::collections::BTreeMap<usize, Vec<String>> = Default::default();
     let mut ranges = Vec::new();
@@ -254,7 +331,12 @@ pub fn remap_textures(
     let mut used = std::collections::HashSet::new();
     let mut new_blocks = String::new();
     for (k, src) in sources.iter().enumerate() {
-        let item = ShopItem { kind, slot_index, local_index, texture: k };
+        let item = ShopItem {
+            kind,
+            slot_index,
+            local_index,
+            texture: k,
+        };
         match src.filter(|o| old.contains_key(o) && used.insert(*o)) {
             Some(o) => {
                 for b in &old[&o] {
@@ -262,12 +344,15 @@ pub fn remap_textures(
                     if let Some((x, y, _)) = attr_value(&b, "textureIndex") {
                         b.replace_range(x..y, &k.to_string());
                     }
-                    if let Some(u) = elem_text(&b, "uniqueNameHash").filter(|u| u.starts_with("CLO_STAR_")) {
+                    if let Some(u) =
+                        elem_text(&b, "uniqueNameHash").filter(|u| u.starts_with("CLO_STAR_"))
+                    {
                         b = b.replacen(&u, &unique_name(gender, collection, &item), 1);
                     }
                     if b.trim_start().starts_with("<!-- STAR:") {
                         if let Some(end) = b.find("-->") {
-                            let indent: String = b.chars().take_while(|c| c.is_whitespace()).collect();
+                            let indent: String =
+                                b.chars().take_while(|c| c.is_whitespace()).collect();
                             let letter = (b'a' + k as u8) as char;
                             let comment = format!("{indent}<!-- STAR: {collection} {slot_index} {local_index:03} {letter} ");
                             b.replace_range(..end, &comment);
@@ -293,8 +378,21 @@ pub fn remap_textures(
 }
 
 /// Items for `textures` texture variations starting at `first` of one drawable/prop.
-pub fn items_for(kind: SlotKind, slot_index: u8, local_index: usize, first: usize, textures: usize) -> Vec<ShopItem> {
-    (first..first + textures).map(|t| ShopItem { kind, slot_index, local_index, texture: t }).collect()
+pub fn items_for(
+    kind: SlotKind,
+    slot_index: u8,
+    local_index: usize,
+    first: usize,
+    textures: usize,
+) -> Vec<ShopItem> {
+    (first..first + textures)
+        .map(|t| ShopItem {
+            kind,
+            slot_index,
+            local_index,
+            texture: t,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -304,8 +402,18 @@ mod tests {
     #[test]
     fn generate_and_append() {
         let items = [
-            ShopItem { kind: SlotKind::Component, slot_index: 11, local_index: 0, texture: 0 },
-            ShopItem { kind: SlotKind::Prop, slot_index: 0, local_index: 2, texture: 1 },
+            ShopItem {
+                kind: SlotKind::Component,
+                slot_index: 11,
+                local_index: 0,
+                texture: 0,
+            },
+            ShopItem {
+                kind: SlotKind::Prop,
+                slot_index: 0,
+                local_index: 2,
+                texture: 1,
+            },
         ];
         let x = generate(Gender::Female, "mp_f_pack", &items);
         assert_eq!(dlc_name(&x).as_deref(), Some("mp_f_pack"));
@@ -313,14 +421,25 @@ mod tests {
         assert!(x.contains("<eCompType>PV_COMP_JBIB</eCompType>"));
         assert!(x.contains("<localPropIndex value=\"2\" />"));
         assert!(x.contains("CLO_STAR_PACK_TOP_0_0_F"));
-        let more = [ShopItem { kind: SlotKind::Component, slot_index: 4, local_index: 7, texture: 3 }];
+        let more = [ShopItem {
+            kind: SlotKind::Component,
+            slot_index: 4,
+            local_index: 7,
+            texture: 3,
+        }];
         let y = append(&x, Gender::Female, "mp_f_pack", &more).unwrap();
         assert!(y.contains("<localDrawableIndex value=\"7\" />"));
         let comp_end = y.find("</pedComponents>").unwrap();
         assert!(y.find("CLO_STAR_PACK_LEGS_7_3_F").unwrap() < comp_end);
         assert_eq!(y.matches("<Item>").count(), 3);
         // self-closing sections
-        let z = append("<ShopPedApparel><dlcName>x</dlcName><pedComponents /><pedProps /></ShopPedApparel>", Gender::Male, "x", &more).unwrap();
+        let z = append(
+            "<ShopPedApparel><dlcName>x</dlcName><pedComponents /><pedProps /></ShopPedApparel>",
+            Gender::Male,
+            "x",
+            &more,
+        )
+        .unwrap();
         assert!(z.contains("<pedComponents>\n") && z.contains("</pedComponents>"));
         assert!(dlc_name("<foo/>").is_none());
     }
@@ -328,19 +447,53 @@ mod tests {
     #[test]
     fn remap_reorders_removes_and_adds() {
         let items: Vec<ShopItem> = (0..3)
-            .map(|t| ShopItem { kind: SlotKind::Component, slot_index: 11, local_index: 4, texture: t })
-            .chain([ShopItem { kind: SlotKind::Component, slot_index: 4, local_index: 4, texture: 0 }])
+            .map(|t| ShopItem {
+                kind: SlotKind::Component,
+                slot_index: 11,
+                local_index: 4,
+                texture: t,
+            })
+            .chain([ShopItem {
+                kind: SlotKind::Component,
+                slot_index: 4,
+                local_index: 4,
+                texture: 0,
+            }])
             .collect();
         let x = generate(Gender::Male, "mp_m_pack", &items);
         // new order: old c, old a, new texture; old b removed
-        let y = remap_textures(&x, Gender::Male, "mp_m_pack", SlotKind::Component, 11, 4, &[Some(2), Some(0), None]).unwrap();
+        let y = remap_textures(
+            &x,
+            Gender::Male,
+            "mp_m_pack",
+            SlotKind::Component,
+            11,
+            4,
+            &[Some(2), Some(0), None],
+        )
+        .unwrap();
         assert_eq!(y.matches("<Item>").count(), 4);
         assert!(y.contains("CLO_STAR_PACK_TOP_4_0_M") && y.contains("CLO_STAR_PACK_TOP_4_2_M"));
-        assert!(y.contains("CLO_STAR_PACK_LEGS_4_0_M"), "other items untouched");
-        let tops: Vec<&str> = y.split("<Item>").filter(|b| b.contains("PV_COMP_JBIB")).collect();
+        assert!(
+            y.contains("CLO_STAR_PACK_LEGS_4_0_M"),
+            "other items untouched"
+        );
+        let tops: Vec<&str> = y
+            .split("<Item>")
+            .filter(|b| b.contains("PV_COMP_JBIB"))
+            .collect();
         assert_eq!(tops.len(), 3);
         assert!(y.contains("<!-- STAR: mp_m_pack 11 004 a -->"));
-        assert!(remap_textures(&x, Gender::Male, "mp_m_pack", SlotKind::Prop, 0, 4, &[Some(0)]).is_none());
+        assert!(remap_textures(
+            &x,
+            Gender::Male,
+            "mp_m_pack",
+            SlotKind::Prop,
+            0,
+            4,
+            &[Some(0)]
+        )
+        .is_none());
         // generated XML stays well formed for our own reader
         assert_eq!(dlc_name(&y).as_deref(), Some("mp_m_pack"));
     }

@@ -8,12 +8,24 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn ytd() -> Vec<u8> {
-    build(&[Spec { name: "tex", width: 64, height: 64, format: TextureFormat::Dxt1, levels: 5 }])
+    build(&[Spec {
+        name: "tex",
+        width: 64,
+        height: 64,
+        format: TextureFormat::Dxt1,
+        levels: 5,
+    }])
 }
 
 fn wait_idle(e: &Engine) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while e.jobs.list().iter().any(|j| j.status == clothing_core::jobs::JobStatus::Running) && Instant::now() < deadline {
+    while e
+        .jobs
+        .list()
+        .iter()
+        .any(|j| j.status == clothing_core::jobs::JobStatus::Running)
+        && Instant::now() < deadline
+    {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -24,11 +36,20 @@ fn change_triggers_reimport() {
     let root = tmp.path().join("pack");
     let stream = root.join("stream");
     std::fs::create_dir_all(&stream).unwrap();
-    std::fs::write(root.join("fxmanifest.lua"), "fx_version 'cerulean'\ngame 'gta5'\n").unwrap();
-    std::fs::write(stream.join("mp_m_freemode_01_w^jbib_diff_000_a_uni.ytd"), ytd()).unwrap();
+    std::fs::write(
+        root.join("fxmanifest.lua"),
+        "fx_version 'cerulean'\ngame 'gta5'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        stream.join("mp_m_freemode_01_w^jbib_diff_000_a_uni.ytd"),
+        ytd(),
+    )
+    .unwrap();
 
     let e = Arc::new(Engine::new(AppPaths::at(tmp.path().join("data"))));
-    e.create_project(Some(tmp.path().join("projects").to_str().unwrap()), "W").unwrap();
+    e.create_project(Some(tmp.path().join("projects").to_str().unwrap()), "W")
+        .unwrap();
     e.start_import(vec![root.display().to_string()]).unwrap();
     wait_idle(&e);
     let files = || e.project_info().unwrap().unwrap().files;
@@ -43,7 +64,11 @@ fn change_triggers_reimport() {
     let st = e.refresh_watch();
     assert!(st.active && st.folders == 1, "{st:?}");
 
-    std::fs::write(stream.join("mp_m_freemode_01_w^jbib_diff_000_b_uni.ytd"), ytd()).unwrap();
+    std::fs::write(
+        stream.join("mp_m_freemode_01_w^jbib_diff_000_b_uni.ytd"),
+        ytd(),
+    )
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     while files() < n + 1 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(100));

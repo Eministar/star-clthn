@@ -54,7 +54,10 @@ fn tokenize(src: &str) -> Vec<Tok> {
         }
         let start = j + 1;
         let close = format!("]{}]", "=".repeat(level));
-        let end = src[start..].find(&close).map(|p| start + p).unwrap_or(b.len());
+        let end = src[start..]
+            .find(&close)
+            .map(|p| start + p)
+            .unwrap_or(b.len());
         Some((start, end, (end + close.len()).min(b.len())))
     };
     while i < b.len() {
@@ -132,7 +135,10 @@ fn read_values(toks: &[Tok], pos: usize) -> (Vec<String>, usize) {
 
 pub fn parse(src: &str, legacy: bool) -> FxManifest {
     let toks = tokenize(src);
-    let mut m = FxManifest { legacy, ..Default::default() };
+    let mut m = FxManifest {
+        legacy,
+        ..Default::default()
+    };
     let mut i = 0;
     while i < toks.len() {
         let Tok::Ident(id) = &toks[i] else {

@@ -121,10 +121,17 @@ fn items(meta: &Meta, ptr: u32, count: usize, size: usize) -> Result<Vec<&[u8]>,
     if count == 0 {
         return Ok(Vec::new());
     }
-    let (b, off) = decode_pointer(ptr).ok_or_else(|| MetaError::Unsupported("null array with count".into()))?;
-    let block = meta.blocks.get(b).ok_or(MetaError::OutOfBounds(ptr as u64))?;
+    let (b, off) = decode_pointer(ptr)
+        .ok_or_else(|| MetaError::Unsupported("null array with count".into()))?;
+    let block = meta
+        .blocks
+        .get(b)
+        .ok_or(MetaError::OutOfBounds(ptr as u64))?;
     let end = off + count * size;
-    let data = block.data.get(off..end).ok_or(MetaError::OutOfBounds(ptr as u64))?;
+    let data = block
+        .data
+        .get(off..end)
+        .ok_or(MetaError::OutOfBounds(ptr as u64))?;
     Ok(data.chunks_exact(size).collect())
 }
 
@@ -150,7 +157,10 @@ impl PedVariationInfo {
             crate::ymt_schema::ped_variation_prefix(),
             dlc_name,
             0,
-            vec![Block { struct_hash: H_PED_VARIATION_INFO, data: root.to_vec() }],
+            vec![Block {
+                struct_hash: H_PED_VARIATION_INFO,
+                data: root.to_vec(),
+            }],
         )?;
         Self::from_meta(meta)
     }
@@ -165,13 +175,19 @@ impl PedVariationInfo {
         ] {
             match meta.struct_size(h) {
                 Some(s) if s as usize == size => {}
-                Some(s) => return Err(MetaError::Unsupported(format!("struct 0x{h:08X} has size {s}, expected {size}"))),
+                Some(s) => {
+                    return Err(MetaError::Unsupported(format!(
+                        "struct 0x{h:08X} has size {s}, expected {size}"
+                    )))
+                }
                 None => return Err(MetaError::MissingStructInfo(h)),
             }
         }
         let rb = &meta.blocks[meta.root_block];
         if rb.struct_hash != H_PED_VARIATION_INFO || rb.data.len() < ROOT_SIZE {
-            return Err(MetaError::Unsupported("root block is not CPedVariationInfo".into()));
+            return Err(MetaError::Unsupported(
+                "root block is not CPedVariationInfo".into(),
+            ));
         }
         let root: [u8; ROOT_SIZE] = fixed(&rb.data[..ROOT_SIZE]);
         let avail_comp: [u8; 12] = fixed(&root[4..16]);
@@ -186,36 +202,69 @@ impl PedVariationInfo {
             let mut drawables = Vec::with_capacity(dn);
             for d in items(&meta, dp, dn, DRAWBL_SIZE)? {
                 let (tp, tn) = arr(d, 8);
-                let textures = items(&meta, tp, tn, TEX_SIZE)?.into_iter().map(fixed).collect();
-                drawables.push(Drawable { raw: fixed(d), textures });
+                let textures = items(&meta, tp, tn, TEX_SIZE)?
+                    .into_iter()
+                    .map(fixed)
+                    .collect();
+                drawables.push(Drawable {
+                    raw: fixed(d),
+                    textures,
+                });
             }
-            components.push(Component { raw: fixed(c), drawables });
+            components.push(Component {
+                raw: fixed(c),
+                drawables,
+            });
         }
         let (ip, inn) = arr(&root, 48);
-        let comp_infos = items(&meta, ip, inn, COMP_INFO_SIZE)?.into_iter().map(fixed).collect();
+        let comp_infos = items(&meta, ip, inn, COMP_INFO_SIZE)?
+            .into_iter()
+            .map(fixed)
+            .collect();
 
         let (pmp, pmn) = arr(&root, 64 + 8);
         let (ap, an) = arr(&root, 64 + 24);
         let mut prop_metas = Vec::new();
         let mut anchors = Vec::new();
         if pmn > 0 || an > 0 {
-            for (h, size) in [(H_PROP_META_DATA, PROP_META_SIZE), (H_PROP_TEX_DATA, PROP_TEX_SIZE), (H_ANCHOR_PROPS, ANCHOR_SIZE)] {
+            for (h, size) in [
+                (H_PROP_META_DATA, PROP_META_SIZE),
+                (H_PROP_TEX_DATA, PROP_TEX_SIZE),
+                (H_ANCHOR_PROPS, ANCHOR_SIZE),
+            ] {
                 if meta.struct_size(h) != Some(size as u32) {
                     return Err(MetaError::MissingStructInfo(h));
                 }
             }
             for m in items(&meta, pmp, pmn, PROP_META_SIZE)? {
                 let (tp, tn) = arr(m, 24);
-                let textures = items(&meta, tp, tn, PROP_TEX_SIZE)?.into_iter().map(fixed).collect();
-                prop_metas.push(PropMeta { raw: fixed(m), textures });
+                let textures = items(&meta, tp, tn, PROP_TEX_SIZE)?
+                    .into_iter()
+                    .map(fixed)
+                    .collect();
+                prop_metas.push(PropMeta {
+                    raw: fixed(m),
+                    textures,
+                });
             }
             for a in items(&meta, ap, an, ANCHOR_SIZE)? {
                 let (pp, pn) = arr(a, 0);
                 let props = items(&meta, pp, pn, 1)?.into_iter().map(|b| b[0]).collect();
-                anchors.push(Anchor { raw: fixed(a), props });
+                anchors.push(Anchor {
+                    raw: fixed(a),
+                    props,
+                });
             }
         }
-        let info = PedVariationInfo { meta, root, avail_comp, components, comp_infos, prop_metas, anchors };
+        let info = PedVariationInfo {
+            meta,
+            root,
+            avail_comp,
+            components,
+            comp_infos,
+            prop_metas,
+            anchors,
+        };
         info.check()?;
         Ok(info)
     }
@@ -223,7 +272,9 @@ impl PedVariationInfo {
     fn check(&self) -> Result<(), MetaError> {
         for (cid, &a) in self.avail_comp.iter().enumerate() {
             if a != 255 && a as usize >= self.components.len() {
-                return Err(MetaError::Unsupported(format!("availComp[{cid}] = {a} out of range")));
+                return Err(MetaError::Unsupported(format!(
+                    "availComp[{cid}] = {a} out of range"
+                )));
             }
         }
         Ok(())
@@ -243,13 +294,21 @@ impl PedVariationInfo {
         for (cid, &a) in self.avail_comp.iter().enumerate() {
             if a != 255 {
                 let c = &self.components[a as usize];
-                components.push((cid as u8, c.drawables.len(), c.drawables.iter().map(|d| d.textures.len()).sum()));
+                components.push((
+                    cid as u8,
+                    c.drawables.len(),
+                    c.drawables.iter().map(|d| d.textures.len()).sum(),
+                ));
             }
         }
         YmtSummary {
             dlc_name: self.meta.name.clone(),
             components,
-            anchors: self.anchors.iter().map(|a| (a.anchor_id(), a.props.len())).collect(),
+            anchors: self
+                .anchors
+                .iter()
+                .map(|a| (a.anchor_id(), a.props.len()))
+                .collect(),
         }
     }
 
@@ -262,7 +321,11 @@ impl PedVariationInfo {
     }
 
     pub fn prop_count(&self, anchor_id: u8) -> usize {
-        self.anchors.iter().find(|a| a.anchor_id() == anchor_id as u32).map(|a| a.props.len()).unwrap_or(0)
+        self.anchors
+            .iter()
+            .find(|a| a.anchor_id() == anchor_id as u32)
+            .map(|a| a.props.len())
+            .unwrap_or(0)
     }
 
     pub fn drawable(&self, component_id: u8, index: usize) -> Option<&Drawable> {
@@ -275,18 +338,37 @@ impl PedVariationInfo {
 
     /// Append a drawable to a component. `tex_ids` holds one race id per
     /// texture variation (see [`crate::naming::race_id`]). Returns the new drawable index.
-    pub fn add_drawable(&mut self, component_id: u8, tex_ids: &[u8], prop_mask: u8, owns_cloth: bool) -> Result<usize, MetaError> {
+    pub fn add_drawable(
+        &mut self,
+        component_id: u8,
+        tex_ids: &[u8],
+        prop_mask: u8,
+        owns_cloth: bool,
+    ) -> Result<usize, MetaError> {
         let textures = tex_ids.len();
         if component_id as usize >= 12 {
-            return Err(MetaError::Unsupported(format!("component id {component_id}")));
+            return Err(MetaError::Unsupported(format!(
+                "component id {component_id}"
+            )));
         }
         if textures == 0 || textures > 26 {
-            return Err(MetaError::Unsupported(format!("{textures} textures (allowed 1-26)")));
+            return Err(MetaError::Unsupported(format!(
+                "{textures} textures (allowed 1-26)"
+            )));
         }
         if self.avail_comp[component_id as usize] == 255 {
             // Insert a new component entry keeping aComponentData3 ordered by component id.
-            let pos = self.avail_comp[..component_id as usize].iter().filter(|&&a| a != 255).count();
-            self.components.insert(pos, Component { raw: [0; COMP_SIZE], drawables: Vec::new() });
+            let pos = self.avail_comp[..component_id as usize]
+                .iter()
+                .filter(|&&a| a != 255)
+                .count();
+            self.components.insert(
+                pos,
+                Component {
+                    raw: [0; COMP_SIZE],
+                    drawables: Vec::new(),
+                },
+            );
             let mut next = 0u8;
             for i in 0..12 {
                 if self.avail_comp[i] != 255 || i == component_id as usize {
@@ -310,7 +392,13 @@ impl PedVariationInfo {
         comp.drawables.push(Drawable { raw, textures: tex });
 
         // CComponentInfo: copy an existing entry as template (keeps audio id etc.).
-        let template = self.comp_infos.iter().rev().find(|c| c[44] == component_id).or(self.comp_infos.last()).copied();
+        let template = self
+            .comp_infos
+            .iter()
+            .rev()
+            .find(|c| c[44] == component_id)
+            .or(self.comp_infos.last())
+            .copied();
         let mut info = template.unwrap_or_else(|| {
             // pedXml_audioID = joaat("none"), as in tool-generated files
             let mut i = [0u8; COMP_INFO_SIZE];
@@ -336,30 +424,51 @@ impl PedVariationInfo {
     /// Append a prop to an anchor. Returns its new prop index.
     pub fn add_prop(&mut self, anchor_id: u8, textures: usize) -> Result<usize, MetaError> {
         if textures == 0 || textures > 26 {
-            return Err(MetaError::Unsupported(format!("{textures} textures (allowed 1-26)")));
+            return Err(MetaError::Unsupported(format!(
+                "{textures} textures (allowed 1-26)"
+            )));
         }
         for h in [H_PROP_META_DATA, H_PROP_TEX_DATA, H_ANCHOR_PROPS] {
             if self.meta.struct_size(h).is_none() {
                 return Err(MetaError::MissingStructInfo(h));
             }
         }
-        let ai = match self.anchors.iter().position(|a| a.anchor_id() == anchor_id as u32) {
+        let ai = match self
+            .anchors
+            .iter()
+            .position(|a| a.anchor_id() == anchor_id as u32)
+        {
             Some(i) => i,
             None => {
                 let mut raw = [0u8; ANCHOR_SIZE];
                 raw[16..20].copy_from_slice(&(anchor_id as u32).to_le_bytes());
-                let pos = self.anchors.iter().position(|a| a.anchor_id() > anchor_id as u32).unwrap_or(self.anchors.len());
-                self.anchors.insert(pos, Anchor { raw, props: Vec::new() });
+                let pos = self
+                    .anchors
+                    .iter()
+                    .position(|a| a.anchor_id() > anchor_id as u32)
+                    .unwrap_or(self.anchors.len());
+                self.anchors.insert(
+                    pos,
+                    Anchor {
+                        raw,
+                        props: Vec::new(),
+                    },
+                );
                 pos
             }
         };
         if self.prop_metas.len() >= MAX_INDEX {
             // numAvailProps is a single byte.
-            return Err(MetaError::Unsupported(format!("collection already has {} props (limit {MAX_INDEX})", self.prop_metas.len())));
+            return Err(MetaError::Unsupported(format!(
+                "collection already has {} props (limit {MAX_INDEX})",
+                self.prop_metas.len()
+            )));
         }
         let index = self.anchors[ai].props.len();
         if index >= MAX_INDEX {
-            return Err(MetaError::Unsupported(format!("anchor {anchor_id} already has {index} props")));
+            return Err(MetaError::Unsupported(format!(
+                "anchor {anchor_id} already has {index} props"
+            )));
         }
         self.anchors[ai].props.push(textures as u8);
         let mut raw = [0u8; PROP_META_SIZE];
@@ -384,44 +493,74 @@ impl PedVariationInfo {
 
     /// Texture count of an existing prop.
     pub fn prop_texture_count(&self, anchor_id: u8, prop: usize) -> Option<usize> {
-        self.prop_metas.iter().find(|m| m.anchor() == anchor_id && m.prop_id() as usize == prop).map(|m| m.textures.len())
+        self.prop_metas
+            .iter()
+            .find(|m| m.anchor() == anchor_id && m.prop_id() as usize == prop)
+            .map(|m| m.textures.len())
     }
 
     /// Append texture variations (one race id each) to an existing drawable.
     /// Returns the index of the first new texture (= previous texture count).
-    pub fn add_textures(&mut self, component_id: u8, drawable: usize, tex_ids: &[u8]) -> Result<usize, MetaError> {
+    pub fn add_textures(
+        &mut self,
+        component_id: u8,
+        drawable: usize,
+        tex_ids: &[u8],
+    ) -> Result<usize, MetaError> {
         let n = tex_ids.len();
         let a = *self.avail_comp.get(component_id as usize).unwrap_or(&255);
         let d = (a != 255)
             .then(|| self.components[a as usize].drawables.get_mut(drawable))
             .flatten()
-            .ok_or_else(|| MetaError::Unsupported(format!("drawable {drawable} of component {component_id} does not exist")))?;
+            .ok_or_else(|| {
+                MetaError::Unsupported(format!(
+                    "drawable {drawable} of component {component_id} does not exist"
+                ))
+            })?;
         let first = d.textures.len();
         if n == 0 || first + n > 26 {
-            return Err(MetaError::Unsupported(format!("{first} + {n} textures (allowed up to 26)")));
+            return Err(MetaError::Unsupported(format!(
+                "{first} + {n} textures (allowed up to 26)"
+            )));
         }
         // Keep the distribution/padding bytes of the existing entries, set texId = race id.
         let template = d.textures.last().copied().unwrap_or([0, 255, 0]);
-        d.textures.extend(tex_ids.iter().map(|&id| [id, template[1], template[2]]));
+        d.textures
+            .extend(tex_ids.iter().map(|&id| [id, template[1], template[2]]));
         Ok(first)
     }
 
     /// Texture entries (`CPedPropTexData`) of an existing prop.
     pub fn prop_textures(&self, anchor_id: u8, prop: usize) -> Option<&[[u8; PROP_TEX_SIZE]]> {
-        self.prop_metas.iter().find(|m| m.anchor() == anchor_id && m.prop_id() as usize == prop).map(|m| m.textures.as_slice())
+        self.prop_metas
+            .iter()
+            .find(|m| m.anchor() == anchor_id && m.prop_id() as usize == prop)
+            .map(|m| m.textures.as_slice())
     }
 
     /// Replace the texture list of an existing drawable (reorder, remove,
     /// duplicate). Every entry is taken over unchanged.
-    pub fn set_drawable_textures(&mut self, component_id: u8, drawable: usize, textures: Vec<[u8; TEX_SIZE]>) -> Result<(), MetaError> {
+    pub fn set_drawable_textures(
+        &mut self,
+        component_id: u8,
+        drawable: usize,
+        textures: Vec<[u8; TEX_SIZE]>,
+    ) -> Result<(), MetaError> {
         if textures.is_empty() || textures.len() > 26 {
-            return Err(MetaError::Unsupported(format!("{} textures (allowed 1-26)", textures.len())));
+            return Err(MetaError::Unsupported(format!(
+                "{} textures (allowed 1-26)",
+                textures.len()
+            )));
         }
         let a = *self.avail_comp.get(component_id as usize).unwrap_or(&255);
         let d = (a != 255)
             .then(|| self.components[a as usize].drawables.get_mut(drawable))
             .flatten()
-            .ok_or_else(|| MetaError::Unsupported(format!("drawable {drawable} of component {component_id} does not exist")))?;
+            .ok_or_else(|| {
+                MetaError::Unsupported(format!(
+                    "drawable {drawable} of component {component_id} does not exist"
+                ))
+            })?;
         d.textures = textures;
         Ok(())
     }
@@ -429,21 +568,33 @@ impl PedVariationInfo {
     /// Replace the texture list of an existing prop. The texture index stored
     /// in each entry is renumbered to its new position; the texture count of
     /// the anchor is updated.
-    pub fn set_prop_textures(&mut self, anchor_id: u8, prop: usize, textures: Vec<[u8; PROP_TEX_SIZE]>) -> Result<(), MetaError> {
+    pub fn set_prop_textures(
+        &mut self,
+        anchor_id: u8,
+        prop: usize,
+        textures: Vec<[u8; PROP_TEX_SIZE]>,
+    ) -> Result<(), MetaError> {
         if textures.is_empty() || textures.len() > 26 {
-            return Err(MetaError::Unsupported(format!("{} textures (allowed 1-26)", textures.len())));
+            return Err(MetaError::Unsupported(format!(
+                "{} textures (allowed 1-26)",
+                textures.len()
+            )));
         }
         let ai = self
             .anchors
             .iter()
             .position(|a| a.anchor_id() == anchor_id as u32)
             .filter(|&i| prop < self.anchors[i].props.len())
-            .ok_or_else(|| MetaError::Unsupported(format!("prop {prop} on anchor {anchor_id} does not exist")))?;
+            .ok_or_else(|| {
+                MetaError::Unsupported(format!("prop {prop} on anchor {anchor_id} does not exist"))
+            })?;
         let m = self
             .prop_metas
             .iter_mut()
             .find(|m| m.anchor() == anchor_id && m.prop_id() as usize == prop)
-            .ok_or_else(|| MetaError::Unsupported(format!("prop {prop} on anchor {anchor_id} has no metadata")))?;
+            .ok_or_else(|| {
+                MetaError::Unsupported(format!("prop {prop} on anchor {anchor_id} has no metadata"))
+            })?;
         m.textures = textures
             .into_iter()
             .enumerate()
@@ -457,21 +608,32 @@ impl PedVariationInfo {
     }
 
     /// Append `n` texture variations to an existing prop. Returns the index of the first new texture.
-    pub fn add_prop_textures(&mut self, anchor_id: u8, prop: usize, n: usize) -> Result<usize, MetaError> {
+    pub fn add_prop_textures(
+        &mut self,
+        anchor_id: u8,
+        prop: usize,
+        n: usize,
+    ) -> Result<usize, MetaError> {
         let ai = self
             .anchors
             .iter()
             .position(|a| a.anchor_id() == anchor_id as u32)
             .filter(|&i| prop < self.anchors[i].props.len())
-            .ok_or_else(|| MetaError::Unsupported(format!("prop {prop} on anchor {anchor_id} does not exist")))?;
+            .ok_or_else(|| {
+                MetaError::Unsupported(format!("prop {prop} on anchor {anchor_id} does not exist"))
+            })?;
         let m = self
             .prop_metas
             .iter_mut()
             .find(|m| m.anchor() == anchor_id && m.prop_id() as usize == prop)
-            .ok_or_else(|| MetaError::Unsupported(format!("prop {prop} on anchor {anchor_id} has no metadata")))?;
+            .ok_or_else(|| {
+                MetaError::Unsupported(format!("prop {prop} on anchor {anchor_id} has no metadata"))
+            })?;
         let first = m.textures.len();
         if n == 0 || first + n > 26 {
-            return Err(MetaError::Unsupported(format!("{first} + {n} textures (allowed up to 26)")));
+            return Err(MetaError::Unsupported(format!(
+                "{first} + {n} textures (allowed up to 26)"
+            )));
         }
         let template = m.textures.last().copied().unwrap_or_else(|| {
             let mut t = [0u8; PROP_TEX_SIZE];
@@ -507,7 +669,10 @@ impl PedVariationInfo {
             .iter()
             .copied()
             .filter(|h| match *h {
-                H_TEXTURE_DATA => self.components.iter().any(|c| c.drawables.iter().any(|d| !d.textures.is_empty())),
+                H_TEXTURE_DATA => self
+                    .components
+                    .iter()
+                    .any(|c| c.drawables.iter().any(|d| !d.textures.is_empty())),
                 H_DRAWBL_DATA => self.components.iter().any(|c| !c.drawables.is_empty()),
                 H_COMPONENT_DATA => !self.components.is_empty(),
                 H_COMPONENT_INFO => !self.comp_infos.is_empty(),
@@ -591,7 +756,14 @@ impl PedVariationInfo {
         for d in data.iter_mut() {
             align(d);
         }
-        meta.blocks = present.iter().zip(data).map(|(h, d)| Block { struct_hash: *h, data: d }).collect();
+        meta.blocks = present
+            .iter()
+            .zip(data)
+            .map(|(h, d)| Block {
+                struct_hash: *h,
+                data: d,
+            })
+            .collect();
         meta.root_block = idx(H_PED_VARIATION_INFO);
         meta.to_bytes()
     }
@@ -616,7 +788,10 @@ pub fn parse_xml_drawables(xml: &str) -> Option<Vec<XmlDrawable>> {
     let avail_start = xml.find("<availComp")?;
     let avail_body = &xml[xml[avail_start..].find('>')? + avail_start + 1..];
     let avail_body = &avail_body[..avail_body.find("</availComp>")?];
-    let avail: Vec<u8> = avail_body.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+    let avail: Vec<u8> = avail_body
+        .split_whitespace()
+        .filter_map(|v| v.parse().ok())
+        .collect();
     if avail.len() != 12 {
         return None;
     }
@@ -640,10 +815,20 @@ pub fn parse_xml_drawables(xml: &str) -> Option<Vec<XmlDrawable>> {
         let component = avail.iter().position(|&a| a as usize == comp_index)? as u8;
         for (i, chunk) in drawables.split("<propMask").skip(1).enumerate() {
             let chunk = format!("<propMask{chunk}");
-            let prop_mask = value(&chunk, "propMask").and_then(|v| v.parse().ok()).unwrap_or(1);
+            let prop_mask = value(&chunk, "propMask")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1);
             let textures = chunk.matches("<texId").count();
-            let owns_cloth = value(&chunk, "ownsCloth").map(|v| v == "true").unwrap_or(false);
-            out.push(XmlDrawable { component, index: i, prop_mask, textures, owns_cloth });
+            let owns_cloth = value(&chunk, "ownsCloth")
+                .map(|v| v == "true")
+                .unwrap_or(false);
+            out.push(XmlDrawable {
+                component,
+                index: i,
+                prop_mask,
+                textures,
+                owns_cloth,
+            });
         }
         rest = &rest[de..];
         comp_index += 1;
@@ -693,7 +878,15 @@ mod tests {
         assert_eq!(re.avail_comp[4], 0);
         assert_eq!(re.avail_comp[11], 1);
         assert_eq!(re.drawable_count(11), 2);
-        assert_eq!(re.drawable(11, 0).unwrap().textures.iter().map(|t| t[0]).collect::<Vec<_>>(), vec![0, 0, 1]);
+        assert_eq!(
+            re.drawable(11, 0)
+                .unwrap()
+                .textures
+                .iter()
+                .map(|t| t[0])
+                .collect::<Vec<_>>(),
+            vec![0, 0, 1]
+        );
         assert_eq!(re.drawable(11, 1).unwrap().prop_mask(), 17);
         assert!(re.drawable(4, 0).unwrap().owns_cloth());
         assert_eq!(re.drawable(4, 0).unwrap().textures.len(), 2);
@@ -707,9 +900,17 @@ mod tests {
         assert_eq!(re.prop_count(0), 2);
         assert_eq!(re.prop_texture_count(0, 0), Some(2));
         assert_eq!(re.prop_texture_count(1, 0), Some(3));
-        let anchors: Vec<(u32, Vec<u8>)> = re.anchors.iter().map(|a| (a.anchor_id(), a.props.clone())).collect();
+        let anchors: Vec<(u32, Vec<u8>)> = re
+            .anchors
+            .iter()
+            .map(|a| (a.anchor_id(), a.props.clone()))
+            .collect();
         assert_eq!(anchors, vec![(0, vec![2, 1]), (1, vec![3])]);
-        let pm: Vec<(u8, u8)> = re.prop_metas.iter().map(|m| (m.anchor(), m.prop_id())).collect();
+        let pm: Vec<(u8, u8)> = re
+            .prop_metas
+            .iter()
+            .map(|m| (m.anchor(), m.prop_id()))
+            .collect();
         assert_eq!(pm, vec![(0, 0), (0, 1), (1, 0)]);
         // prop texture texIds count up
         let ids: Vec<u8> = re.prop_metas[2].textures.iter().map(|t| t[8]).collect();
@@ -723,7 +924,10 @@ mod tests {
             assert_eq!(y.add_drawable(1, &[0], 1, false).unwrap(), i);
         }
         assert!(y.add_drawable(1, &[0], 1, false).is_err(), "256th drawable");
-        assert!(y.add_drawable(2, &[0; 27], 1, false).is_err(), "27 textures");
+        assert!(
+            y.add_drawable(2, &[0; 27], 1, false).is_err(),
+            "27 textures"
+        );
         assert!(y.add_drawable(12, &[0], 1, false).is_err(), "component 12");
         assert!(y.add_textures(1, 0, &[0; 26]).is_err(), "1 + 26 textures");
         assert_eq!(y.add_textures(1, 0, &[0; 25]).unwrap(), 1);
@@ -736,9 +940,15 @@ mod tests {
     fn rejects_garbage() {
         assert!(PedVariationInfo::parse(b"").is_err());
         assert!(PedVariationInfo::parse(&[0u8; 64]).is_err());
-        let good = PedVariationInfo::new_empty("mp_m_x").unwrap().to_bytes().unwrap();
+        let good = PedVariationInfo::new_empty("mp_m_x")
+            .unwrap()
+            .to_bytes()
+            .unwrap();
         for cut in [16, 20, good.len() / 2] {
-            assert!(PedVariationInfo::parse(&good[..cut]).is_err(), "truncated at {cut}");
+            assert!(
+                PedVariationInfo::parse(&good[..cut]).is_err(),
+                "truncated at {cut}"
+            );
         }
     }
 
@@ -746,7 +956,16 @@ mod tests {
     fn xml_drawables() {
         let d = parse_xml_drawables(XML).unwrap();
         assert_eq!(d.len(), 2);
-        assert_eq!(d[0], XmlDrawable { component: 11, index: 0, prop_mask: 17, textures: 2, owns_cloth: true });
+        assert_eq!(
+            d[0],
+            XmlDrawable {
+                component: 11,
+                index: 0,
+                prop_mask: 17,
+                textures: 2,
+                owns_cloth: true
+            }
+        );
         assert_eq!(d[1].textures, 1);
         assert!(parse_xml_drawables("<foo/>").is_none());
     }

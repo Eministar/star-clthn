@@ -100,7 +100,8 @@ pub struct ItemDetail {
     pub issues: Vec<crate::validate::IssueRow>,
 }
 
-const ITEM_SELECT: &str = "SELECT i.id, i.source_id, s.resource_name, i.ped, i.gender, i.kind, i.slot_index, i.slot_code,
+const ITEM_SELECT: &str =
+    "SELECT i.id, i.source_id, s.resource_name, i.ped, i.gender, i.kind, i.slot_index, i.slot_code,
         i.collection, i.drawable, i.variant, i.label, i.has_model, i.has_physics, i.texture_count,
         (SELECT COUNT(*) FROM issues x WHERE x.item_id = i.id),
         (SELECT MIN(severity) FROM issues x WHERE x.item_id = i.id)
@@ -128,10 +129,10 @@ fn item_row(r: &rusqlite::Row) -> rusqlite::Result<ItemRow> {
     })
 }
 
-const FILE_SELECT: &str = "SELECT id, source_id, abs_path, rel_path, file_name, ext, size, hash, in_stream, rsc_version,
+pub(crate) const FILE_SELECT: &str = "SELECT id, source_id, abs_path, rel_path, file_name, ext, size, hash, in_stream, rsc_version,
         parse_ok, parse_error, name_ok, name_error, canonical_name, role, texture_letter, race, item_id FROM files";
 
-fn file_row(r: &rusqlite::Row) -> rusqlite::Result<FileRow> {
+pub(crate) fn file_row(r: &rusqlite::Row) -> rusqlite::Result<FileRow> {
     Ok(FileRow {
         id: r.get(0)?,
         source_id: r.get(1)?,
@@ -156,7 +157,11 @@ fn file_row(r: &rusqlite::Row) -> rusqlite::Result<FileRow> {
 }
 
 fn like_pattern(s: &str) -> String {
-    let esc = s.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    let esc = s
+        .trim()
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
     format!("%{esc}%")
 }
 
@@ -164,7 +169,12 @@ fn clamp_page(offset: i64, limit: i64) -> (i64, i64) {
     (offset.max(0), limit.clamp(1, MAX_PAGE))
 }
 
-pub fn list_items(conn: &Connection, f: &ItemFilter, offset: i64, limit: i64) -> Result<Page<ItemRow>> {
+pub fn list_items(
+    conn: &Connection,
+    f: &ItemFilter,
+    offset: i64,
+    limit: i64,
+) -> Result<Page<ItemRow>> {
     let (offset, limit) = clamp_page(offset, limit);
     let mut wh: Vec<String> = Vec::new();
     let mut args: Vec<Value> = Vec::new();
@@ -199,7 +209,11 @@ pub fn list_items(conn: &Connection, f: &ItemFilter, offset: i64, limit: i64) ->
     if f.with_issues {
         wh.push("EXISTS (SELECT 1 FROM issues x WHERE x.item_id = i.id)".into());
     }
-    let where_sql = if wh.is_empty() { String::new() } else { format!(" WHERE {}", wh.join(" AND ")) };
+    let where_sql = if wh.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", wh.join(" AND "))
+    };
     let total: i64 = conn.query_row(
         &format!("SELECT COUNT(*) FROM items i JOIN sources s ON s.id = i.source_id{where_sql}"),
         params_from_iter(args.iter()),
@@ -209,8 +223,14 @@ pub fn list_items(conn: &Connection, f: &ItemFilter, offset: i64, limit: i64) ->
         "{ITEM_SELECT}{where_sql} ORDER BY i.gender, i.kind, i.slot_index, i.collection, i.drawable, i.id LIMIT {limit} OFFSET {offset}"
     );
     let mut st = conn.prepare(&sql)?;
-    let rows = st.query_map(params_from_iter(args.iter()), item_row)?.collect::<Result<Vec<_>, _>>()?;
-    Ok(Page { total, offset, rows })
+    let rows = st
+        .query_map(params_from_iter(args.iter()), item_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Page {
+        total,
+        offset,
+        rows,
+    })
 }
 
 pub fn get_item(conn: &Connection, id: i64) -> Result<ItemDetail> {
@@ -219,7 +239,9 @@ pub fn get_item(conn: &Connection, id: i64) -> Result<ItemDetail> {
         .optional()?
         .ok_or_else(|| CoreError::NotFound(format!("item {id}")))?;
     let files: Vec<FileRow> = {
-        let mut st = conn.prepare(&format!("{FILE_SELECT} WHERE item_id = ?1 ORDER BY role, texture_letter, race, file_name"))?;
+        let mut st = conn.prepare(&format!(
+            "{FILE_SELECT} WHERE item_id = ?1 ORDER BY role, texture_letter, race, file_name"
+        ))?;
         let r = st.query_map([id], file_row)?;
         r.collect::<Result<_, _>>()?
     };
@@ -253,7 +275,13 @@ pub fn get_item(conn: &Connection, id: i64) -> Result<ItemDetail> {
         }
     }
     let issues = crate::validate::issues_for_item(conn, id)?;
-    Ok(ItemDetail { item, drawables, physics, variations, issues })
+    Ok(ItemDetail {
+        item,
+        drawables,
+        physics,
+        variations,
+        issues,
+    })
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -285,7 +313,12 @@ pub struct TextureRow {
     pub file_size: i64,
 }
 
-pub fn list_textures(conn: &Connection, f: &TextureFilter, offset: i64, limit: i64) -> Result<Page<TextureRow>> {
+pub fn list_textures(
+    conn: &Connection,
+    f: &TextureFilter,
+    offset: i64,
+    limit: i64,
+) -> Result<Page<TextureRow>> {
     let (offset, limit) = clamp_page(offset, limit);
     let mut wh: Vec<String> = Vec::new();
     let mut args: Vec<Value> = Vec::new();
@@ -305,13 +338,22 @@ pub fn list_textures(conn: &Connection, f: &TextureFilter, offset: i64, limit: i
         }
         Some("uncompressed") => wh.push("t.compressed = 0".into()),
         Some("nomips") => wh.push("t.levels <= 1 AND MAX(t.width, t.height) > 4".into()),
-        Some("npot") => wh.push("((t.width & (t.width - 1)) != 0 OR (t.height & (t.height - 1)) != 0)".into()),
+        Some("npot") => {
+            wh.push("((t.width & (t.width - 1)) != 0 OR (t.height & (t.height - 1)) != 0)".into())
+        }
         _ => {}
     }
-    let where_sql = if wh.is_empty() { String::new() } else { format!(" WHERE {}", wh.join(" AND ")) };
+    let where_sql = if wh.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", wh.join(" AND "))
+    };
     let from = "FROM ytd_textures t JOIN files fl ON fl.id = t.file_id";
-    let total: i64 =
-        conn.query_row(&format!("SELECT COUNT(*) {from}{where_sql}"), params_from_iter(args.iter()), |r| r.get(0))?;
+    let total: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) {from}{where_sql}"),
+        params_from_iter(args.iter()),
+        |r| r.get(0),
+    )?;
     let sql = format!(
         "SELECT t.id, fl.id, fl.file_name, fl.abs_path, fl.item_id, fl.texture_letter, t.name, t.width, t.height, t.format,
                 t.compressed, t.levels, t.data_size, fl.size
@@ -338,11 +380,16 @@ pub fn list_textures(conn: &Connection, f: &TextureFilter, offset: i64, limit: i
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Page { total, offset, rows })
+    Ok(Page {
+        total,
+        offset,
+        rows,
+    })
 }
 
 pub fn texture_formats(conn: &Connection) -> Result<Vec<(String, i64)>> {
-    let mut st = conn.prepare("SELECT format, COUNT(*) FROM ytd_textures GROUP BY format ORDER BY 2 DESC")?;
+    let mut st =
+        conn.prepare("SELECT format, COUNT(*) FROM ytd_textures GROUP BY format ORDER BY 2 DESC")?;
     let r = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(r.collect::<Result<_, _>>()?)
 }
@@ -395,7 +442,10 @@ pub fn get_file(conn: &Connection, id: i64) -> Result<FileRow> {
 /// Set a user facing label for an item (index only, files are not renamed).
 pub fn set_item_label(conn: &Connection, id: i64, label: Option<&str>) -> Result<()> {
     let label = label.map(str::trim).filter(|s| !s.is_empty());
-    let n = conn.execute("UPDATE items SET label = ?2 WHERE id = ?1", rusqlite::params![id, label])?;
+    let n = conn.execute(
+        "UPDATE items SET label = ?2 WHERE id = ?1",
+        rusqlite::params![id, label],
+    )?;
     if n == 0 {
         return Err(CoreError::NotFound(format!("item {id}")));
     }

@@ -146,7 +146,11 @@ fn ytd_dims(p: &Path) -> (u32, u32, String) {
     std::fs::read(p)
         .ok()
         .and_then(|b| gta_formats::ytd::parse(&b).ok())
-        .and_then(|d| d.textures.into_iter().max_by_key(|t| t.width as u32 * t.height as u32))
+        .and_then(|d| {
+            d.textures
+                .into_iter()
+                .max_by_key(|t| t.width as u32 * t.height as u32)
+        })
         .map(|t| (t.width as u32, t.height as u32, format!("{:?}", t.format)))
         .unwrap_or((0, 0, String::new()))
 }
@@ -163,24 +167,35 @@ struct Loaded {
 fn load(t: &VariantTarget) -> Result<Loaded> {
     let ymt_path = Path::new(&t.ymt_path);
     let name = ymt_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let (gender, ped, collection) =
-        parse_ymt_name(name).ok_or_else(|| CoreError::Invalid(format!("{name}: kein YMT-Dateiname eines Freemode-Packs")))?;
+    let (gender, ped, collection) = parse_ymt_name(name).ok_or_else(|| {
+        CoreError::Invalid(format!("{name}: kein YMT-Dateiname eines Freemode-Packs"))
+    })?;
     let bytes = std::fs::read(ymt_path).map_err(|e| CoreError::io(ymt_path, e))?;
-    let ymt = PedVariationInfo::parse(&bytes)
-        .map_err(|e| CoreError::Invalid(format!("{name}: YMT kann nicht bearbeitet werden ({e}). Unterstützt werden binäre YMTs.")))?;
-    let slot = Slot { kind: t.kind, index: t.slot_index };
+    let ymt = PedVariationInfo::parse(&bytes).map_err(|e| {
+        CoreError::Invalid(format!(
+            "{name}: YMT kann nicht bearbeitet werden ({e}). Unterstützt werden binäre YMTs."
+        ))
+    })?;
+    let slot = Slot {
+        kind: t.kind,
+        index: t.slot_index,
+    };
     let (comp_tex, prop_tex) = match t.kind {
         SlotKind::Component => (
             ymt.drawable(t.slot_index, t.drawable)
                 .map(|d| d.textures.clone())
-                .ok_or_else(|| CoreError::NotFound(format!("{} {:03} in {name}", slot.code(), t.drawable)))?,
+                .ok_or_else(|| {
+                    CoreError::NotFound(format!("{} {:03} in {name}", slot.code(), t.drawable))
+                })?,
             Vec::new(),
         ),
         SlotKind::Prop => (
             Vec::new(),
             ymt.prop_textures(t.slot_index, t.drawable)
                 .map(|x| x.to_vec())
-                .ok_or_else(|| CoreError::NotFound(format!("{} {:03} in {name}", slot.code(), t.drawable)))?,
+                .ok_or_else(|| {
+                    CoreError::NotFound(format!("{} {:03} in {name}", slot.code(), t.drawable))
+                })?,
         ),
     };
     let count = comp_tex.len().max(prop_tex.len());
@@ -188,16 +203,28 @@ fn load(t: &VariantTarget) -> Result<Loaded> {
     let all = walk(&root);
     let mut by_letter: BTreeMap<char, Vec<(PathBuf, Option<String>)>> = BTreeMap::new();
     for p in &all {
-        let Some(n) = p.file_name().and_then(|n| n.to_str()).and_then(|n| naming::parse_file_name(n, None).ok()) else { continue };
+        let Some(n) = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| naming::parse_file_name(n, None).ok())
+        else {
+            continue;
+        };
         if n.gender != Some(gender)
-            || n.collection.as_deref().map(|c| c.eq_ignore_ascii_case(&collection)) != Some(true)
+            || n.collection
+                .as_deref()
+                .map(|c| c.eq_ignore_ascii_case(&collection))
+                != Some(true)
             || n.slot != slot
             || n.drawable as usize != t.drawable
         {
             continue;
         }
         if let AssetRole::Texture { letter, race } = n.role {
-            by_letter.entry(letter.to_ascii_lowercase()).or_default().push((p.clone(), race));
+            by_letter
+                .entry(letter.to_ascii_lowercase())
+                .or_default()
+                .push((p.clone(), race));
         }
     }
     let mut problems = Vec::new();
@@ -207,19 +234,32 @@ fn load(t: &VariantTarget) -> Result<Loaded> {
     for i in 0..count {
         let l = letter(i);
         let race = match t.kind {
-            SlotKind::Component => naming::TEXTURE_RACES.get(comp_tex[i][0] as usize).map(|s| s.to_string()),
+            SlotKind::Component => naming::TEXTURE_RACES
+                .get(comp_tex[i][0] as usize)
+                .map(|s| s.to_string()),
             SlotKind::Prop => None,
         };
         let (file, size, (w, h, f)) = match by_letter.get(&l).map(|v| v.as_slice()) {
             Some([(p, _)]) => {
                 files.push(p.clone());
-                (Some(p.display().to_string()), std::fs::metadata(p).map(|m| m.len()).unwrap_or(0), ytd_dims(p))
+                (
+                    Some(p.display().to_string()),
+                    std::fs::metadata(p).map(|m| m.len()).unwrap_or(0),
+                    ytd_dims(p),
+                )
             }
             Some(many) if many.len() > 1 => {
                 problems.push(format!(
                     "Variante {l}: {} Dateien ({}) – bitte zuerst bereinigen",
                     many.len(),
-                    many.iter().map(|(p, _)| p.file_name().unwrap_or_default().to_string_lossy().to_string()).collect::<Vec<_>>().join(", ")
+                    many.iter()
+                        .map(|(p, _)| p
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ));
                 (None, 0, (0, 0, String::new()))
             }
@@ -228,15 +268,39 @@ fn load(t: &VariantTarget) -> Result<Loaded> {
                 (None, 0, (0, 0, String::new()))
             }
         };
-        variants.push(VariantEntry { letter: l, index: i, race, file, size, width: w, height: h, format: f, label: None });
+        variants.push(VariantEntry {
+            letter: l,
+            index: i,
+            race,
+            file,
+            size,
+            width: w,
+            height: h,
+            format: f,
+            label: None,
+        });
     }
-    for l in by_letter.keys().filter(|l| (**l as usize) >= b'a' as usize + count) {
-        problems.push(format!("Datei für Variante {l} vorhanden, die YMT kennt aber nur {count} Varianten"));
+    for l in by_letter
+        .keys()
+        .filter(|l| (**l as usize) >= b'a' as usize + count)
+    {
+        problems.push(format!(
+            "Datei für Variante {l} vorhanden, die YMT kennt aber nur {count} Varianten"
+        ));
     }
-    let shop = all.iter().filter(|p| p.extension().map(|e| e.eq_ignore_ascii_case("meta")).unwrap_or(false)).find_map(|p| {
-        let text = std::fs::read_to_string(p).ok()?;
-        shopmeta::dlc_name(&text).filter(|d| d.eq_ignore_ascii_case(&collection)).map(|_| (p.clone(), text))
-    });
+    let shop = all
+        .iter()
+        .filter(|p| {
+            p.extension()
+                .map(|e| e.eq_ignore_ascii_case("meta"))
+                .unwrap_or(false)
+        })
+        .find_map(|p| {
+            let text = std::fs::read_to_string(p).ok()?;
+            shopmeta::dlc_name(&text)
+                .filter(|d| d.eq_ignore_ascii_case(&collection))
+                .map(|_| (p.clone(), text))
+        });
     let info = VariantInfo {
         target: t.clone(),
         gender,
@@ -249,7 +313,14 @@ fn load(t: &VariantTarget) -> Result<Loaded> {
         shop_meta: shop.as_ref().map(|(p, _)| p.display().to_string()),
         problems,
     };
-    Ok(Loaded { info, ymt, comp_tex, prop_tex, files, shop })
+    Ok(Loaded {
+        info,
+        ymt,
+        comp_tex,
+        prop_tex,
+        files,
+        shop,
+    })
 }
 
 /// Current variants of a drawable / prop (read only).
@@ -263,9 +334,15 @@ fn file_name(info: &VariantInfo, l: char, race: Option<&str>) -> String {
         gender: Some(info.gender),
         collection: Some(info.collection.clone()),
         has_prefix: true,
-        slot: Slot { kind: info.target.kind, index: info.target.slot_index },
+        slot: Slot {
+            kind: info.target.kind,
+            index: info.target.slot_index,
+        },
         drawable: info.target.drawable as u16,
-        role: AssetRole::Texture { letter: l, race: race.map(str::to_string) },
+        role: AssetRole::Texture {
+            letter: l,
+            race: race.map(str::to_string),
+        },
         suffix: None,
         ext: AssetExt::Ytd,
         canonical: true,
@@ -284,20 +361,33 @@ pub fn plan(req: &VariantRequest) -> Result<(VariantPlan, Change)> {
     let old_count = info.variants.len();
     let n = req.items.len();
     if n == 0 {
-        errors.push("Mindestens eine Variante muss bleiben – ein Kleidungsstück ohne Textur ist ungültig.".into());
+        errors.push(
+            "Mindestens eine Variante muss bleiben – ein Kleidungsstück ohne Textur ist ungültig."
+                .into(),
+        );
     }
     if n > MAX_VARIANTS {
-        errors.push(format!("{n} Varianten – maximal {MAX_VARIANTS} (a–z) sind möglich."));
+        errors.push(format!(
+            "{n} Varianten – maximal {MAX_VARIANTS} (a–z) sind möglich."
+        ));
     }
     let is_comp = req.target.kind == SlotKind::Component;
-    let default_race = info.variants.last().and_then(|v| v.race.clone()).unwrap_or_else(|| "uni".into());
+    let default_race = info
+        .variants
+        .last()
+        .and_then(|v| v.race.clone())
+        .unwrap_or_else(|| "uni".into());
     let dir = l
         .files
         .first()
         .and_then(|p| p.parent())
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from(&info.resource_root).join("stream"));
-    let ref_dims = info.variants.iter().find(|v| v.width > 0).map(|v| (v.width, v.height));
+    let ref_dims = info
+        .variants
+        .iter()
+        .find(|v| v.width > 0)
+        .map(|v| (v.width, v.height));
 
     // which final positions use which old variant; the "primary" use keeps (or moves) the file
     let mut uses: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -336,8 +426,24 @@ pub fn plan(req: &VariantRequest) -> Result<(VariantPlan, Change)> {
                         change.copy(&from, &to)?;
                         "copy"
                     };
-                    let file_name = if action == "keep" { from.file_name().unwrap_or_default().to_string_lossy().to_string() } else { to.file_name().unwrap_or_default().to_string_lossy().to_string() };
-                    rows.push(VariantRow { letter: nl, action: action.into(), from: v.letter.to_string(), race: v.race.clone(), file_name });
+                    let file_name = if action == "keep" {
+                        from.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string()
+                    } else {
+                        to.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string()
+                    };
+                    rows.push(VariantRow {
+                        letter: nl,
+                        action: action.into(),
+                        from: v.letter.to_string(),
+                        race: v.race.clone(),
+                        file_name,
+                    });
                     if is_comp {
                         comp_tex.push(l.comp_tex[o]);
                     } else {
@@ -347,15 +453,29 @@ pub fn plan(req: &VariantRequest) -> Result<(VariantPlan, Change)> {
                 }
                 VariantSource::File { path } => {
                     let p = PathBuf::from(path);
-                    let ok = p.extension().map(|e| e.eq_ignore_ascii_case("ytd")).unwrap_or(false)
-                        && std::fs::read(&p).ok().map(|b| gta_formats::ytd::parse(&b).is_ok()).unwrap_or(false);
+                    let ok = p
+                        .extension()
+                        .map(|e| e.eq_ignore_ascii_case("ytd"))
+                        .unwrap_or(false)
+                        && std::fs::read(&p)
+                            .ok()
+                            .map(|b| gta_formats::ytd::parse(&b).is_ok())
+                            .unwrap_or(false);
                     if !ok {
                         errors.push(format!("{}: keine gültige Texturdatei (.ytd)", p.display()));
                         continue;
                     }
-                    let parsed = p.file_name().and_then(|n| n.to_str()).and_then(|n| naming::parse_file_name(n, None).ok());
+                    let parsed = p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .and_then(|n| naming::parse_file_name(n, None).ok());
                     if let Some(pn) = &parsed {
-                        if pn.slot != (Slot { kind: req.target.kind, index: req.target.slot_index }) {
+                        if pn.slot
+                            != (Slot {
+                                kind: req.target.kind,
+                                index: req.target.slot_index,
+                            })
+                        {
                             warnings.push(format!(
                                 "{}: stammt von {} statt {} – die Textur passt möglicherweise nicht zum Modell.",
                                 p.file_name().unwrap_or_default().to_string_lossy(),
@@ -371,7 +491,11 @@ pub fn plan(req: &VariantRequest) -> Result<(VariantPlan, Change)> {
                                 AssetRole::Texture { race, .. } => race.clone(),
                                 _ => None,
                             })
-                            .filter(|r| naming::TEXTURE_RACES.iter().any(|x| x.eq_ignore_ascii_case(r)))
+                            .filter(|r| {
+                                naming::TEXTURE_RACES
+                                    .iter()
+                                    .any(|x| x.eq_ignore_ascii_case(r))
+                            })
                             .map(|r| r.to_ascii_lowercase())
                             .or_else(|| Some(default_race.clone()))
                     } else {
@@ -391,9 +515,17 @@ pub fn plan(req: &VariantRequest) -> Result<(VariantPlan, Change)> {
                     rows.push(VariantRow {
                         letter: nl,
                         action: "new".into(),
-                        from: p.file_name().unwrap_or_default().to_string_lossy().to_string(),
+                        from: p
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string(),
                         race: race.clone(),
-                        file_name: to.file_name().unwrap_or_default().to_string_lossy().to_string(),
+                        file_name: to
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string(),
                     });
                     if is_comp {
                         let mut t = l.comp_tex.last().copied().unwrap_or([0, 255, 0]);
@@ -415,7 +547,10 @@ pub fn plan(req: &VariantRequest) -> Result<(VariantPlan, Change)> {
     for o in 0..old_count {
         let new = primary(o).map(letter);
         if new != Some(letter(o)) {
-            index_changes.push(IndexChange { old: letter(o), new });
+            index_changes.push(IndexChange {
+                old: letter(o),
+                new,
+            });
         }
     }
     if errors.is_empty() {
@@ -435,8 +570,12 @@ pub fn plan(req: &VariantRequest) -> Result<(VariantPlan, Change)> {
                 ymt.set_prop_textures(req.target.slot_index, req.target.drawable, prop_tex)
             };
             r.map_err(|e| CoreError::Invalid(e.to_string()))?;
-            let bytes = ymt.to_bytes().map_err(|e| CoreError::Invalid(e.to_string()))?;
-            PedVariationInfo::parse(&bytes).map_err(|e| CoreError::Invalid(format!("Selbsttest der YMT fehlgeschlagen: {e}")))?;
+            let bytes = ymt
+                .to_bytes()
+                .map_err(|e| CoreError::Invalid(e.to_string()))?;
+            PedVariationInfo::parse(&bytes).map_err(|e| {
+                CoreError::Invalid(format!("Selbsttest der YMT fehlgeschlagen: {e}"))
+            })?;
             change.modify(Path::new(&req.target.ymt_path), bytes)?;
             if let Some((p, text)) = &l.shop {
                 if let Some(new) = shopmeta::remap_textures(
@@ -474,7 +613,15 @@ pub fn plan(req: &VariantRequest) -> Result<(VariantPlan, Change)> {
             ),
         );
     }
-    let plan = VariantPlan { request: req.clone(), info, rows, index_changes, ops: change.ops.clone(), warnings, errors };
+    let plan = VariantPlan {
+        request: req.clone(),
+        info,
+        rows,
+        index_changes,
+        ops: change.ops.clone(),
+        warnings,
+        errors,
+    };
     Ok((plan, change))
 }
 
@@ -484,7 +631,12 @@ pub fn mapping_csv(plan: &VariantPlan) -> String {
     let mut s = String::from("\u{feff}gender;collection;slot;drawable;old_texture;new_texture\r\n");
     for o in 0..i.variants.len() {
         let l = letter(o);
-        let new = plan.index_changes.iter().find(|c| c.old == l).map(|c| c.new).unwrap_or(Some(l));
+        let new = plan
+            .index_changes
+            .iter()
+            .find(|c| c.old == l)
+            .map(|c| c.new)
+            .unwrap_or(Some(l));
         s.push_str(&format!(
             "{};{};{};{};{};{}\r\n",
             i.gender.as_str(),
@@ -499,19 +651,43 @@ pub fn mapping_csv(plan: &VariantPlan) -> String {
 }
 
 /// Re-plan and execute. Refused if anything differs from the preview.
-pub fn execute(p: &VariantPlan, extra: serde_json::Value, backup_root: &Path, ctx: &JobCtx) -> Result<TxnResult> {
+pub fn execute(
+    p: &VariantPlan,
+    extra: serde_json::Value,
+    backup_root: &Path,
+    ctx: &JobCtx,
+) -> Result<TxnResult> {
     if !p.errors.is_empty() {
-        return Err(CoreError::Invalid("Der Plan enthält Fehler und kann nicht ausgeführt werden".into()));
+        return Err(CoreError::Invalid(
+            "Der Plan enthält Fehler und kann nicht ausgeführt werden".into(),
+        ));
     }
     let (fresh, change) = plan(&p.request)?;
     if !fresh.errors.is_empty() || fresh.ops != p.ops || fresh.index_changes != p.index_changes {
-        return Err(CoreError::Invalid("Die Dateien haben sich seit der Vorschau geändert. Bitte Vorschau neu erstellen.".into()));
+        return Err(CoreError::Invalid(
+            "Die Dateien haben sich seit der Vorschau geändert. Bitte Vorschau neu erstellen."
+                .into(),
+        ));
     }
-    let title = format!("{} {} {:03}", fresh.info.collection, fresh.info.slot_code, fresh.info.target.drawable);
+    let title = format!(
+        "{} {} {:03}",
+        fresh.info.collection, fresh.info.slot_code, fresh.info.target.drawable
+    );
     let mut extra = extra;
     if let serde_json::Value::Object(m) = &mut extra {
-        m.insert("indexChanges".into(), serde_json::to_value(&fresh.index_changes)?);
+        m.insert(
+            "indexChanges".into(),
+            serde_json::to_value(&fresh.index_changes)?,
+        );
         m.insert("mappingCsv".into(), mapping_csv(&fresh).into());
     }
-    txn::execute(&change, &title, "variants", std::slice::from_ref(&fresh.info.resource_root), extra, backup_root, ctx)
+    txn::execute(
+        &change,
+        &title,
+        "variants",
+        std::slice::from_ref(&fresh.info.resource_root),
+        extra,
+        backup_root,
+        ctx,
+    )
 }

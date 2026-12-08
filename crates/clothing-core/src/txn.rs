@@ -30,19 +30,42 @@ pub const MANIFEST: &str = "changes.json";
 pub enum FileOp {
     /// Create a new file with generated content.
     #[serde(rename_all = "camelCase")]
-    Create { path: String, hash: String, size: u64 },
+    Create {
+        path: String,
+        hash: String,
+        size: u64,
+    },
     /// Replace the content of an existing file.
     #[serde(rename_all = "camelCase")]
-    Modify { path: String, before: String, after: String, size: u64 },
+    Modify {
+        path: String,
+        before: String,
+        after: String,
+        size: u64,
+    },
     /// Copy an existing file to a new path.
     #[serde(rename_all = "camelCase")]
-    Copy { from: String, to: String, hash: String, size: u64 },
+    Copy {
+        from: String,
+        to: String,
+        hash: String,
+        size: u64,
+    },
     /// Move or rename a file.
     #[serde(rename_all = "camelCase")]
-    Move { from: String, to: String, hash: String, size: u64 },
+    Move {
+        from: String,
+        to: String,
+        hash: String,
+        size: u64,
+    },
     /// Delete a file (a copy is kept in the backup folder).
     #[serde(rename_all = "camelCase")]
-    Delete { path: String, hash: String, size: u64 },
+    Delete {
+        path: String,
+        hash: String,
+        size: u64,
+    },
 }
 
 impl FileOp {
@@ -102,31 +125,63 @@ impl Change {
         self.data.push(data);
     }
     pub fn create(&mut self, path: &Path, data: Vec<u8>) {
-        let op = FileOp::Create { path: path.display().to_string(), hash: hash_bytes(&data), size: data.len() as u64 };
+        let op = FileOp::Create {
+            path: path.display().to_string(),
+            hash: hash_bytes(&data),
+            size: data.len() as u64,
+        };
         self.push(op, Some(data));
     }
     pub fn modify(&mut self, path: &Path, data: Vec<u8>) -> Result<()> {
         let before = hash_file(path).map_err(|e| CoreError::io(path, e))?;
-        let op = FileOp::Modify { path: path.display().to_string(), before, after: hash_bytes(&data), size: data.len() as u64 };
+        let op = FileOp::Modify {
+            path: path.display().to_string(),
+            before,
+            after: hash_bytes(&data),
+            size: data.len() as u64,
+        };
         self.push(op, Some(data));
         Ok(())
     }
     pub fn copy(&mut self, from: &Path, to: &Path) -> Result<()> {
         let hash = hash_file(from).map_err(|e| CoreError::io(from, e))?;
         let size = std::fs::metadata(from).map(|m| m.len()).unwrap_or(0);
-        self.push(FileOp::Copy { from: from.display().to_string(), to: to.display().to_string(), hash, size }, None);
+        self.push(
+            FileOp::Copy {
+                from: from.display().to_string(),
+                to: to.display().to_string(),
+                hash,
+                size,
+            },
+            None,
+        );
         Ok(())
     }
     pub fn mv(&mut self, from: &Path, to: &Path) -> Result<()> {
         let hash = hash_file(from).map_err(|e| CoreError::io(from, e))?;
         let size = std::fs::metadata(from).map(|m| m.len()).unwrap_or(0);
-        self.push(FileOp::Move { from: from.display().to_string(), to: to.display().to_string(), hash, size }, None);
+        self.push(
+            FileOp::Move {
+                from: from.display().to_string(),
+                to: to.display().to_string(),
+                hash,
+                size,
+            },
+            None,
+        );
         Ok(())
     }
     pub fn delete(&mut self, path: &Path) -> Result<()> {
         let hash = hash_file(path).map_err(|e| CoreError::io(path, e))?;
         let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-        self.push(FileOp::Delete { path: path.display().to_string(), hash, size }, None);
+        self.push(
+            FileOp::Delete {
+                path: path.display().to_string(),
+                hash,
+                size,
+            },
+            None,
+        );
         Ok(())
     }
     pub fn is_empty(&self) -> bool {
@@ -155,7 +210,9 @@ pub fn validate(ops: &[FileOp]) -> Vec<String> {
     for op in ops {
         if let FileOp::Modify { path, .. } = op {
             if vacated.contains(&key(path)) {
-                errors.push(format!("{path}: wird gleichzeitig geändert und verschoben/gelöscht"));
+                errors.push(format!(
+                    "{path}: wird gleichzeitig geändert und verschoben/gelöscht"
+                ));
             }
             if !Path::new(path).is_file() {
                 errors.push(format!("{path}: existiert nicht"));
@@ -163,7 +220,9 @@ pub fn validate(ops: &[FileOp]) -> Vec<String> {
         }
         if let Some(t) = op.target() {
             if !targets.insert(key(t)) {
-                errors.push(format!("{t}: mehrere Änderungen schreiben in dieselbe Datei"));
+                errors.push(format!(
+                    "{t}: mehrere Änderungen schreiben in dieselbe Datei"
+                ));
                 continue;
             }
             let modify = matches!(op, FileOp::Modify { .. });
@@ -172,7 +231,11 @@ pub fn validate(ops: &[FileOp]) -> Vec<String> {
             }
         }
         match op {
-            FileOp::Copy { from, .. } | FileOp::Move { from, .. } | FileOp::Delete { path: from, .. } if !Path::new(from).is_file() => {
+            FileOp::Copy { from, .. }
+            | FileOp::Move { from, .. }
+            | FileOp::Delete { path: from, .. }
+                if !Path::new(from).is_file() =>
+            {
                 errors.push(format!("{from}: existiert nicht"));
             }
             _ => {}
@@ -266,7 +329,10 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
 fn copy_synced(from: &Path, to: &Path) -> Result<()> {
     let res = (|| -> std::io::Result<()> {
         let mut src = std::fs::File::open(from)?;
-        let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+        let mut dst = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(to)?;
         std::io::copy(&mut src, &mut dst)?;
         dst.sync_all()
     })();
@@ -306,7 +372,15 @@ fn remove_empty_dirs(dirs: &[String]) {
 // ---------------------------------------------------------------- execute
 
 /// Execute a change. On error everything done so far is reverted.
-pub fn execute(change: &Change, title: &str, kind: &str, roots: &[String], extra: serde_json::Value, backup_root: &Path, ctx: &JobCtx) -> Result<TxnResult> {
+pub fn execute(
+    change: &Change,
+    title: &str,
+    kind: &str,
+    roots: &[String],
+    extra: serde_json::Value,
+    backup_root: &Path,
+    ctx: &JobCtx,
+) -> Result<TxnResult> {
     let errors = validate(&change.ops);
     if !errors.is_empty() {
         return Err(CoreError::Invalid(errors.join("\n")));
@@ -318,18 +392,28 @@ pub fn execute(change: &Change, title: &str, kind: &str, roots: &[String], extra
     for op in &change.ops {
         let (p, h) = match op {
             FileOp::Modify { path, before, .. } => (path, before),
-            FileOp::Copy { from, hash, .. } | FileOp::Move { from, hash, .. } | FileOp::Delete { path: from, hash, .. } => (from, hash),
+            FileOp::Copy { from, hash, .. }
+            | FileOp::Move { from, hash, .. }
+            | FileOp::Delete {
+                path: from, hash, ..
+            } => (from, hash),
             FileOp::Create { .. } => continue,
         };
         if !file_hash_is(p, h) {
             return Err(CoreError::Invalid(format!(
                 "{} wurde seit der Vorschau verändert. Bitte Vorschau neu erstellen.",
-                Path::new(p).file_name().unwrap_or_default().to_string_lossy()
+                Path::new(p)
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
             )));
         }
     }
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let dir = fsutil::unique_dir(backup_root, &format!("{stamp}_{}", fsutil::sanitize_file_name(kind)));
+    let dir = fsutil::unique_dir(
+        backup_root,
+        &format!("{stamp}_{}", fsutil::sanitize_file_name(kind)),
+    );
     std::fs::create_dir_all(&dir).map_err(|e| CoreError::io(&dir, e))?;
     let id = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
     let n = change.ops.len();
@@ -339,19 +423,39 @@ pub fn execute(change: &Change, title: &str, kind: &str, roots: &[String], extra
         match op {
             FileOp::Copy { to: p, .. } | FileOp::Create { path: p, .. } => {
                 let parent = Path::new(p).parent().unwrap_or(Path::new("."));
-                temps[i] = Some(parent.join(format!(".star-{id}-{i}.tmp")).display().to_string());
+                temps[i] = Some(
+                    parent
+                        .join(format!(".star-{id}-{i}.tmp"))
+                        .display()
+                        .to_string(),
+                );
             }
             FileOp::Move { from, .. } => {
                 let parent = Path::new(from).parent().unwrap_or(Path::new("."));
-                temps[i] = Some(parent.join(format!(".star-{id}-{i}.tmp")).display().to_string());
+                temps[i] = Some(
+                    parent
+                        .join(format!(".star-{id}-{i}.tmp"))
+                        .display()
+                        .to_string(),
+                );
             }
             FileOp::Modify { path, .. } | FileOp::Delete { path, .. } => {
-                let name = Path::new(path).file_name().unwrap_or_default().to_string_lossy().to_string();
+                let name = Path::new(path)
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
                 backups[i] = Some(format!("{i:05}_{name}"));
             }
         }
     }
-    let created_dirs = missing_dirs(change.ops.iter().filter_map(|o| o.target()).map(PathBuf::from));
+    let created_dirs = missing_dirs(
+        change
+            .ops
+            .iter()
+            .filter_map(|o| o.target())
+            .map(PathBuf::from),
+    );
     let mut m = TxnManifest {
         version: 1,
         created_at: chrono::Utc::now().to_rfc3339(),
@@ -369,69 +473,80 @@ pub fn execute(change: &Change, title: &str, kind: &str, roots: &[String], extra
     let mpath = dir.join(MANIFEST);
     fsutil::write_json_atomic(&mpath, &m)?;
 
-    let run = || -> Result<()> {
-        let total = (n * 2) as u64;
-        let mut done = 0u64;
-        // 1. backups
-        for (i, op) in m.ops.iter().enumerate() {
-            if let (Some(b), FileOp::Modify { path, .. } | FileOp::Delete { path, .. }) = (&m.backups[i], op) {
+    let run =
+        || -> Result<()> {
+            let total = (n * 2) as u64;
+            let mut done = 0u64;
+            // 1. backups
+            for (i, op) in m.ops.iter().enumerate() {
+                if let (Some(b), FileOp::Modify { path, .. } | FileOp::Delete { path, .. }) =
+                    (&m.backups[i], op)
+                {
+                    ctx.check()?;
+                    copy_synced(Path::new(path), &dir.join(b))?;
+                }
+            }
+            // 2. stage: copies/creates into temps first (they read the original
+            //    locations), then moves out to temps and deletes
+            let order =
+                m.ops
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, o)| matches!(o, FileOp::Copy { .. } | FileOp::Create { .. }))
+                    .chain(m.ops.iter().enumerate().filter(|(_, o)| {
+                        !matches!(o, FileOp::Copy { .. } | FileOp::Create { .. })
+                    }));
+            for (i, op) in order {
                 ctx.check()?;
-                copy_synced(Path::new(path), &dir.join(b))?;
-            }
-        }
-        // 2. stage: copies/creates into temps first (they read the original
-        //    locations), then moves out to temps and deletes
-        let order = m
-            .ops
-            .iter()
-            .enumerate()
-            .filter(|(_, o)| matches!(o, FileOp::Copy { .. } | FileOp::Create { .. }))
-            .chain(m.ops.iter().enumerate().filter(|(_, o)| !matches!(o, FileOp::Copy { .. } | FileOp::Create { .. })));
-        for (i, op) in order {
-            ctx.check()?;
-            let tmp = m.temps[i].as_ref().map(PathBuf::from);
-            match op {
-                FileOp::Copy { from, .. } => {
-                    let t = tmp.unwrap();
-                    std::fs::create_dir_all(t.parent().unwrap()).map_err(|e| CoreError::io(&t, e))?;
-                    copy_synced(Path::new(from), &t)?;
+                let tmp = m.temps[i].as_ref().map(PathBuf::from);
+                match op {
+                    FileOp::Copy { from, .. } => {
+                        let t = tmp.unwrap();
+                        std::fs::create_dir_all(t.parent().unwrap())
+                            .map_err(|e| CoreError::io(&t, e))?;
+                        copy_synced(Path::new(from), &t)?;
+                    }
+                    FileOp::Create { .. } => {
+                        let t = tmp.unwrap();
+                        std::fs::create_dir_all(t.parent().unwrap())
+                            .map_err(|e| CoreError::io(&t, e))?;
+                        let data = change.data[i]
+                            .as_deref()
+                            .ok_or_else(|| CoreError::Invalid("missing data".into()))?;
+                        write_new(&t, data)?;
+                    }
+                    FileOp::Move { from, .. } => {
+                        let t = tmp.unwrap();
+                        std::fs::rename(from, &t).map_err(|e| CoreError::io(from, e))?;
+                    }
+                    FileOp::Delete { path, .. } => {
+                        std::fs::remove_file(path).map_err(|e| CoreError::io(path, e))?;
+                    }
+                    FileOp::Modify { .. } => {}
                 }
-                FileOp::Create { .. } => {
-                    let t = tmp.unwrap();
-                    std::fs::create_dir_all(t.parent().unwrap()).map_err(|e| CoreError::io(&t, e))?;
-                    let data = change.data[i].as_deref().ok_or_else(|| CoreError::Invalid("missing data".into()))?;
-                    write_new(&t, data)?;
-                }
-                FileOp::Move { from, .. } => {
-                    let t = tmp.unwrap();
-                    std::fs::rename(from, &t).map_err(|e| CoreError::io(from, e))?;
-                }
-                FileOp::Delete { path, .. } => {
-                    std::fs::remove_file(path).map_err(|e| CoreError::io(path, e))?;
-                }
-                FileOp::Modify { .. } => {}
+                done += 1;
+                ctx.progress("stage", done, total);
             }
-            done += 1;
-            ctx.progress("stage", done, total);
-        }
-        // 3. commit temps to their final names
-        for (i, op) in m.ops.iter().enumerate() {
-            if let (Some(t), Some(to)) = (&m.temps[i], op.target()) {
-                ctx.check()?;
-                move_file(Path::new(t), Path::new(to))?;
+            // 3. commit temps to their final names
+            for (i, op) in m.ops.iter().enumerate() {
+                if let (Some(t), Some(to)) = (&m.temps[i], op.target()) {
+                    ctx.check()?;
+                    move_file(Path::new(t), Path::new(to))?;
+                }
+                done += 1;
+                ctx.progress("commit", done, total);
             }
-            done += 1;
-            ctx.progress("commit", done, total);
-        }
-        // 4. modify in place (atomic each)
-        for (i, op) in m.ops.iter().enumerate() {
-            if let FileOp::Modify { path, .. } = op {
-                let data = change.data[i].as_deref().ok_or_else(|| CoreError::Invalid("missing data".into()))?;
-                fsutil::write_atomic(Path::new(path), data)?;
+            // 4. modify in place (atomic each)
+            for (i, op) in m.ops.iter().enumerate() {
+                if let FileOp::Modify { path, .. } = op {
+                    let data = change.data[i]
+                        .as_deref()
+                        .ok_or_else(|| CoreError::Invalid("missing data".into()))?;
+                    fsutil::write_atomic(Path::new(path), data)?;
+                }
             }
-        }
-        Ok(())
-    };
+            Ok(())
+        };
     if let Err(e) = run() {
         tracing::warn!(%e, "change failed, rolling back");
         let r = revert_state(&m, &dir);
@@ -465,7 +580,10 @@ pub fn execute(change: &Change, title: &str, kind: &str, roots: &[String], extra
 fn write_new(p: &Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
     let res = (|| -> std::io::Result<()> {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(p)?;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(p)?;
         f.write_all(data)?;
         f.sync_all()
     })();
@@ -475,7 +593,10 @@ fn write_new(p: &Path, data: &[u8]) -> Result<()> {
 /// Bring the files back to the state before the change, using only the
 /// manifest and what is on disk. Files that were changed afterwards are skipped.
 fn revert_state(m: &TxnManifest, dir: &Path) -> RevertResult {
-    let mut r = RevertResult { roots: m.roots.clone(), ..Default::default() };
+    let mut r = RevertResult {
+        roots: m.roots.clone(),
+        ..Default::default()
+    };
     // Phase 1: remove what this change created, move moved files to their temp names.
     for (i, op) in m.ops.iter().enumerate().rev() {
         let tmp = m.temps[i].as_deref();
@@ -549,7 +670,12 @@ fn revert_state(m: &TxnManifest, dir: &Path) -> RevertResult {
                     r.skipped.push(path.clone());
                 }
             }
-            FileOp::Modify { path, before, after, .. } => {
+            FileOp::Modify {
+                path,
+                before,
+                after,
+                ..
+            } => {
                 let b = dir.join(m.backups[i].as_deref().unwrap_or_default());
                 let now = hash_file(Path::new(path)).unwrap_or_default();
                 if &now == before {
@@ -582,7 +708,9 @@ pub fn undo(dir: &Path) -> Result<RevertResult> {
     let mpath = dir.join(MANIFEST);
     let mut m: TxnManifest = fsutil::read_json(&mpath)?;
     if m.undone_at.is_some() {
-        return Err(CoreError::Invalid("Diese Änderung wurde bereits rückgängig gemacht.".into()));
+        return Err(CoreError::Invalid(
+            "Diese Änderung wurde bereits rückgängig gemacht.".into(),
+        ));
     }
     let r = revert_state(&m, dir);
     m.undone_at = Some(chrono::Utc::now().to_rfc3339());
@@ -642,7 +770,12 @@ mod tests {
     fn permutation_copy_delete_modify_and_undo() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path().join("pack");
-        let (a, b, c, m) = (d.join("a.ytd"), d.join("b.ytd"), d.join("c.ytd"), d.join("x.ymt"));
+        let (a, b, c, m) = (
+            d.join("a.ytd"),
+            d.join("b.ytd"),
+            d.join("c.ytd"),
+            d.join("x.ymt"),
+        );
         w(&a, "A");
         w(&b, "B");
         w(&c, "C");
@@ -655,16 +788,32 @@ mod tests {
         ch.modify(&m, b"new".to_vec()).unwrap();
         ch.create(&d.join("e.meta"), b"E".to_vec());
         assert!(validate(&ch.ops).is_empty(), "{:?}", validate(&ch.ops));
-        let r = execute(&ch, "t", "test", &[], serde_json::Value::Null, &t.path().join("bk"), &JobCtx::detached()).unwrap();
+        let r = execute(
+            &ch,
+            "t",
+            "test",
+            &[],
+            serde_json::Value::Null,
+            &t.path().join("bk"),
+            &JobCtx::detached(),
+        )
+        .unwrap();
         assert_eq!(fs::read_to_string(&a).unwrap(), "B");
         assert_eq!(fs::read_to_string(&b).unwrap(), "A");
         assert!(!c.exists());
-        assert_eq!(fs::read_to_string(d.join("new").join("d.ytd")).unwrap(), "A");
+        assert_eq!(
+            fs::read_to_string(d.join("new").join("d.ytd")).unwrap(),
+            "A"
+        );
         assert_eq!(fs::read_to_string(&m).unwrap(), "new");
         assert_eq!(fs::read_to_string(d.join("e.meta")).unwrap(), "E");
         assert_eq!(history(&t.path().join("bk"), None).len(), 1);
         // no temp files left
-        assert!(fs::read_dir(&d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
+        assert!(fs::read_dir(&d).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".tmp")));
 
         let u = undo(Path::new(&r.backup_dir)).unwrap();
         assert!(u.skipped.is_empty(), "{:?}", u.skipped);
@@ -689,7 +838,16 @@ mod tests {
         let mut ch = Change::default();
         ch.mv(&a, &t.path().join("c")).unwrap();
         w(&a, "changed");
-        assert!(execute(&ch, "t", "test", &[], serde_json::Value::Null, &t.path().join("bk"), &JobCtx::detached()).is_err());
+        assert!(execute(
+            &ch,
+            "t",
+            "test",
+            &[],
+            serde_json::Value::Null,
+            &t.path().join("bk"),
+            &JobCtx::detached()
+        )
+        .is_err());
         assert_eq!(fs::read_to_string(&a).unwrap(), "changed");
     }
 
@@ -704,7 +862,16 @@ mod tests {
         ch.mv(&a, &d.join("a2")).unwrap();
         ch.mv(&b, &d.join("b2")).unwrap();
         // simulate a crash after staging: run execute, then corrupt state by hand
-        let r = execute(&ch, "t", "test", &[], serde_json::Value::Null, &t.path().join("bk"), &JobCtx::detached()).unwrap();
+        let r = execute(
+            &ch,
+            "t",
+            "test",
+            &[],
+            serde_json::Value::Null,
+            &t.path().join("bk"),
+            &JobCtx::detached(),
+        )
+        .unwrap();
         fs::write(d.join("b2"), "edited later").unwrap();
         let u = undo(Path::new(&r.backup_dir)).unwrap();
         assert_eq!(u.restored, 1);
@@ -721,11 +888,26 @@ mod tests {
         let mut ch = Change::default();
         ch.mv(&a, &t.path().join("name.ytd")).unwrap();
         assert!(validate(&ch.ops).is_empty());
-        let r = execute(&ch, "t", "test", &[], serde_json::Value::Null, &t.path().join("bk"), &JobCtx::detached()).unwrap();
-        let names: Vec<String> = fs::read_dir(t.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        let r = execute(
+            &ch,
+            "t",
+            "test",
+            &[],
+            serde_json::Value::Null,
+            &t.path().join("bk"),
+            &JobCtx::detached(),
+        )
+        .unwrap();
+        let names: Vec<String> = fs::read_dir(t.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
         assert!(names.contains(&"name.ytd".to_string()), "{names:?}");
         undo(Path::new(&r.backup_dir)).unwrap();
-        let names: Vec<String> = fs::read_dir(t.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        let names: Vec<String> = fs::read_dir(t.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
         assert!(names.contains(&"Name.ytd".to_string()), "{names:?}");
     }
 }

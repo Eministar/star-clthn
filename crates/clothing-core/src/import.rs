@@ -50,11 +50,15 @@ struct DiscoveredSource {
 }
 
 fn ext_of(p: &Path) -> Option<String> {
-    p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase())
+    p.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
 }
 
 fn is_relevant(p: &Path) -> bool {
-    ext_of(p).map(|e| RELEVANT_EXT.contains(&e.as_str())).unwrap_or(false)
+    ext_of(p)
+        .map(|e| RELEVANT_EXT.contains(&e.as_str()))
+        .unwrap_or(false)
 }
 
 fn manifest_in(dir: &Path) -> Option<(PathBuf, bool)> {
@@ -67,10 +71,16 @@ fn manifest_in(dir: &Path) -> Option<(PathBuf, bool)> {
 }
 
 fn dir_name(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.display().to_string())
+    p.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| p.display().to_string())
 }
 
-fn discover(inputs: &[PathBuf], existing_roots: &[PathBuf], ctx: &JobCtx) -> Result<Vec<DiscoveredSource>> {
+fn discover(
+    inputs: &[PathBuf],
+    existing_roots: &[PathBuf],
+    ctx: &JobCtx,
+) -> Result<Vec<DiscoveredSource>> {
     let mut by_root: BTreeMap<PathBuf, DiscoveredSource> = BTreeMap::new();
     let mut scanned = 0u64;
     for input in inputs {
@@ -87,13 +97,15 @@ fn discover(inputs: &[PathBuf], existing_roots: &[PathBuf], ctx: &JobCtx) -> Res
                 .max_by_key(|r| r.as_os_str().len())
                 .cloned()
                 .unwrap_or_else(|| input.parent().unwrap_or(&input).to_path_buf());
-            let entry = by_root.entry(root.clone()).or_insert_with(|| DiscoveredSource {
-                resource_name: dir_name(&root),
-                manifest: manifest_in(&root),
-                root: root.clone(),
-                files: Vec::new(),
-                full_scan: false,
-            });
+            let entry = by_root
+                .entry(root.clone())
+                .or_insert_with(|| DiscoveredSource {
+                    resource_name: dir_name(&root),
+                    manifest: manifest_in(&root),
+                    root: root.clone(),
+                    files: Vec::new(),
+                    full_scan: false,
+                });
             entry.files.push(input);
             continue;
         }
@@ -126,25 +138,33 @@ fn discover(inputs: &[PathBuf], existing_roots: &[PathBuf], ctx: &JobCtx) -> Res
         }
         roots.sort_by_key(|(r, _)| std::cmp::Reverse(r.as_os_str().len()));
         for (r, m) in &roots {
-            by_root.entry(r.clone()).or_insert_with(|| DiscoveredSource {
-                root: r.clone(),
-                resource_name: dir_name(r),
-                manifest: m.clone(),
-                files: Vec::new(),
-                full_scan: true,
-            });
+            by_root
+                .entry(r.clone())
+                .or_insert_with(|| DiscoveredSource {
+                    root: r.clone(),
+                    resource_name: dir_name(r),
+                    manifest: m.clone(),
+                    files: Vec::new(),
+                    full_scan: true,
+                });
         }
         for f in files {
-            let root = roots.iter().find(|(r, _)| f.starts_with(r)).map(|(r, _)| r.clone()).unwrap_or_else(|| input.clone());
-            let entry = by_root.entry(root.clone()).or_insert_with(|| DiscoveredSource {
-                root: root.clone(),
-                resource_name: dir_name(&root),
-                manifest: None,
-                files: Vec::new(),
-                // A plain folder that contains resources is only a container;
-                // its own loose files are still fully scanned.
-                full_scan: true,
-            });
+            let root = roots
+                .iter()
+                .find(|(r, _)| f.starts_with(r))
+                .map(|(r, _)| r.clone())
+                .unwrap_or_else(|| input.clone());
+            let entry = by_root
+                .entry(root.clone())
+                .or_insert_with(|| DiscoveredSource {
+                    root: root.clone(),
+                    resource_name: dir_name(&root),
+                    manifest: None,
+                    files: Vec::new(),
+                    // A plain folder that contains resources is only a container;
+                    // its own loose files are still fully scanned.
+                    full_scan: true,
+                });
             entry.files.push(f);
         }
     }
@@ -174,16 +194,27 @@ fn mtime_ms(m: &std::fs::Metadata) -> i64 {
 }
 
 fn rel_path(root: &Path, file: &Path) -> String {
-    file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/")
+    file.strip_prefix(root)
+        .unwrap_or(file)
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 fn process_file(root: &Path, path: &Path, size: i64, mtime: i64) -> Processed {
     let ext = ext_of(path).unwrap_or_default();
     let rel = rel_path(root, path);
-    let in_stream = rel.to_ascii_lowercase().split('/').rev().skip(1).any(|c| c == "stream");
+    let in_stream = rel
+        .to_ascii_lowercase()
+        .split('/')
+        .rev()
+        .skip(1)
+        .any(|c| c == "stream");
     let mut p = Processed {
         abs: path.display().to_string(),
-        file_name: path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+        file_name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default(),
         rel,
         ext: ext.clone(),
         size,
@@ -227,9 +258,14 @@ fn process_file(root: &Path, path: &Path, size: i64, mtime: i64) -> Processed {
 fn upsert_source(conn: &Connection, s: &DiscoveredSource) -> Result<i64> {
     let (kind, json) = match &s.manifest {
         Some((path, legacy)) => {
-            let text = std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+            let text = std::fs::read(path)
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default();
             let m = fxmanifest::parse(&text, *legacy);
-            (if *legacy { "legacy" } else { "fxmanifest" }, Some(serde_json::to_string(&m)?))
+            (
+                if *legacy { "legacy" } else { "fxmanifest" },
+                Some(serde_json::to_string(&m)?),
+            )
         }
         None => ("none", None),
     };
@@ -240,7 +276,13 @@ fn upsert_source(conn: &Connection, s: &DiscoveredSource) -> Result<i64> {
              manifest_kind = excluded.manifest_kind, manifest_json = excluded.manifest_json,
              imported_at = excluded.imported_at
          RETURNING id",
-        params![s.root.display().to_string(), s.resource_name, kind, json, chrono::Utc::now().to_rfc3339()],
+        params![
+            s.root.display().to_string(),
+            s.resource_name,
+            kind,
+            json,
+            chrono::Utc::now().to_rfc3339()
+        ],
         |r| r.get(0),
     )?;
     Ok(id)
@@ -321,13 +363,21 @@ pub fn regroup_source(conn: &mut Connection, source_id: i64) -> Result<usize> {
         let mut st = tx.prepare(
             "SELECT ped, kind, slot_index, collection, drawable, label FROM items WHERE source_id = ?1 AND label IS NOT NULL",
         )?;
-        let r = st.query_map([source_id], |r| Ok(((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?), r.get(5)?)))?;
+        let r = st.query_map([source_id], |r| {
+            Ok((
+                (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?),
+                r.get(5)?,
+            ))
+        })?;
         r.collect::<Result<_, _>>()?
     };
     tx.execute("DELETE FROM items WHERE source_id = ?1", [source_id])?;
     let rows: Vec<(i64, String, String, String)> = {
-        let mut st = tx.prepare("SELECT id, rel_path, file_name, ext FROM files WHERE source_id = ?1")?;
-        let r = st.query_map([source_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        let mut st =
+            tx.prepare("SELECT id, rel_path, file_name, ext FROM files WHERE source_id = ?1")?;
+        let r = st.query_map([source_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?;
         r.collect::<Result<_, _>>()?
     };
     let mut items: BTreeMap<ItemKey, ItemAgg> = BTreeMap::new();
@@ -349,10 +399,18 @@ pub fn regroup_source(conn: &mut Connection, source_id: i64) -> Result<usize> {
                     match naming::parse_file_name(file_name, ctx_ped.as_deref()) {
                         Ok(n) => {
                             let (letter, race) = match &n.role {
-                                AssetRole::Texture { letter, race } => (Some(letter.to_string()), race.clone()),
+                                AssetRole::Texture { letter, race } => {
+                                    (Some(letter.to_string()), race.clone())
+                                }
                                 _ => (None, None),
                             };
-                            set_ok.execute(params![id, n.canonical_file_name(), n.role.as_str(), letter, race])?;
+                            set_ok.execute(params![
+                                id,
+                                n.canonical_file_name(),
+                                n.role.as_str(),
+                                letter,
+                                race
+                            ])?;
                             let agg = items.entry(n.item_key()).or_default();
                             agg.gender = n.gender.map(|g| g.as_str());
                             agg.files.push(*id);
@@ -421,7 +479,12 @@ pub fn regroup_source(conn: &mut Connection, source_id: i64) -> Result<usize> {
 }
 
 /// Import files and folders. `workers` bounds parallel file processing.
-pub fn import_paths(project: &Project, inputs: &[PathBuf], workers: usize, ctx: &JobCtx) -> Result<ImportReport> {
+pub fn import_paths(
+    project: &Project,
+    inputs: &[PathBuf],
+    workers: usize,
+    ctx: &JobCtx,
+) -> Result<ImportReport> {
     let started = Instant::now();
     let mut conn = project.conn()?;
     let existing_roots: Vec<PathBuf> = {
@@ -438,7 +501,11 @@ pub fn import_paths(project: &Project, inputs: &[PathBuf], workers: usize, ctx: 
         .build()
         .map_err(|e| CoreError::Invalid(e.to_string()))?;
 
-    let mut report = ImportReport { sources: sources.len(), files_seen: total, ..Default::default() };
+    let mut report = ImportReport {
+        sources: sources.len(),
+        files_seen: total,
+        ..Default::default()
+    };
     let mut done = 0u64;
     let mut touched = Vec::new();
 
@@ -447,15 +514,20 @@ pub fn import_paths(project: &Project, inputs: &[PathBuf], workers: usize, ctx: 
         let source_id = upsert_source(&conn, src)?;
         let changed_before = report.files_processed + report.files_removed;
         let known: HashMap<String, (i64, i64)> = {
-            let mut st = conn.prepare("SELECT abs_path, size, mtime FROM files WHERE source_id = ?1")?;
-            let r = st.query_map([source_id], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?))))?;
+            let mut st =
+                conn.prepare("SELECT abs_path, size, mtime FROM files WHERE source_id = ?1")?;
+            let r = st.query_map([source_id], |r| {
+                Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?)))
+            })?;
             r.collect::<Result<_, _>>()?
         };
         let mut seen: HashSet<String> = HashSet::with_capacity(src.files.len());
         let mut todo: Vec<(PathBuf, i64, i64)> = Vec::new();
         for f in &src.files {
             let key = f.display().to_string();
-            let Ok(m) = std::fs::metadata(f) else { continue };
+            let Ok(m) = std::fs::metadata(f) else {
+                continue;
+            };
             let (size, mt) = (m.len() as i64, mtime_ms(&m));
             if known.get(&key) == Some(&(size, mt)) {
                 report.files_unchanged += 1;
@@ -467,8 +539,12 @@ pub fn import_paths(project: &Project, inputs: &[PathBuf], workers: usize, ctx: 
         }
         for chunk in todo.chunks(CHUNK) {
             ctx.check()?;
-            let processed: Vec<Processed> =
-                pool.install(|| chunk.par_iter().map(|(p, s, m)| process_file(&src.root, p, *s, *m)).collect());
+            let processed: Vec<Processed> = pool.install(|| {
+                chunk
+                    .par_iter()
+                    .map(|(p, s, m)| process_file(&src.root, p, *s, *m))
+                    .collect()
+            });
             report.damaged_files += processed.iter().filter(|p| p.parse_error.is_some()).count();
             write_chunk(&mut conn, source_id, &processed)?;
             report.files_processed += processed.len();
@@ -490,8 +566,11 @@ pub fn import_paths(project: &Project, inputs: &[PathBuf], workers: usize, ctx: 
             }
         }
         let unchanged_source = report.files_processed + report.files_removed == changed_before;
-        let has_items: bool =
-            conn.query_row("SELECT EXISTS(SELECT 1 FROM items WHERE source_id = ?1)", [source_id], |r| r.get(0))?;
+        let has_items: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM items WHERE source_id = ?1)",
+            [source_id],
+            |r| r.get(0),
+        )?;
         // Regroup only what changed (or was never grouped, e.g. after a cancelled import).
         if !unchanged_source || !has_items {
             touched.push(source_id);
@@ -503,7 +582,8 @@ pub fn import_paths(project: &Project, inputs: &[PathBuf], workers: usize, ctx: 
         ctx.progress("group", i as u64, touched.len() as u64);
         regroup_source(&mut conn, *sid)?;
     }
-    report.items = conn.query_row("SELECT COUNT(*) FROM items", [], |r| r.get::<_, i64>(0))? as usize;
+    report.items =
+        conn.query_row("SELECT COUNT(*) FROM items", [], |r| r.get::<_, i64>(0))? as usize;
     report.duration_ms = started.elapsed().as_millis();
     db::set_meta(&conn, "last_import", &chrono::Utc::now().to_rfc3339())?;
     ctx.progress("done", total as u64, total as u64);
@@ -519,10 +599,17 @@ pub fn remove_source(project: &Project, source_id: i64) -> Result<()> {
     if n == 0 {
         return Err(CoreError::NotFound(format!("source {source_id}")));
     }
-    conn.execute("DELETE FROM issues WHERE item_id IS NOT NULL AND item_id NOT IN (SELECT id FROM items)", [])?;
+    conn.execute(
+        "DELETE FROM issues WHERE item_id IS NOT NULL AND item_id NOT IN (SELECT id FROM items)",
+        [],
+    )?;
     Ok(())
 }
 
 pub fn source_id_for_root(conn: &Connection, root: &str) -> Result<Option<i64>> {
-    Ok(conn.query_row("SELECT id FROM sources WHERE root_path = ?1", [root], |r| r.get(0)).optional()?)
+    Ok(conn
+        .query_row("SELECT id FROM sources WHERE root_path = ?1", [root], |r| {
+            r.get(0)
+        })
+        .optional()?)
 }
