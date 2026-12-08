@@ -35,3 +35,7 @@ strip = true
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# image resampling and block compression are unusably slow unoptimised
+[profile.dev.package.texture-tools]
+opt-level = 2
