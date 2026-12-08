@@ -134,7 +134,7 @@ impl TextureData {
         if let TextureFormat::Unknown(v) = self.format {
             return Err(format!("{}: unbekanntes Format 0x{v:08X}", self.name));
         }
-        if self.format.is_block_compressed() && (self.width % 4 != 0 || self.height % 4 != 0) {
+        if self.format.is_block_compressed() && (!self.width.is_multiple_of(4) || !self.height.is_multiple_of(4)) {
             return Err(format!("{}: BC-Formate brauchen Kantenlängen, die durch 4 teilbar sind ({}×{})", self.name, self.width, self.height));
         }
         let max_levels = crate::texture_format::full_mip_count(self.width as u32, self.height as u32);
@@ -271,7 +271,7 @@ impl Dictionary {
             blocks.push((align(n * 8), Block::List));
             blocks.push((align(n * 4), Block::Hashes));
         }
-        blocks.sort_by(|a, b| b.0.cmp(&a.0)); // stable: largest first
+        blocks.sort_by_key(|b| std::cmp::Reverse(b.0)); // stable: largest first
         let mut pos = DICT_LEN + PAGES_INFO_LEN;
         let (mut tex_off, mut name_off, mut list_off, mut hash_off) = (vec![0; n], vec![0; n], 0, 0);
         for (len, b) in &blocks {
@@ -394,7 +394,7 @@ mod tests {
         assert_eq!(res.graphics.len(), 0x200000);
         assert_eq!(res.header.system_flags, 0x20000);
         assert_eq!(res.header.graphics_flags, 0xD002_0008);
-        assert_eq!(u32::from_le_bytes(res.system[0x20 + 0..0x24].try_into().unwrap()) as u64 >> 28, 5);
+        assert_eq!(u32::from_le_bytes(res.system[0x20..0x24].try_into().unwrap()) as u64 >> 28, 5);
         // rewriting what was read is byte-identical
         assert_eq!(r.write().unwrap(), bytes);
     }
