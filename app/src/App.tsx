@@ -38,6 +38,7 @@ import { PlannedPage } from "./pages/Planned";
 import { BuilderPage } from "./pages/Builder";
 import { StudioPage } from "./pages/Studio";
 import { fixResultText } from "./pages/Fixes";
+import { variantResultText } from "./pages/Variants";
 import { JobInfo } from "./api";
 
 const NAV: { id: PageId; key: Key; icon: ReactElement; footer?: boolean }[] = [
@@ -118,7 +119,11 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
             ? t("jobs.convert")
             : lastJob.kind === "fix"
               ? t("jobs.fix")
-              : t("jobs.validate");
+              : lastJob.kind === "variants"
+                ? t("jobs.variants")
+                : lastJob.kind === "change"
+                  ? t("jobs.change")
+                  : t("jobs.validate");
     if (lastJob.status === "completed") {
       let body: string | undefined;
       if (lastJob.kind === "import" && lastJob.result) {
@@ -140,6 +145,7 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
         body = t("jobs.convertResult", { ok: r.length - failed, failed });
       }
       if (lastJob.kind === "fix" && lastJob.result) body = fixResultText(t, lastJob.result);
+      if ((lastJob.kind === "variants" || lastJob.kind === "change") && lastJob.result) body = variantResultText(t, lastJob.result);
       app.notify("success", t("jobs.completed", { title }), body);
     } else if (lastJob.status === "failed") {
       app.notify("error", t("jobs.failed", { title }), lastJob.error ?? undefined);

@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::time::Duration;
 
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 const MIGRATION_1: &str = r#"
 CREATE TABLE sources (
@@ -96,6 +96,19 @@ CREATE INDEX idx_issues_item ON issues(item_id);
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 "#;
 
+/// v2: user defined display names of texture variants.
+const MIGRATION_2: &str = r#"
+CREATE TABLE variant_labels (
+    ymt_key    TEXT NOT NULL,              -- lower-case YMT path
+    kind       TEXT NOT NULL,
+    slot_index INTEGER NOT NULL,
+    drawable   INTEGER NOT NULL,
+    letter     TEXT NOT NULL,
+    label      TEXT NOT NULL,
+    PRIMARY KEY (ymt_key, kind, slot_index, drawable, letter)
+);
+"#;
+
 pub fn open(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
     conn.busy_timeout(Duration::from_secs(10))?;
@@ -119,6 +132,12 @@ fn migrate(conn: &Connection) -> Result<()> {
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(MIGRATION_1)?;
         tx.execute_batch("PRAGMA user_version = 1")?;
+        tx.commit()?;
+    }
+    if v < 2 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(MIGRATION_2)?;
+        tx.execute_batch("PRAGMA user_version = 2")?;
         tx.commit()?;
     }
     Ok(())

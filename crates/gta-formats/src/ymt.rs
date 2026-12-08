@@ -24,9 +24,9 @@ const ROOT_SIZE: usize = 112;
 const DRAWBL_SIZE: usize = 48;
 const COMP_SIZE: usize = 24;
 const COMP_INFO_SIZE: usize = 48;
-const TEX_SIZE: usize = 3;
+pub const TEX_SIZE: usize = 3;
 const PROP_META_SIZE: usize = 56;
-const PROP_TEX_SIZE: usize = 12;
+pub const PROP_TEX_SIZE: usize = 12;
 const ANCHOR_SIZE: usize = 24;
 
 /// Hard limit: drawable and texture indices are stored as `u8`.
@@ -404,6 +404,56 @@ impl PedVariationInfo {
         let template = d.textures.last().copied().unwrap_or([0, 255, 0]);
         d.textures.extend(tex_ids.iter().map(|&id| [id, template[1], template[2]]));
         Ok(first)
+    }
+
+    /// Texture entries (`CPedPropTexData`) of an existing prop.
+    pub fn prop_textures(&self, anchor_id: u8, prop: usize) -> Option<&[[u8; PROP_TEX_SIZE]]> {
+        self.prop_metas.iter().find(|m| m.anchor() == anchor_id && m.prop_id() as usize == prop).map(|m| m.textures.as_slice())
+    }
+
+    /// Replace the texture list of an existing drawable (reorder, remove,
+    /// duplicate). Every entry is taken over unchanged.
+    pub fn set_drawable_textures(&mut self, component_id: u8, drawable: usize, textures: Vec<[u8; TEX_SIZE]>) -> Result<(), MetaError> {
+        if textures.is_empty() || textures.len() > 26 {
+            return Err(MetaError::Unsupported(format!("{} textures (allowed 1-26)", textures.len())));
+        }
+        let a = *self.avail_comp.get(component_id as usize).unwrap_or(&255);
+        let d = (a != 255)
+            .then(|| self.components[a as usize].drawables.get_mut(drawable))
+            .flatten()
+            .ok_or_else(|| MetaError::Unsupported(format!("drawable {drawable} of component {component_id} does not exist")))?;
+        d.textures = textures;
+        Ok(())
+    }
+
+    /// Replace the texture list of an existing prop. The texture index stored
+    /// in each entry is renumbered to its new position; the texture count of
+    /// the anchor is updated.
+    pub fn set_prop_textures(&mut self, anchor_id: u8, prop: usize, textures: Vec<[u8; PROP_TEX_SIZE]>) -> Result<(), MetaError> {
+        if textures.is_empty() || textures.len() > 26 {
+            return Err(MetaError::Unsupported(format!("{} textures (allowed 1-26)", textures.len())));
+        }
+        let ai = self
+            .anchors
+            .iter()
+            .position(|a| a.anchor_id() == anchor_id as u32)
+            .filter(|&i| prop < self.anchors[i].props.len())
+            .ok_or_else(|| MetaError::Unsupported(format!("prop {prop} on anchor {anchor_id} does not exist")))?;
+        let m = self
+            .prop_metas
+            .iter_mut()
+            .find(|m| m.anchor() == anchor_id && m.prop_id() as usize == prop)
+            .ok_or_else(|| MetaError::Unsupported(format!("prop {prop} on anchor {anchor_id} has no metadata")))?;
+        m.textures = textures
+            .into_iter()
+            .enumerate()
+            .map(|(k, mut t)| {
+                t[8] = k as u8;
+                t
+            })
+            .collect();
+        self.anchors[ai].props[prop] = m.textures.len() as u8;
+        Ok(())
     }
 
     /// Append `n` texture variations to an existing prop. Returns the index of the first new texture.
