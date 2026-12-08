@@ -1,0 +1,19 @@
+//! Clothing Manager core engine.
+//!
+//! All business logic lives here. The desktop UI (Tauri) and the planned MCP
+//! server are thin adapters over [`engine::Engine`]; nothing is implemented twice.
+
+pub mod catalog;
+pub mod db;
+pub mod engine;
+pub mod error;
+pub mod fsutil;
+pub mod import;
+pub mod jobs;
+pub mod merge;
+pub mod project;
+pub mod settings;
+pub mod validate;
+
+pub use engine::Engine;
+pub use error::{CoreError, Result};

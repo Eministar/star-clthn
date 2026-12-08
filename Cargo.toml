@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = ["crates/gta-formats", "crates/clothing-core", "app/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+rust-version = "1.80"
+
+[workspace.dependencies]
+gta-formats = { path = "crates/gta-formats" }
+clothing-core = { path = "crates/clothing-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+flate2 = "1"
+rusqlite = { version = "0.43", features = ["bundled", "backup"] }
+rayon = "1"
+blake3 = "1"
+walkdir = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+tempfile = "3"
+dirs = "6"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2

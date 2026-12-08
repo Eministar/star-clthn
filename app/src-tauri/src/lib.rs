@@ -1,0 +1,293 @@
+//! Tauri adapter: exposes the core engine to the WebView UI.
+//! No business logic lives here – every command forwards to `clothing_core::Engine`.
+
+use clothing_core::catalog::{ItemFilter, TextureFilter};
+use clothing_core::error::ErrorDto;
+use clothing_core::settings::{AppPaths, Settings};
+use clothing_core::Engine;
+use serde::Serialize;
+use serde_json::Value;
+use std::sync::Arc;
+use tauri::{Emitter, Manager, State};
+
+type Res<T> = Result<T, ErrorDto>;
+
+fn map<T>(r: clothing_core::Result<T>) -> Res<T> {
+    r.map_err(|e| ErrorDto::from(&e))
+}
+
+fn json<T: Serialize>(r: clothing_core::Result<T>) -> Res<Value> {
+    let v = map(r)?;
+    serde_json::to_value(v).map_err(|e| ErrorDto { code: "json".into(), message: e.to_string() })
+}
+
+struct AppState {
+    engine: Arc<Engine>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppInfo {
+    version: String,
+    data_dir: String,
+    logs_dir: String,
+    default_projects_dir: String,
+    accent_color: Option<String>,
+}
+
+/// Windows accent colour from the DWM registry key (ABGR DWORD).
+fn accent_color() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        let key = winreg::RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Microsoft\\Windows\\DWM").ok()?;
+        let v: u32 = key.get_value("AccentColor").ok()?;
+        let (r, g, b) = (v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF);
+        Some(format!("#{r:02x}{g:02x}{b:02x}"))
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+#[tauri::command]
+fn app_info(s: State<AppState>) -> AppInfo {
+    let e = &s.engine;
+    AppInfo {
+        version: env!("CARGO_PKG_VERSION").into(),
+        data_dir: e.paths().data_dir.display().to_string(),
+        logs_dir: e.paths().logs_dir().display().to_string(),
+        default_projects_dir: e.default_projects_dir().display().to_string(),
+        accent_color: accent_color(),
+    }
+}
+
+#[tauri::command]
+fn get_settings(s: State<AppState>) -> Settings {
+    s.engine.settings()
+}
+
+#[tauri::command]
+fn save_settings(s: State<AppState>, settings: Settings) -> Res<Settings> {
+    map(s.engine.update_settings(settings))
+}
+
+#[tauri::command]
+fn recent_projects(s: State<AppState>) -> Res<Value> {
+    json(Ok(s.engine.recent_projects()))
+}
+
+#[tauri::command]
+fn forget_recent(s: State<AppState>, path: String) -> Res<()> {
+    map(s.engine.forget_recent(&path))
+}
+
+#[tauri::command]
+async fn create_project(s: State<'_, AppState>, parent: Option<String>, name: String) -> Res<Value> {
+    json(s.engine.create_project(parent.as_deref(), &name))
+}
+
+#[tauri::command]
+async fn open_project(s: State<'_, AppState>, path: String) -> Res<Value> {
+    json(s.engine.open_project(&path))
+}
+
+#[tauri::command]
+fn close_project(s: State<AppState>) -> Res<()> {
+    map(s.engine.close_project())
+}
+
+#[tauri::command]
+async fn project_info(s: State<'_, AppState>) -> Res<Value> {
+    json(s.engine.project_info())
+}
+
+#[tauri::command]
+fn rename_project(s: State<AppState>, name: String) -> Res<Value> {
+    json(s.engine.rename_project(&name))
+}
+
+#[tauri::command]
+async fn duplicate_project(s: State<'_, AppState>, name: String) -> Res<String> {
+    map(s.engine.duplicate_project(&name))
+}
+
+#[tauri::command]
+fn list_backups(s: State<AppState>) -> Res<Value> {
+    json(s.engine.list_backups())
+}
+
+#[tauri::command]
+async fn create_backup(s: State<'_, AppState>) -> Res<Value> {
+    json(s.engine.create_backup())
+}
+
+#[tauri::command]
+async fn restore_backup(s: State<'_, AppState>, file_name: String) -> Res<Value> {
+    json(s.engine.restore_backup(&file_name))
+}
+
+#[tauri::command]
+fn start_import(s: State<AppState>, paths: Vec<String>) -> Res<u64> {
+    map(s.engine.start_import(paths))
+}
+
+#[tauri::command]
+fn start_validation(s: State<AppState>) -> Res<u64> {
+    map(s.engine.start_validation())
+}
+
+#[tauri::command]
+async fn plan_merge(s: State<'_, AppState>, source: String, target: String) -> Res<Value> {
+    json(s.engine.plan_merge(&source, &target))
+}
+
+#[tauri::command]
+fn start_merge(s: State<AppState>, plan: clothing_core::merge::MergePlan) -> Res<u64> {
+    map(s.engine.start_merge(plan))
+}
+
+#[tauri::command]
+fn merge_history(s: State<AppState>) -> Res<Value> {
+    json(Ok(s.engine.merge_history()))
+}
+
+#[tauri::command]
+async fn undo_merge(s: State<'_, AppState>, backup_dir: String) -> Res<usize> {
+    map(s.engine.undo_merge(&backup_dir))
+}
+
+#[tauri::command]
+fn list_jobs(s: State<AppState>) -> Res<Value> {
+    json(Ok(s.engine.jobs.list()))
+}
+
+#[tauri::command]
+fn cancel_job(s: State<AppState>, id: u64) -> bool {
+    s.engine.jobs.cancel(id)
+}
+
+#[tauri::command]
+async fn list_items(s: State<'_, AppState>, filter: ItemFilter, offset: i64, limit: i64) -> Res<Value> {
+    json(s.engine.list_items(&filter, offset, limit))
+}
+
+#[tauri::command]
+async fn get_item(s: State<'_, AppState>, id: i64) -> Res<Value> {
+    json(s.engine.get_item(id))
+}
+
+#[tauri::command]
+fn set_item_label(s: State<AppState>, id: i64, label: Option<String>) -> Res<()> {
+    map(s.engine.set_item_label(id, label.as_deref()))
+}
+
+#[tauri::command]
+async fn list_textures(s: State<'_, AppState>, filter: TextureFilter, offset: i64, limit: i64) -> Res<Value> {
+    json(s.engine.list_textures(&filter, offset, limit))
+}
+
+#[tauri::command]
+async fn texture_formats(s: State<'_, AppState>) -> Res<Value> {
+    json(s.engine.texture_formats())
+}
+
+#[tauri::command]
+async fn list_sources(s: State<'_, AppState>) -> Res<Value> {
+    json(s.engine.list_sources())
+}
+
+#[tauri::command]
+async fn remove_source(s: State<'_, AppState>, id: i64) -> Res<()> {
+    map(s.engine.remove_source(id))
+}
+
+#[tauri::command]
+async fn list_issues(
+    s: State<'_, AppState>,
+    severity: Option<i64>,
+    code: Option<String>,
+    offset: i64,
+    limit: i64,
+) -> Res<Value> {
+    json(s.engine.list_issues(severity, code.as_deref(), offset, limit))
+}
+
+#[tauri::command]
+async fn issue_groups(s: State<'_, AppState>) -> Res<Value> {
+    json(s.engine.issue_groups())
+}
+
+#[tauri::command]
+fn file_path(s: State<AppState>, id: i64) -> Res<String> {
+    map(s.engine.file_path(id))
+}
+
+fn init_logging(paths: &AppPaths) -> Option<tracing_appender::non_blocking::WorkerGuard> {
+    let dir = paths.logs_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    let appender = tracing_appender::rolling::daily(dir, "app.log");
+    let (writer, guard) = tracing_appender::non_blocking(appender);
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    tracing_subscriber::fmt().with_env_filter(filter).with_writer(writer).with_ansi(false).init();
+    Some(guard)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let paths = AppPaths::default_location();
+    let _guard = init_logging(&paths);
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting");
+    let engine = Arc::new(Engine::new(paths));
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(AppState { engine: engine.clone() })
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            engine.jobs.set_sink(Arc::new(move |job| {
+                let _ = handle.emit("job-update", job);
+            }));
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_title("STAR Clothing Manager");
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            get_settings,
+            save_settings,
+            recent_projects,
+            forget_recent,
+            create_project,
+            open_project,
+            close_project,
+            project_info,
+            rename_project,
+            duplicate_project,
+            list_backups,
+            create_backup,
+            restore_backup,
+            start_import,
+            start_validation,
+            list_jobs,
+            cancel_job,
+            list_items,
+            get_item,
+            set_item_label,
+            list_textures,
+            texture_formats,
+            list_sources,
+            remove_source,
+            list_issues,
+            issue_groups,
+            file_path,
+            plan_merge,
+            start_merge,
+            merge_history,
+            undo_merge
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

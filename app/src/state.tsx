@@ -1,0 +1,157 @@
+import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
+import { api, AppInfo, errorMessage, JobInfo, ProjectInfo, Settings } from "./api";
+
+export type PageId =
+  | "home"
+  | "projects"
+  | "clothing"
+  | "textures"
+  | "studio"
+  | "preview"
+  | "validation"
+  | "builder"
+  | "integrations"
+  | "settings";
+
+export interface Notify {
+  (intent: "success" | "error" | "info" | "warning", title: string, body?: string): void;
+}
+
+interface AppState {
+  appInfo: AppInfo | null;
+  settings: Settings | null;
+  setSettings: (s: Settings) => Promise<void>;
+  project: ProjectInfo | null;
+  refreshProject: () => Promise<void>;
+  setProject: (p: ProjectInfo | null) => void;
+  page: PageId;
+  navigate: (p: PageId, params?: Record<string, any>) => void;
+  pageParams: Record<string, any>;
+  jobs: JobInfo[];
+  /** Incremented whenever project data changed (import, validation, restore). */
+  dataVersion: number;
+  bumpData: () => void;
+  notify: Notify;
+  importPaths: (paths: string[]) => Promise<void>;
+  pickAndImport: (folders: boolean) => Promise<void>;
+}
+
+const Ctx = createContext<AppState | null>(null);
+
+export function useApp(): AppState {
+  const c = useContext(Ctx);
+  if (!c) throw new Error("AppState missing");
+  return c;
+}
+
+export function AppStateProvider({
+  children,
+  notify,
+  onJobFinished,
+}: {
+  children: ReactNode;
+  notify: Notify;
+  onJobFinished: (j: JobInfo) => void;
+}) {
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
+  const [settings, setSettingsState] = useState<Settings | null>(null);
+  const [project, setProject] = useState<ProjectInfo | null>(null);
+  const [page, setPage] = useState<PageId>("home");
+  const [pageParams, setPageParams] = useState<Record<string, any>>({});
+  const [jobs, setJobs] = useState<JobInfo[]>([]);
+  const [dataVersion, setDataVersion] = useState(0);
+  const finishedRef = useRef(onJobFinished);
+  finishedRef.current = onJobFinished;
+
+  const refreshProject = useCallback(async () => {
+    try {
+      setProject(await api.projectInfo());
+    } catch (e) {
+      notify("error", errorMessage(e));
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    api.appInfo().then(setAppInfo).catch(() => {});
+    api.getSettings().then(setSettingsState).catch(() => {});
+    refreshProject();
+    api.listJobs().then(setJobs).catch(() => {});
+    const un = listen<JobInfo>("job-update", (ev) => {
+      const j = ev.payload;
+      setJobs((prev) => {
+        const others = prev.filter((x) => x.id !== j.id);
+        return [j, ...others].sort((a, b) => b.id - a.id).slice(0, 20);
+      });
+      if (j.status !== "running") {
+        setDataVersion((v) => v + 1);
+        refreshProject();
+        finishedRef.current(j);
+      }
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, [refreshProject]);
+
+  const setSettings = useCallback(
+    async (s: Settings) => {
+      try {
+        setSettingsState(await api.saveSettings(s));
+      } catch (e) {
+        notify("error", errorMessage(e));
+      }
+    },
+    [notify],
+  );
+
+  const navigate = useCallback((p: PageId, params?: Record<string, any>) => {
+    setPage(p);
+    setPageParams(params ?? {});
+  }, []);
+
+  const importPaths = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return;
+      try {
+        await api.startImport(paths);
+      } catch (e) {
+        notify("error", errorMessage(e));
+      }
+    },
+    [notify],
+  );
+
+  const pickAndImport = useCallback(
+    async (folders: boolean) => {
+      const sel = await open({
+        directory: folders,
+        multiple: true,
+        filters: folders ? undefined : [{ name: "GTA clothing", extensions: ["ydd", "ytd", "yld", "ymt", "meta"] }],
+      });
+      if (!sel) return;
+      await importPaths(Array.isArray(sel) ? sel : [sel]);
+    },
+    [importPaths],
+  );
+
+  const value: AppState = {
+    appInfo,
+    settings,
+    setSettings,
+    project,
+    refreshProject,
+    setProject,
+    page,
+    navigate,
+    pageParams,
+    jobs,
+    dataVersion,
+    bumpData: () => setDataVersion((v) => v + 1),
+    notify,
+    importPaths,
+    pickAndImport,
+  };
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}

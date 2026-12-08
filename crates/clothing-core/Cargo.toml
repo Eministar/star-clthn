@@ -1,0 +1,23 @@
+[package]
+name = "clothing-core"
+description = "Core engine: projects, SQLite index, import, validation, jobs. Shared by UI and MCP."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gta-formats.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rusqlite.workspace = true
+rayon.workspace = true
+blake3.workspace = true
+walkdir.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+dirs.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
