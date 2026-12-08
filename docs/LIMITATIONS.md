@@ -25,6 +25,14 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 - **Decoder/Export**: alle 3.109 Texturen des Test-Packs (DXT1/3/5, BC7, A8R8G8B8, A8B8G8R8) dekodieren auf allen Mip-Stufen; DDS-Export → Import ist byteidentisch. Export als PNG, DDS, YTD.
 - **Texture Studio**: YTD öffnen/neu, Vorschau, Bilder hinzufügen, Textur durch Bild ersetzen, neu komprimieren, „Alle optimieren“, umbenennen, entfernen, Rückgängig (10 Schritte), Export PNG/DDS, Speichern (überschreibt erst nach Bestätigung; die alte Datei wird vorher gesichert; die geschriebene Datei wird zurückgelesen und verglichen) und Speichern unter. Stapel: Bilder → je eine YTD (überschreibt nie).
 - **Resource Builder, Texturen hinzufügen**: nimmt jetzt auch Bilder; sie werden vorher in einem privaten Staging-Ordner zu YTDs komprimiert.
+- **Automatische Korrekturen** (technisch implementiert, im Spiel noch nicht validiert), Seite *Fehleranalyse*:
+  - *Sicher*: nur verlustfrei – fehlende Mipmaps werden ergänzt, die größte Stufe bleibt bitgenau erhalten (Test vergleicht die Bytes).
+  - *Standard*: zusätzlich unkomprimierte Texturen → BC7, Nicht-Zweierpotenz → nächste Zweierpotenz, Umbenennen auf den kanonischen Dateinamen (nur wenn das Ziel frei ist).
+  - *Maximal*: zusätzlich Verkleinern auf die eingestellte Maximalgröße. „Alles optimieren“ erstellt die Vorschau dieser Stufe.
+  - Ablauf: Vorschau (ändert nichts) → Bestätigung → je Datei Prüfung „seit der Analyse unverändert“ (Größe, Änderungszeit) → Sicherung → atomares Schreiben → Zurücklesen → Re-Import und neue Analyse. Rückgängig stellt nur Dateien wieder her, die seitdem nicht verändert wurden.
+  - Nicht automatisch: alle übrigen Problemcodes (z. B. fehlende Modelle/Texturen, Lücken, Manifest, Konflikte) – die Vorschau listet sie mit Grund.
+- **Berichte**: Export als HTML (eigenständige Seite, ohne externe Ressourcen), JSON (vollständig) oder CSV (eine Zeile je Hinweis, Formel-Injection neutralisiert). Jeder Bericht trägt den Hinweis, dass er keine bestätigte FiveM-Kompatibilität ist.
+- **Live-Überwachung** (Einstellung, standardmäßig aus): Änderungen an Ressourcendateien in importierten Ordnern lösen nach 1,5 s Ruhe einen inkrementellen Re-Import mit Analyse aus; läuft gerade ein anderer Vorgang, wird gewartet. Die Überwachung verändert keine Dateien.
 - Rückgängig ist reihenfolgesicher: Eine ältere Zusammenführung lässt sich nicht zurücknehmen, solange eine neuere dieselbe YMT verändert hat.
 - Binäre YMT lesen/schreiben: alle 9 Datenblöcke echter YMTs bleiben nach Roundtrip byteidentisch.
 - UI: Navigation, Kleidungsliste und Texturliste virtualisiert (getestet mit 10.000 Items / 100.000 Texturen), Filter, Suche, Detailansicht, eigene Bezeichnungen, native Kontextmenüs/Dialoge, Drag-and-drop, Hell/Dunkel/Akzentfarbe, Deutsch/Englisch.
@@ -36,7 +44,6 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 | Ebenen-Editor im Texture Studio (Logos, Schriftzüge, Namensschilder) | nicht verfügbar; Ersetzen/Komprimieren/Export gehen | – |
 | Varianten verwalten im Pack (Variante löschen/umsortieren mit YMT-Anpassung) | nicht verfügbar; Hinzufügen geht, Bearbeiten einer einzelnen YTD geht im Texture Studio | Meilenstein „Varianten“ |
 | Normal-/Specular-Maps in YDD-eingebetteten Texturen | nicht bearbeitbar (YDD-Schreiben fehlt) | YDD-Writer |
-| Dateien umbenennen / „Alle sicheren Fehler beheben“ | nicht verfügbar | Änderungs-Pipeline mit Vorschau + Bestätigung + Backup (Meilenstein 3) |
 | `pedalternatevariations.meta` | wird übernommen, wenn vorhanden, aber nicht für neue Teile ergänzt (nur für Haar-/Masken-Alternativen relevant) | Eintragsformat an echten Beispielen prüfen |
 | Sammlung pro Teil manuell wählen | im Core vorhanden (`Selection.collection`), noch nicht in der UI | – |
 | Anhängen in ein Ziel mit XML-YMT | nicht verfügbar (klare Fehlermeldung) | XML-Writer |

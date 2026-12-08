@@ -40,6 +40,6 @@ npx tauri build
 |---|---|---|
 | 1 | Foundation: Workspace, Core Engine, UI, Navigation, Projekte, SQLite, Jobs, Logging | fertig |
 | 2 | Clothing Core: Import, Namensschema, YTD-Lesen, Zuordnung, Kategorien | teilweise – YTD/YMT-Schreiben offen |
-| 3 | Fehlerkorrektur, Kompression, Builder, Splitting | Builder + Splitting + neues Pack technisch implementiert, im Spiel noch nicht validiert; Kompression/Auto-Fix offen |
-| 4 | Texture Studio, 3D-Vorschau, Thumbnails | offen |
+| 3 | Fehlerkorrektur, Kompression, Builder, Splitting | technisch implementiert, im Spiel noch nicht validiert: Builder, Splitting, neues Pack, YTD-Schreiben, Kompression, Auto-Fix (3 Stufen), Berichte, Live-Überwachung |
+| 4 | Texture Studio, 3D-Vorschau, Thumbnails | Texture Studio technisch implementiert; 3D-Vorschau/Thumbnails offen |
 | 5 | MCP-Server, Git/GitHub/LFS, Plugins | offen |

@@ -20,6 +20,8 @@ pub struct Settings {
     pub backups_to_keep: usize,
     /// Default folder for new projects.
     pub projects_dir: Option<String>,
+    /// Watch the source folders of the open project and re-import changes.
+    pub watch_sources: bool,
 }
 
 impl Default for Settings {
@@ -32,6 +34,7 @@ impl Default for Settings {
             auto_backup_hours: 24,
             backups_to_keep: 20,
             projects_dir: None,
+            watch_sources: false,
         }
     }
 }

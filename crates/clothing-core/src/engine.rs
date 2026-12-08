@@ -18,7 +18,16 @@ pub struct Engine {
     recent: Mutex<RecentProjects>,
     current: RwLock<Option<Arc<Project>>>,
     studio: Mutex<Option<crate::texstudio::Studio>>,
+    watcher: Mutex<Option<crate::watch::FolderWatcher>>,
     pub jobs: JobManager,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchStatus {
+    pub enabled: bool,
+    pub active: bool,
+    pub folders: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -48,6 +57,7 @@ impl Engine {
             recent: Mutex::new(recent),
             current: RwLock::new(None),
             studio: Mutex::new(None),
+            watcher: Mutex::new(None),
             jobs: JobManager::new(),
         }
     }
@@ -109,6 +119,7 @@ impl Engine {
         }
         self.remember(&p)?;
         let info = p.info()?;
+        *self.watcher.lock().unwrap() = None;
         *self.current.write().unwrap() = Some(Arc::new(p));
         Ok(info)
     }
@@ -136,6 +147,7 @@ impl Engine {
 
     pub fn close_project(&self) -> Result<()> {
         self.ensure_idle()?;
+        *self.watcher.lock().unwrap() = None;
         *self.current.write().unwrap() = None;
         Ok(())
     }
@@ -374,6 +386,56 @@ impl Engine {
         }
         // keep the user's order
         Ok(files.iter().filter_map(|f| out.iter().find(|(s, _)| s == f).map(|(_, o)| o.clone())).collect())
+    }
+
+    // ---- live folder watching --------------------------------------------
+
+    pub fn watch_status(&self) -> WatchStatus {
+        let w = self.watcher.lock().unwrap();
+        WatchStatus { enabled: self.settings().watch_sources, active: w.is_some(), folders: w.as_ref().map_or(0, |w| w.roots().len()) }
+    }
+
+    /// (Re)start watching the sources of the current project if enabled in the
+    /// settings, otherwise stop. Changes trigger an incremental import plus
+    /// analysis, delayed while another import, analysis or fix is running.
+    pub fn refresh_watch(self: &Arc<Self>) -> WatchStatus {
+        *self.watcher.lock().unwrap() = None;
+        if !self.settings().watch_sources {
+            return self.watch_status();
+        }
+        let roots: Vec<PathBuf> = match self.current().and_then(|p| catalog::list_sources(&p.conn()?)) {
+            Ok(s) => s.into_iter().map(|s| PathBuf::from(s.root_path)).filter(|p| p.is_dir()).collect(),
+            Err(_) => return self.watch_status(),
+        };
+        if roots.is_empty() {
+            return self.watch_status();
+        }
+        let weak = Arc::downgrade(self);
+        let project_id = self.current().map(|p| p.manifest().id).ok();
+        let on_change = move |changed: Vec<PathBuf>| {
+            // wait up to 10 minutes for running jobs to finish
+            for _ in 0..600 {
+                let Some(e) = weak.upgrade() else { return };
+                if e.current().map(|p| p.manifest().id).ok() != project_id || e.watcher.lock().unwrap().is_none() {
+                    return;
+                }
+                let busy = e.ensure_no_index_job().is_err() || e.jobs.any_running("merge");
+                if !busy {
+                    let paths = changed.iter().map(|p| p.display().to_string()).collect();
+                    if let Err(err) = e.start_import(paths) {
+                        tracing::warn!(%err, "watch: re-import failed to start");
+                    }
+                    return;
+                }
+                drop(e);
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+        };
+        match crate::watch::watch(roots, std::time::Duration::from_millis(1500), on_change) {
+            Ok(w) => *self.watcher.lock().unwrap() = Some(w),
+            Err(e) => tracing::warn!(%e, "folder watching not started"),
+        }
+        self.watch_status()
     }
 
     // ---- reports ---------------------------------------------------------

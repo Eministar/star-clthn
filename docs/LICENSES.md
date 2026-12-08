@@ -22,6 +22,7 @@ Alle Abhängigkeiten sind Open Source unter permissiven Lizenzen. Es werden kein
 | bcdec_rs | BC-Dekodierung (Vorschau, PNG-Export) | MIT |
 | ddsfile | DDS lesen/schreiben | MIT |
 | base64 | Vorschaubilder an die UI | MIT / Apache-2.0 |
+| notify | Live-Überwachung der Quellordner | CC0-1.0 |
 | tempfile (nur Tests) | Testverzeichnisse | MIT / Apache-2.0 |
 
 ## Frontend

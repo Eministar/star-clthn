@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Dropdown, Input, Option, SpinButton } from "@fluentui/react-components";
+import { Button, Dropdown, Input, Option, SpinButton, Switch } from "@fluentui/react-components";
 import {
   Color24Regular,
   DocumentFolder24Regular,
@@ -8,6 +8,7 @@ import {
   Info24Regular,
   LocalLanguage24Regular,
   ShieldError24Regular,
+  EyeTracking24Regular,
 } from "@fluentui/react-icons";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
@@ -89,6 +90,14 @@ export function SettingsPage() {
             <Option key={v} value={String(v)}>{`${v} px`}</Option>
           ))}
         </Dropdown>
+      </Card>
+
+      <Card icon={<EyeTracking24Regular />} title={t("settings.watch")} description={t("settings.watchHint")}>
+        <Switch
+          checked={s.watchSources}
+          onChange={(_, d) => update({ watchSources: d.checked })}
+          aria-label={t("settings.watch")}
+        />
       </Card>
 
       <div className="section-title">{t("settings.backups")}</div>

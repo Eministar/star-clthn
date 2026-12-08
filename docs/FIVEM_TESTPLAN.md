@@ -75,6 +75,11 @@ Komponenten: 1 Maske, 3 Oberkörper, 4 Hose, 5 Tasche, 6 Schuhe, 7 Accessoire, 8
 - Resource Builder → *Texturen hinzufügen*, als Datei ein PNG wählen → Vorschau → Hinzufügen.
 - Im Spiel: `/startest`, `/starcycle` → neue Variante sichtbar.
 
+### T11 – Automatische Korrekturen
+- Kopie eines Testpacks importieren, *Fehleranalyse* → Stufe *Sicher* → Vorschau → Ausführen.
+- Im Spiel: betroffene Teile mit `/starcycle` prüfen – Textur unverändert, auf Entfernung kein Flimmern.
+- Dasselbe mit *Standard* (BC7, Zweierpotenz, Umbenennen) und *Maximal* (Verkleinern); danach *Rückgängig* und prüfen, ob die Originale wieder da sind.
+
 ## Ergebnisprotokoll
 
 | Test | Datum | Spielversion (Build) | `/startest` | Sichtprüfung | Bemerkung |
@@ -89,5 +94,6 @@ Komponenten: 1 Maske, 3 Oberkörper, 4 Hose, 5 Tasche, 6 Schuhe, 7 Accessoire, 8
 | T8 | | | | | |
 | T9 | | | | | |
 | T10 | | | | | |
+| T11 | | | | | |
 
 Bei Fehlern bitte die F8-Ausgabe von `/startest`, die Serverkonsole beim Start der Resource und die betroffene YMT (aus STARs Sicherungsordner) aufbewahren.
