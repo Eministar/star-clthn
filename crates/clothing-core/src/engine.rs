@@ -17,6 +17,7 @@ pub struct Engine {
     settings: RwLock<Settings>,
     recent: Mutex<RecentProjects>,
     current: RwLock<Option<Arc<Project>>>,
+    studio: Mutex<Option<crate::texstudio::Studio>>,
     pub jobs: JobManager,
 }
 
@@ -46,6 +47,7 @@ impl Engine {
             settings: RwLock::new(s),
             recent: Mutex::new(recent),
             current: RwLock::new(None),
+            studio: Mutex::new(None),
             jobs: JobManager::new(),
         }
     }
@@ -260,6 +262,122 @@ impl Engine {
 
     pub fn file_path(&self, file_id: i64) -> Result<String> {
         Ok(catalog::get_file(&self.current()?.conn()?, file_id)?.abs_path)
+    }
+
+    // ---- texture studio (works on single .ytd files) ---------------------
+
+    pub fn texture_backup_root(&self) -> PathBuf {
+        self.paths.data_dir.join("texture-backups")
+    }
+
+    fn with_studio<T>(&self, f: impl FnOnce(&mut crate::texstudio::Studio) -> Result<T>) -> Result<T> {
+        let mut g = self.studio.lock().unwrap();
+        let s = g.as_mut().ok_or_else(|| CoreError::Invalid("keine YTD geöffnet".into()))?;
+        f(s)
+    }
+
+    pub fn studio_open(&self, path: Option<&str>) -> Result<crate::texstudio::StudioInfo> {
+        let s = match path {
+            Some(p) => crate::texstudio::Studio::open(Path::new(p))?,
+            None => crate::texstudio::Studio::new_empty(),
+        };
+        let info = s.info();
+        *self.studio.lock().unwrap() = Some(s);
+        Ok(info)
+    }
+
+    pub fn studio_close(&self) {
+        *self.studio.lock().unwrap() = None;
+    }
+
+    pub fn studio_info(&self) -> Result<Option<crate::texstudio::StudioInfo>> {
+        Ok(self.studio.lock().unwrap().as_ref().map(|s| s.info()))
+    }
+
+    /// `data:image/png;base64,...` preview of one texture.
+    pub fn studio_preview(&self, index: usize, max_edge: u32) -> Result<String> {
+        use base64::Engine as _;
+        let png = self.with_studio(|s| s.preview_png(index, max_edge))?;
+        Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+    }
+
+    pub fn studio_add(&self, files: &[String], opts: &texture_tools::EncodeOptions) -> Result<Vec<texture_tools::EncodeReport>> {
+        let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+        self.with_studio(|s| s.add_images(&files, opts))
+    }
+
+    pub fn studio_replace(&self, index: usize, file: &str, opts: &texture_tools::EncodeOptions) -> Result<texture_tools::EncodeReport> {
+        self.with_studio(|s| s.replace(index, Path::new(file), opts))
+    }
+
+    pub fn studio_recompress(&self, indices: &[usize], opts: &texture_tools::EncodeOptions) -> Result<Vec<(usize, texture_tools::EncodeReport)>> {
+        self.with_studio(|s| s.recompress(indices, opts))
+    }
+
+    pub fn studio_rename(&self, index: usize, name: &str) -> Result<()> {
+        self.with_studio(|s| s.rename(index, name))
+    }
+
+    pub fn studio_remove(&self, index: usize) -> Result<()> {
+        self.with_studio(|s| s.remove(index))
+    }
+
+    pub fn studio_undo(&self) -> Result<bool> {
+        self.with_studio(|s| Ok(s.undo()))
+    }
+
+    pub fn studio_export(&self, index: usize, path: &str) -> Result<()> {
+        // the save dialog already asked before replacing an existing file
+        self.with_studio(|s| s.export(index, Path::new(path), true))
+    }
+
+    pub fn studio_save(&self, path: Option<&str>) -> Result<crate::texstudio::SaveResult> {
+        let root = self.texture_backup_root();
+        self.with_studio(|s| s.save(path.map(Path::new), &root))
+    }
+
+    /// Batch: images -> one .ytd each in `out_dir` (job kind "convert").
+    pub fn start_convert(&self, files: Vec<String>, out_dir: String, opts: texture_tools::EncodeOptions) -> Result<u64> {
+        let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
+        Ok(self.jobs.spawn("convert", "Konvertieren", move |ctx| {
+            Ok(serde_json::to_value(crate::texstudio::convert_images(&files, Path::new(&out_dir), &opts, ctx)?)?)
+        }))
+    }
+
+    /// Convert images into `.ytd` files in a private staging folder (for the
+    /// Resource Builder). `.ytd` inputs are passed through unchanged.
+    pub fn stage_textures(&self, files: &[String], opts: &texture_tools::EncodeOptions) -> Result<Vec<String>> {
+        let staging = self.paths.data_dir.join("staging");
+        // remove staging folders older than 7 days
+        if let Ok(rd) = std::fs::read_dir(&staging) {
+            for e in rd.flatten() {
+                let old = e.metadata().and_then(|m| m.modified()).map(|t| t.elapsed().map(|d| d.as_secs() > 7 * 86400).unwrap_or(false)).unwrap_or(false);
+                if old {
+                    let _ = std::fs::remove_dir_all(e.path());
+                }
+            }
+        }
+        let dir = staging.join(uuid::Uuid::new_v4().simple().to_string());
+        let mut out = Vec::new();
+        let mut images = Vec::new();
+        for f in files {
+            if f.to_ascii_lowercase().ends_with(".ytd") {
+                out.push((f.clone(), f.clone()));
+            } else {
+                images.push(PathBuf::from(f));
+            }
+        }
+        if !images.is_empty() {
+            let res = crate::texstudio::convert_images(&images, &dir, opts, &crate::jobs::JobCtx::detached())?;
+            for r in res {
+                match (r.output, r.error) {
+                    (Some(o), _) => out.push((r.source, o)),
+                    (None, e) => return Err(CoreError::Invalid(format!("{}: {}", r.source, e.unwrap_or_default()))),
+                }
+            }
+        }
+        // keep the user's order
+        Ok(files.iter().filter_map(|f| out.iter().find(|(s, _)| s == f).map(|(_, o)| o.clone())).collect())
     }
 
     // ---- merge (works on folders, no project needed) ---------------------

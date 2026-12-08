@@ -141,6 +141,78 @@ async fn plan_merge(s: State<'_, AppState>, source: String, target: String) -> R
     json(s.engine.plan_merge(&source, &target))
 }
 
+type EncOpts = clothing_core::texture_tools::EncodeOptions;
+
+#[tauri::command]
+async fn studio_open(s: State<'_, AppState>, path: Option<String>) -> Res<Value> {
+    json(s.engine.studio_open(path.as_deref()))
+}
+
+#[tauri::command]
+fn studio_close(s: State<AppState>) {
+    s.engine.studio_close()
+}
+
+#[tauri::command]
+fn studio_info(s: State<AppState>) -> Res<Value> {
+    json(s.engine.studio_info())
+}
+
+#[tauri::command]
+async fn studio_preview(s: State<'_, AppState>, index: usize, max_edge: u32) -> Res<String> {
+    map(s.engine.studio_preview(index, max_edge))
+}
+
+#[tauri::command]
+async fn studio_add(s: State<'_, AppState>, files: Vec<String>, options: EncOpts) -> Res<Value> {
+    json(s.engine.studio_add(&files, &options))
+}
+
+#[tauri::command]
+async fn studio_replace(s: State<'_, AppState>, index: usize, file: String, options: EncOpts) -> Res<Value> {
+    json(s.engine.studio_replace(index, &file, &options))
+}
+
+#[tauri::command]
+async fn studio_recompress(s: State<'_, AppState>, indices: Vec<usize>, options: EncOpts) -> Res<Value> {
+    json(s.engine.studio_recompress(&indices, &options))
+}
+
+#[tauri::command]
+fn studio_rename(s: State<AppState>, index: usize, name: String) -> Res<()> {
+    map(s.engine.studio_rename(index, &name))
+}
+
+#[tauri::command]
+fn studio_remove(s: State<AppState>, index: usize) -> Res<()> {
+    map(s.engine.studio_remove(index))
+}
+
+#[tauri::command]
+fn studio_undo(s: State<AppState>) -> Res<bool> {
+    map(s.engine.studio_undo())
+}
+
+#[tauri::command]
+async fn studio_export(s: State<'_, AppState>, index: usize, path: String) -> Res<()> {
+    map(s.engine.studio_export(index, &path))
+}
+
+#[tauri::command]
+async fn studio_save(s: State<'_, AppState>, path: Option<String>) -> Res<Value> {
+    json(s.engine.studio_save(path.as_deref()))
+}
+
+#[tauri::command]
+fn start_convert(s: State<AppState>, files: Vec<String>, out_dir: String, options: EncOpts) -> Res<u64> {
+    map(s.engine.start_convert(files, out_dir, options))
+}
+
+#[tauri::command]
+async fn stage_textures(s: State<'_, AppState>, files: Vec<String>, options: EncOpts) -> Res<Vec<String>> {
+    map(s.engine.stage_textures(&files, &options))
+}
+
 #[tauri::command]
 async fn plan_request(s: State<'_, AppState>, request: clothing_core::merge::MergeRequest, target: String) -> Res<Value> {
     json(s.engine.plan_request(&request, &target))
@@ -321,6 +393,20 @@ pub fn run() {
             list_issues,
             issue_groups,
             file_path,
+            studio_open,
+            studio_close,
+            studio_info,
+            studio_preview,
+            studio_add,
+            studio_replace,
+            studio_recompress,
+            studio_rename,
+            studio_remove,
+            studio_undo,
+            studio_export,
+            studio_save,
+            start_convert,
+            stage_textures,
             plan_merge,
             plan_request,
             scan_sources,

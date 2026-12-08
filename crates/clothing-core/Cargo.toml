@@ -7,6 +7,8 @@ license.workspace = true
 
 [dependencies]
 gta-formats.workspace = true
+texture-tools.workspace = true
+base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -21,3 +23,4 @@ dirs.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }

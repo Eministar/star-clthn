@@ -66,6 +66,15 @@ Komponenten: 1 Maske, 3 Oberkörper, 4 Hose, 5 Tasche, 6 Schuhe, 7 Accessoire, 8
 ### T8 – Shop-Meta
 - Nach T1/T6 in einem Kleidungsmenü, das Shop-Metas liest (falls auf dem Server vorhanden), prüfen, ob die neuen Teile erscheinen. Nicht jedes Menü nutzt Shop-Metas; ein Fehlen ist dann kein Fehler von STAR.
 
+### T9 – Von STAR geschriebene YTD
+- Texture Studio: eine YTD eines Testpacks öffnen (Kopie!), „Alle optimieren“ mit Profil *Ausgewogen*, Speichern.
+- Im Spiel: `/starcycle <komp> <teil>` → Textur sichtbar, kein Lila/Schachbrett, auf Entfernung kein Flimmern (Mipmaps).
+- Dasselbe mit Profil *Qualität* (BC7).
+
+### T10 – Bild als neue Variante
+- Resource Builder → *Texturen hinzufügen*, als Datei ein PNG wählen → Vorschau → Hinzufügen.
+- Im Spiel: `/startest`, `/starcycle` → neue Variante sichtbar.
+
 ## Ergebnisprotokoll
 
 | Test | Datum | Spielversion (Build) | `/startest` | Sichtprüfung | Bemerkung |
@@ -78,5 +87,7 @@ Komponenten: 1 Maske, 3 Oberkörper, 4 Hose, 5 Tasche, 6 Schuhe, 7 Accessoire, 8
 | T6 | | | | | |
 | T7 | | | | | |
 | T8 | | | | | |
+| T9 | | | | | |
+| T10 | | | | | |
 
 Bei Fehlern bitte die F8-Ausgabe von `/startest`, die Serverkonsole beim Start der Resource und die betroffene YMT (aus STARs Sicherungsordner) aufbewahren.
