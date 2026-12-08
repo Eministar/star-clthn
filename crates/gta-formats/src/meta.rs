@@ -145,6 +145,27 @@ impl Meta {
         Ok(Meta { prefix: s[..table].to_vec(), root_block: root_block - 1, name, blocks, structs })
     }
 
+    /// Create a meta file from a schema prefix (see [`crate::ymt_schema`]).
+    /// `blocks[root_block]` is the root structure.
+    pub fn from_schema(prefix: Vec<u8>, name: &str, root_block: usize, blocks: Vec<Block>) -> Result<Meta, MetaError> {
+        let n_structs = rd_u16(&prefix, 0x48)? as usize;
+        let so = sys_off(rd_u64(&prefix, 0x20)?)?;
+        let mut structs = Vec::with_capacity(n_structs);
+        for i in 0..n_structs {
+            let b = so + i * 0x20;
+            structs.push(StructInfo { name_hash: rd_u32(&prefix, b)?, size: rd_u32(&prefix, b + 0x18)? });
+        }
+        if root_block >= blocks.len() {
+            return Err(MetaError::Unsupported("root block out of range".into()));
+        }
+        Ok(Meta { prefix, root_block, name: name.to_string(), blocks, structs })
+    }
+
+    /// Header + schema bytes in front of the block table.
+    pub fn prefix(&self) -> &[u8] {
+        &self.prefix
+    }
+
     pub fn struct_size(&self, hash: u32) -> Option<u32> {
         self.structs.iter().find(|s| s.name_hash == hash).map(|s| s.size)
     }
