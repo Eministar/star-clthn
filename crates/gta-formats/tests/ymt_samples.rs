@@ -107,3 +107,91 @@ fn append_textures_to_existing() {
         }
     }
 }
+
+#[test]
+fn schema_matches_real_files() {
+    let generated = gta_formats::ymt_schema::ped_variation_prefix();
+    for p in samples() {
+        let bytes = std::fs::read(&p).unwrap();
+        let Ok(m) = Meta::parse(&bytes) else { continue };
+        let real = m.prefix();
+        assert_eq!(real.len(), generated.len(), "{}", p.display());
+        // Header fields written per file (root, blocks ptr, name ptr, block count) and the page count are masked.
+        let masked = |b: &[u8]| {
+            let mut v = b.to_vec();
+            for r in [0x1C..0x20, 0x30..0x40, 0x4C..0x4E, 0x78..0x7A] {
+                v[r].fill(0);
+            }
+            v
+        };
+        let (a, b) = (masked(real), masked(&generated));
+        if let Some(i) = (0..a.len()).find(|&i| a[i] != b[i]) {
+            panic!("{}: schema differs at 0x{i:X}: real {:02X?} generated {:02X?}", p.display(), &a[i..(i + 16).min(a.len())], &b[i..(i + 16).min(b.len())]);
+        }
+        let info = PedVariationInfo::parse(&bytes).unwrap();
+        eprintln!("root flags {:02X?} propInfo {:02X?}", &info.root[0..4], &info.root[64..72]);
+    }
+}
+
+#[test]
+fn num_avail_props_is_prop_count() {
+    for p in samples() {
+        let bytes = std::fs::read(&p).unwrap();
+        let Ok(mut info) = PedVariationInfo::parse(&bytes) else { continue };
+        assert_eq!(info.root[64] as usize, info.prop_metas.len());
+        info.add_prop(1, 2).unwrap();
+        let re = PedVariationInfo::parse(&info.to_bytes().unwrap()).unwrap();
+        assert_eq!(re.root[64] as usize, re.prop_metas.len());
+    }
+}
+
+/// Rebuild each real file from an empty YMT and compare everything except
+/// per-drawable CComponentInfo payload (audio/expression data copied from a template).
+#[test]
+fn rebuild_from_scratch_matches() {
+    for p in samples() {
+        let bytes = std::fs::read(&p).unwrap();
+        let Ok(orig) = PedVariationInfo::parse(&bytes) else { continue };
+        let mut y = PedVariationInfo::new_empty(orig.dlc_name()).unwrap();
+        for (cid, n, _) in orig.summary().components {
+            for i in 0..n {
+                let d = orig.drawable(cid, i).unwrap();
+                let ids: Vec<u8> = d.textures.iter().map(|t| t[0]).collect();
+                assert_eq!(y.add_drawable(cid, &ids, d.prop_mask(), d.owns_cloth()).unwrap(), i);
+            }
+        }
+        for a in &orig.anchors {
+            for &tex in &a.props {
+                y.add_prop(a.anchor_id() as u8, tex as usize).unwrap();
+            }
+        }
+        let re = PedVariationInfo::parse(&y.to_bytes().unwrap()).unwrap();
+        assert_eq!(re.avail_comp, orig.avail_comp, "availComp");
+        assert_eq!(re.root[..4], orig.root[..4], "flags");
+        assert_eq!(re.root[64], orig.root[64], "numAvailProps");
+        assert_eq!(re.dlc_name_hash(), orig.dlc_name_hash());
+        for (a, b) in re.components.iter().zip(&orig.components) {
+            assert_eq!(a.raw[0], b.raw[0], "numAvailTex");
+            assert_eq!(a.drawables, b.drawables);
+        }
+        assert_eq!(re.comp_infos, orig.comp_infos, "compInfos");
+        assert_eq!(re.anchors, orig.anchors);
+        assert_eq!(re.prop_metas.len(), orig.prop_metas.len());
+        for (a, b) in re.prop_metas.iter().zip(&orig.prop_metas) {
+            assert_eq!(a.textures, b.textures, "prop textures");
+            assert_eq!(a.raw[..24], b.raw[..24]);
+            assert_eq!(a.raw[40..], b.raw[40..]);
+            assert_eq!((a.anchor(), a.prop_id()), (b.anchor(), b.prop_id()));
+        }
+        // How much of CComponentInfo / CPedPropMetaData differs from real data?
+        let ci_diff = re.comp_infos.iter().zip(&orig.comp_infos).filter(|(a, b)| a != b).count();
+        let pm_diff = re.prop_metas.iter().zip(&orig.prop_metas).filter(|(a, b)| a.raw != b.raw).count();
+        eprintln!("{}: rebuilt; compInfo differs {ci_diff}/{}, propMeta raw differs {pm_diff}", p.display(), re.comp_infos.len());
+        if let Some((a, b)) = re.comp_infos.iter().zip(&orig.comp_infos).find(|(a, b)| a != b) {
+            eprintln!("  built {:02X?}\n  real  {:02X?}", a, b);
+        }
+        if let Some((a, b)) = re.prop_metas.iter().zip(&orig.prop_metas).find(|(a, b)| a.raw != b.raw) {
+            eprintln!("  built {:02X?}\n  real  {:02X?}", a.raw, b.raw);
+        }
+    }
+}

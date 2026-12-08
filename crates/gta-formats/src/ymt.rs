@@ -137,6 +137,24 @@ impl PedVariationInfo {
         Self::from_meta(Meta::parse(bytes)?)
     }
 
+    /// A new, empty ped variation file for the collection `dlc_name`
+    /// (e.g. `mp_m_mypack`). Schema from [`crate::ymt_schema`].
+    pub fn new_empty(dlc_name: &str) -> Result<Self, MetaError> {
+        let mut root = [0u8; ROOT_SIZE];
+        // bHasTexVariations, bHasDrawblVariations (as in tool-generated files)
+        root[0] = 1;
+        root[1] = 1;
+        root[4..16].fill(255);
+        root[104..108].copy_from_slice(&crate::meta::joaat(dlc_name).to_le_bytes());
+        let meta = Meta::from_schema(
+            crate::ymt_schema::ped_variation_prefix(),
+            dlc_name,
+            0,
+            vec![Block { struct_hash: H_PED_VARIATION_INFO, data: root.to_vec() }],
+        )?;
+        Self::from_meta(meta)
+    }
+
     pub fn from_meta(meta: Meta) -> Result<Self, MetaError> {
         for (h, size) in [
             (H_PED_VARIATION_INFO, ROOT_SIZE),
@@ -293,7 +311,12 @@ impl PedVariationInfo {
 
         // CComponentInfo: copy an existing entry as template (keeps audio id etc.).
         let template = self.comp_infos.iter().rev().find(|c| c[44] == component_id).or(self.comp_infos.last()).copied();
-        let mut info = template.unwrap_or([0u8; COMP_INFO_SIZE]);
+        let mut info = template.unwrap_or_else(|| {
+            // pedXml_audioID = joaat("none"), as in tool-generated files
+            let mut i = [0u8; COMP_INFO_SIZE];
+            i[0..4].copy_from_slice(&crate::meta::joaat("none").to_le_bytes());
+            i
+        });
         if template.is_some() {
             // Reset per-drawable data, keep audio id (0..8).
             info[8..44].fill(0);
@@ -330,6 +353,10 @@ impl PedVariationInfo {
                 pos
             }
         };
+        if self.prop_metas.len() >= MAX_INDEX {
+            // numAvailProps is a single byte.
+            return Err(MetaError::Unsupported(format!("collection already has {} props (limit {MAX_INDEX})", self.prop_metas.len())));
+        }
         let index = self.anchors[ai].props.len();
         if index >= MAX_INDEX {
             return Err(MetaError::Unsupported(format!("anchor {anchor_id} already has {index} props")));
@@ -588,6 +615,82 @@ mod tests {
     <Item><propMask value="1" /><aTexData><Item><texId value="0" /></Item></aTexData>
       <clothData><ownsCloth value="false" /></clothData></Item>
   </aDrawblData3></Item></aComponentData3></CPedVariationInfo>"#;
+
+    #[test]
+    fn new_empty_roundtrip() {
+        let y = PedVariationInfo::new_empty("mp_m_testpack").unwrap();
+        let bytes = y.to_bytes().unwrap();
+        let re = PedVariationInfo::parse(&bytes).unwrap();
+        assert_eq!(re.dlc_name(), "mp_m_testpack");
+        assert_eq!(re.dlc_name_hash(), crate::meta::joaat("mp_m_testpack"));
+        assert!(re.components.is_empty() && re.prop_metas.is_empty());
+        assert_eq!(re.avail_comp, [255; 12]);
+    }
+
+    #[test]
+    fn build_from_scratch() {
+        let mut y = PedVariationInfo::new_empty("mp_f_built").unwrap();
+        assert_eq!(y.add_drawable(11, &[0, 0, 1], 1, false).unwrap(), 0);
+        assert_eq!(y.add_drawable(4, &[0], 1, true).unwrap(), 0);
+        assert_eq!(y.add_drawable(11, &[0], 17, false).unwrap(), 1);
+        assert_eq!(y.add_prop(0, 2).unwrap(), 0);
+        assert_eq!(y.add_prop(1, 1).unwrap(), 0);
+        assert_eq!(y.add_prop(0, 1).unwrap(), 1);
+        assert_eq!(y.add_textures(4, 0, &[1]).unwrap(), 1);
+        assert_eq!(y.add_prop_textures(1, 0, 2).unwrap(), 1);
+        let re = PedVariationInfo::parse(&y.to_bytes().unwrap()).unwrap();
+        // availComp: lowr (4) -> 0, jbib (11) -> 1
+        assert_eq!(re.avail_comp[4], 0);
+        assert_eq!(re.avail_comp[11], 1);
+        assert_eq!(re.drawable_count(11), 2);
+        assert_eq!(re.drawable(11, 0).unwrap().textures.iter().map(|t| t[0]).collect::<Vec<_>>(), vec![0, 0, 1]);
+        assert_eq!(re.drawable(11, 1).unwrap().prop_mask(), 17);
+        assert!(re.drawable(4, 0).unwrap().owns_cloth());
+        assert_eq!(re.drawable(4, 0).unwrap().textures.len(), 2);
+        // numAvailTex per component (byte at 0 of CPVComponentData)
+        assert_eq!(re.components[1].raw[0], 4);
+        // compInfos sorted (comp, drawable)
+        let keys: Vec<(u8, u8)> = re.comp_infos.iter().map(|c| (c[44], c[45])).collect();
+        assert_eq!(keys, vec![(4, 0), (11, 0), (11, 1)]);
+        // props
+        assert_eq!(re.root[64], 3);
+        assert_eq!(re.prop_count(0), 2);
+        assert_eq!(re.prop_texture_count(0, 0), Some(2));
+        assert_eq!(re.prop_texture_count(1, 0), Some(3));
+        let anchors: Vec<(u32, Vec<u8>)> = re.anchors.iter().map(|a| (a.anchor_id(), a.props.clone())).collect();
+        assert_eq!(anchors, vec![(0, vec![2, 1]), (1, vec![3])]);
+        let pm: Vec<(u8, u8)> = re.prop_metas.iter().map(|m| (m.anchor(), m.prop_id())).collect();
+        assert_eq!(pm, vec![(0, 0), (0, 1), (1, 0)]);
+        // prop texture texIds count up
+        let ids: Vec<u8> = re.prop_metas[2].textures.iter().map(|t| t[8]).collect();
+        assert_eq!(ids, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn limits() {
+        let mut y = PedVariationInfo::new_empty("mp_m_limits").unwrap();
+        for i in 0..255 {
+            assert_eq!(y.add_drawable(1, &[0], 1, false).unwrap(), i);
+        }
+        assert!(y.add_drawable(1, &[0], 1, false).is_err(), "256th drawable");
+        assert!(y.add_drawable(2, &[0; 27], 1, false).is_err(), "27 textures");
+        assert!(y.add_drawable(12, &[0], 1, false).is_err(), "component 12");
+        assert!(y.add_textures(1, 0, &[0; 26]).is_err(), "1 + 26 textures");
+        assert_eq!(y.add_textures(1, 0, &[0; 25]).unwrap(), 1);
+        let re = PedVariationInfo::parse(&y.to_bytes().unwrap()).unwrap();
+        assert_eq!(re.drawable_count(1), 255);
+        assert_eq!(re.drawable(1, 0).unwrap().textures.len(), 26);
+    }
+
+    #[test]
+    fn rejects_garbage() {
+        assert!(PedVariationInfo::parse(b"").is_err());
+        assert!(PedVariationInfo::parse(&[0u8; 64]).is_err());
+        let good = PedVariationInfo::new_empty("mp_m_x").unwrap().to_bytes().unwrap();
+        for cut in [16, 20, good.len() / 2] {
+            assert!(PedVariationInfo::parse(&good[..cut]).is_err(), "truncated at {cut}");
+        }
+    }
 
     #[test]
     fn xml_drawables() {

@@ -21,5 +21,6 @@ pub mod rsc7;
 pub mod texture_format;
 pub mod ytd;
 pub mod ymt;
+pub mod ymt_schema;
 
 pub use texture_format::TextureFormat;
