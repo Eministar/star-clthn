@@ -375,6 +375,67 @@ export interface ConvertedFile {
   error: string | null;
 }
 
+// ---- variants / transactional changes
+
+export interface VariantTarget {
+  ymtPath: string;
+  kind: "component" | "prop";
+  slotIndex: number;
+  drawable: number;
+}
+export interface VariantEntry {
+  letter: string;
+  index: number;
+  race: string | null;
+  file: string | null;
+  size: number;
+  width: number;
+  height: number;
+  format: string;
+  label: string | null;
+}
+export interface VariantInfo {
+  target: VariantTarget;
+  gender: "male" | "female";
+  ped: string;
+  collection: string;
+  resourceRoot: string;
+  slotCode: string;
+  variants: VariantEntry[];
+  free: number;
+  shopMeta: string | null;
+  problems: string[];
+}
+export type VariantSource = { type: "existing"; letter: string } | { type: "file"; path: string };
+export interface VariantRequest {
+  target: VariantTarget;
+  items: VariantSource[];
+}
+export interface FileOp {
+  op: "create" | "modify" | "copy" | "move" | "delete";
+  path?: string;
+  from?: string;
+  to?: string;
+  size: number;
+}
+export interface VariantPlan {
+  request: VariantRequest;
+  info: VariantInfo;
+  rows: { letter: string; action: "keep" | "move" | "copy" | "new"; from: string; race: string | null; fileName: string }[];
+  indexChanges: { old: string; new: string | null }[];
+  ops: FileOp[];
+  warnings: string[];
+  errors: string[];
+}
+export interface ChangeHistoryEntry {
+  backupDir: string;
+  createdAt: string;
+  title: string;
+  kind: string;
+  ops: number;
+  completed: boolean;
+}
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   getSettings: () => invoke<Settings>("get_settings"),
@@ -450,6 +511,13 @@ export const api = {
   exportReport: (path: string) => invoke<void>("export_report", { path }),
   fixHistory: () => invoke<FixHistoryEntry[]>("fix_history"),
   startUndoFixes: (backupDir: string) => invoke<number>("start_undo_fixes", { backupDir }),
+  variantTargetForItem: (itemId: number) => invoke<VariantTarget>("variant_target_for_item", { itemId }),
+  variantInfo: (target: VariantTarget) => invoke<VariantInfo>("variant_info", { target }),
+  planVariants: (request: VariantRequest) => invoke<VariantPlan>("plan_variants", { request }),
+  startVariants: (plan: VariantPlan, labels: (string | null)[]) => invoke<number>("start_variants", { plan, labels }),
+  setVariantLabels: (target: VariantTarget, labels: (string | null)[]) => invoke<void>("set_variant_labels", { target, labels }),
+  changeHistory: (kind?: string) => invoke<ChangeHistoryEntry[]>("change_history", { kind: kind ?? null }),
+  startUndoChange: (backupDir: string) => invoke<number>("start_undo_change", { backupDir }),
   undoMerge: (backupDir: string) => invoke<{ removed: number; keptModified: string[] }>("undo_merge", { backupDir }),
 };
 

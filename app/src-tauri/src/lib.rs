@@ -168,6 +168,41 @@ fn start_undo_fixes(s: State<AppState>, backup_dir: String) -> Res<u64> {
 }
 
 #[tauri::command]
+fn variant_target_for_item(s: State<AppState>, item_id: i64) -> Res<Value> {
+    json(s.engine.variant_target_for_item(item_id))
+}
+
+#[tauri::command]
+async fn variant_info(s: State<'_, AppState>, target: clothing_core::variants::VariantTarget) -> Res<Value> {
+    json(s.engine.variant_info(&target))
+}
+
+#[tauri::command]
+async fn plan_variants(s: State<'_, AppState>, request: clothing_core::variants::VariantRequest) -> Res<Value> {
+    json(s.engine.plan_variants(&request))
+}
+
+#[tauri::command]
+fn start_variants(s: State<AppState>, plan: clothing_core::variants::VariantPlan, labels: Vec<Option<String>>) -> Res<u64> {
+    map(s.engine.start_variants(plan, labels))
+}
+
+#[tauri::command]
+fn set_variant_labels(s: State<AppState>, target: clothing_core::variants::VariantTarget, labels: Vec<Option<String>>) -> Res<()> {
+    map(s.engine.set_variant_labels(&target, &labels))
+}
+
+#[tauri::command]
+fn change_history(s: State<AppState>, kind: Option<String>) -> Res<Value> {
+    json(Ok(s.engine.change_history(kind.as_deref())))
+}
+
+#[tauri::command]
+fn start_undo_change(s: State<AppState>, backup_dir: String) -> Res<u64> {
+    map(s.engine.start_undo_change(&backup_dir))
+}
+
+#[tauri::command]
 fn start_validation(s: State<AppState>) -> Res<u64> {
     map(s.engine.start_validation())
 }
@@ -468,6 +503,13 @@ pub fn run() {
             start_fixes,
             fix_history,
             start_undo_fixes,
+            variant_target_for_item,
+            variant_info,
+            plan_variants,
+            start_variants,
+            set_variant_labels,
+            change_history,
+            start_undo_change,
             export_report,
             watch_status
         ])

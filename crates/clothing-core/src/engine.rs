@@ -459,7 +459,7 @@ impl Engine {
     }
 
     fn ensure_no_index_job(&self) -> Result<()> {
-        if ["import", "validate", "fix"].iter().any(|k| self.jobs.any_running(k)) {
+        if ["import", "validate", "fix", "variants", "change"].iter().any(|k| self.jobs.any_running(k)) {
             return Err(CoreError::Invalid("an import, validation or fix is already running".into()));
         }
         Ok(())
@@ -511,6 +511,187 @@ impl Engine {
             }
             Ok(serde_json::json!({ "undo": undo }))
         }))
+    }
+
+    // ---- transactional changes (variants, explorer, splitting) -----------
+
+    pub fn change_backup_root(&self) -> PathBuf {
+        self.paths.data_dir.join("changes")
+    }
+
+    /// Changes that can still be undone, newest first.
+    pub fn change_history(&self, kind: Option<&str>) -> Vec<crate::txn::TxnHistoryEntry> {
+        crate::txn::history(&self.change_backup_root(), kind)
+    }
+
+    /// Source roots of the current project affected by changes below `roots`.
+    fn affected_sources(&self, roots: &[String]) -> Vec<PathBuf> {
+        let Ok(p) = self.current() else { return Vec::new() };
+        let Ok(conn) = p.conn() else { return Vec::new() };
+        let sources: Vec<String> = catalog::list_sources(&conn).map(|v| v.into_iter().map(|s| s.root_path).collect()).unwrap_or_default();
+        let mut out: Vec<PathBuf> = Vec::new();
+        for s in sources {
+            let sp = PathBuf::from(&s);
+            if roots.iter().any(|r| Path::new(r).starts_with(&sp) || sp.starts_with(r)) && !out.contains(&sp) {
+                out.push(sp);
+            }
+        }
+        out
+    }
+
+    /// Run a transactional change as job `kind`, then re-import and validate
+    /// the affected project sources. `after` runs on success (e.g. labels).
+    fn spawn_change<F, A>(&self, kind: &'static str, title: &str, run: F, after: A) -> Result<u64>
+    where
+        F: FnOnce(&Path, &crate::jobs::JobCtx) -> Result<crate::txn::TxnResult> + Send + 'static,
+        A: FnOnce(Option<&Project>, &crate::txn::TxnResult) + Send + 'static,
+    {
+        self.ensure_no_index_job()?;
+        let root = self.change_backup_root();
+        let project = self.current().ok();
+        let s = self.settings();
+        let (workers, opts) = (s.effective_workers(), ValidationOptions { max_texture_size: s.max_texture_size });
+        let sources: Vec<String> =
+            project.as_ref().and_then(|p| p.conn().ok()).and_then(|c| catalog::list_sources(&c).ok()).unwrap_or_default().into_iter().map(|s| s.root_path).collect();
+        Ok(self.jobs.spawn(kind, title, move |ctx| {
+            let result = run(&root, ctx)?;
+            after(project.as_deref(), &result);
+            let mut validation = None;
+            if let Some(p) = &project {
+                let touched: Vec<PathBuf> = sources
+                    .iter()
+                    .map(PathBuf::from)
+                    .filter(|sp| result.roots.iter().any(|r| Path::new(r).starts_with(sp) || sp.starts_with(r)))
+                    .collect();
+                if !touched.is_empty() {
+                    let inner = crate::jobs::JobCtx::detached();
+                    import::import_paths(p, &touched, workers, &inner)?;
+                    validation = Some(validate::validate_project(p, &opts, &inner)?);
+                }
+            }
+            Ok(serde_json::json!({ "change": result, "validation": validation }))
+        }))
+    }
+
+    /// Undo a transactional change (as a job: restore, re-import, validate).
+    pub fn start_undo_change(&self, backup_dir: &str) -> Result<u64> {
+        let dir = PathBuf::from(backup_dir);
+        if !dir.starts_with(self.change_backup_root()) {
+            return Err(CoreError::Invalid("not a change backup folder".into()));
+        }
+        let m = crate::txn::read_manifest(&dir)?;
+        let _ = self.affected_sources(&m.roots);
+        self.ensure_no_index_job()?;
+        let project = self.current().ok();
+        let s = self.settings();
+        let (workers, opts) = (s.effective_workers(), ValidationOptions { max_texture_size: s.max_texture_size });
+        let sources: Vec<String> =
+            project.as_ref().and_then(|p| p.conn().ok()).and_then(|c| catalog::list_sources(&c).ok()).unwrap_or_default().into_iter().map(|s| s.root_path).collect();
+        Ok(self.jobs.spawn("change", "Änderung rückgängig", move |_ctx| {
+            let undo = crate::txn::undo(&dir)?;
+            if let (Some(p), Some(before)) = (&project, m.extra.get("labelsBefore")) {
+                if let (Ok(t), Ok(labels)) = (
+                    serde_json::from_value::<crate::variants::VariantTarget>(m.extra["target"].clone()),
+                    serde_json::from_value::<Vec<Option<String>>>(before.clone()),
+                ) {
+                    let _ = write_labels(p, &t, &labels);
+                }
+            }
+            if let Some(p) = &project {
+                let touched: Vec<PathBuf> =
+                    sources.iter().map(PathBuf::from).filter(|sp| undo.roots.iter().any(|r| Path::new(r).starts_with(sp) || sp.starts_with(r))).collect();
+                if !touched.is_empty() {
+                    let inner = crate::jobs::JobCtx::detached();
+                    import::import_paths(p, &touched, workers, &inner)?;
+                    validate::validate_project(p, &opts, &inner)?;
+                }
+            }
+            Ok(serde_json::json!({ "undo": undo }))
+        }))
+    }
+
+    // ---- variants --------------------------------------------------------
+
+    /// YMT + slot of a catalog item, for the variant editor.
+    pub fn variant_target_for_item(&self, item_id: i64) -> Result<crate::variants::VariantTarget> {
+        let p = self.current()?;
+        let conn = p.conn()?;
+        let d = catalog::get_item(&conn, item_id)?;
+        let i = &d.item;
+        let gender = i.gender.as_deref().ok_or_else(|| CoreError::Invalid("Geschlecht des Teils unbekannt".into()))?;
+        let ped = if i.ped.is_empty() {
+            if gender == "female" { "mp_f_freemode_01" } else { "mp_m_freemode_01" }.to_string()
+        } else {
+            i.ped.clone()
+        };
+        if i.collection.is_empty() {
+            return Err(CoreError::Invalid("Das Teil gehört zu keiner Sammlung (kein Addon-Pack) – Varianten lassen sich nur in Packs mit YMT verwalten.".into()));
+        }
+        let want = format!("{ped}_{}.ymt", i.collection).to_lowercase();
+        let ymt: Option<String> = conn
+            .query_row(
+                "SELECT abs_path FROM files WHERE source_id = ?1 AND lower(file_name) = ?2 ORDER BY length(abs_path) LIMIT 1",
+                rusqlite::params![i.source_id, want],
+                |r| r.get(0),
+            )
+            .ok();
+        let ymt = ymt.ok_or_else(|| CoreError::NotFound(format!("{want} im Pack")))?;
+        let kind = if i.kind == "prop" { gta_formats::naming::SlotKind::Prop } else { gta_formats::naming::SlotKind::Component };
+        Ok(crate::variants::VariantTarget { ymt_path: ymt, kind, slot_index: i.slot_index as u8, drawable: i.drawable as usize })
+    }
+
+    /// Current variants (with display names stored in the project).
+    pub fn variant_info(&self, target: &crate::variants::VariantTarget) -> Result<crate::variants::VariantInfo> {
+        let mut info = crate::variants::variant_info(target)?;
+        if let Ok(p) = self.current() {
+            let labels = read_labels(&p, target)?;
+            for v in &mut info.variants {
+                v.label = labels.get(&v.letter).cloned();
+            }
+        }
+        Ok(info)
+    }
+
+    pub fn plan_variants(&self, req: &crate::variants::VariantRequest) -> Result<crate::variants::VariantPlan> {
+        let mut plan = crate::variants::plan(req)?.0;
+        if let Ok(p) = self.current() {
+            let labels = read_labels(&p, &req.target)?;
+            for v in &mut plan.info.variants {
+                v.label = labels.get(&v.letter).cloned();
+            }
+        }
+        Ok(plan)
+    }
+
+    /// Save display names only (no file change).
+    pub fn set_variant_labels(&self, target: &crate::variants::VariantTarget, labels: &[Option<String>]) -> Result<()> {
+        write_labels(&*self.current()?, target, labels)
+    }
+
+    /// Execute a variant plan. `labels` are the display names of the new
+    /// variants (same order as the request).
+    pub fn start_variants(&self, plan: crate::variants::VariantPlan, labels: Vec<Option<String>>) -> Result<u64> {
+        let before: Vec<Option<String>> = plan.info.variants.iter().map(|v| v.label.clone()).collect();
+        let before = match self.current() {
+            Ok(p) => {
+                let l = read_labels(&p, &plan.request.target)?;
+                plan.info.variants.iter().map(|v| l.get(&v.letter).cloned()).collect()
+            }
+            Err(_) => before,
+        };
+        let extra = serde_json::json!({ "target": plan.request.target, "labelsBefore": before, "labelsAfter": labels });
+        let target = plan.request.target.clone();
+        let title = format!("Varianten {} {:03}", plan.info.slot_code, plan.info.target.drawable);
+        self.spawn_change(
+            "variants",
+            &title,
+            move |root, ctx| crate::variants::execute(&plan, extra, root, ctx),
+            move |p, _| {
+                if let Some(p) = p {
+                    let _ = write_labels(p, &target, &labels);
+                }
+            },
+        )
     }
 
     // ---- merge (works on folders, no project needed) ---------------------
@@ -580,4 +761,44 @@ impl Engine {
         }
         merge::undo_merge(&p)
     }
+}
+
+fn label_key(t: &crate::variants::VariantTarget) -> (String, &'static str) {
+    (crate::txn::key(&t.ymt_path), t.kind.as_str())
+}
+
+fn read_labels(p: &Project, t: &crate::variants::VariantTarget) -> Result<std::collections::HashMap<char, String>> {
+    let conn = p.conn()?;
+    let (k, kind) = label_key(t);
+    let mut st = conn.prepare("SELECT letter, label FROM variant_labels WHERE ymt_key = ?1 AND kind = ?2 AND slot_index = ?3 AND drawable = ?4")?;
+    let rows = st.query_map(rusqlite::params![k, kind, t.slot_index, t.drawable as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut m = std::collections::HashMap::new();
+    for r in rows {
+        let (l, label) = r?;
+        if let Some(c) = l.chars().next() {
+            m.insert(c, label);
+        }
+    }
+    Ok(m)
+}
+
+/// Replace the display names of one drawable (`labels[i]` = variant `a + i`).
+fn write_labels(p: &Project, t: &crate::variants::VariantTarget, labels: &[Option<String>]) -> Result<()> {
+    let conn = p.conn()?;
+    let (k, kind) = label_key(t);
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "DELETE FROM variant_labels WHERE ymt_key = ?1 AND kind = ?2 AND slot_index = ?3 AND drawable = ?4",
+        rusqlite::params![k, kind, t.slot_index, t.drawable as i64],
+    )?;
+    for (i, l) in labels.iter().enumerate() {
+        if let Some(l) = l.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+            tx.execute(
+                "INSERT INTO variant_labels(ymt_key, kind, slot_index, drawable, letter, label) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+                rusqlite::params![k, kind, t.slot_index, t.drawable as i64, ((b'a' + i as u8) as char).to_string(), l],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
 }

@@ -23,6 +23,7 @@ import { useApp } from "../state";
 import { NoProject, PageTitle, SeverityIcon } from "../components/common";
 import { usePagedRows, VirtualList } from "../components/VirtualList";
 import { showNativeMenu } from "../components/contextMenu";
+import { VariantEditor } from "./Variants";
 
 const COMPONENT_SLOTS = ["head", "berd", "hair", "uppr", "lowr", "hand", "feet", "teef", "accs", "task", "decl", "jbib"];
 const PROP_SLOTS = ["p_head", "p_eyes", "p_ears", "p_mouth", "p_lhand", "p_rhand", "p_lwrist", "p_rwrist", "p_hip", "p_lfoot", "p_rfoot", "ph_lhand", "ph_rhand"];
@@ -193,6 +194,7 @@ function ItemPanel({ id }: { id: number }) {
   const app = useApp();
   const [d, setD] = useState<ItemDetail | null>(null);
   const [label, setLabel] = useState("");
+  const [variantsOpen, setVariantsOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -316,10 +318,16 @@ function ItemPanel({ id }: { id: number }) {
           </div>
         );
       })}
-      <div className="muted" style={{ fontSize: 12, marginTop: 8, display: "flex", gap: 6 }}>
-        <Info16Regular style={{ flexShrink: 0, marginTop: 2 }} />
-        {t("clothing.editingSoon")}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+        <Button icon={<Image20Regular />} disabled={!i.collection} onClick={() => setVariantsOpen(true)}>
+          {t("variants.edit")}
+        </Button>
+        <span className="muted" style={{ fontSize: 12, display: "flex", gap: 6 }}>
+          <Info16Regular style={{ flexShrink: 0, marginTop: 2 }} />
+          {t("clothing.editingSoon")}
+        </span>
       </div>
+      {variantsOpen && <VariantEditor itemId={i.id} name={itemName(i)} open={variantsOpen} onClose={() => setVariantsOpen(false)} />}
 
       <Accordion collapsible style={{ marginTop: 16 }}>
         <AccordionItem value="adv">

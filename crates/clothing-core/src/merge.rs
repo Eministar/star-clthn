@@ -279,7 +279,7 @@ fn hash(b: &[u8]) -> String {
 
 // ---------------------------------------------------------------- targets
 
-fn parse_ymt_name(file_name: &str) -> Option<(Gender, String, String)> {
+pub(crate) fn parse_ymt_name(file_name: &str) -> Option<(Gender, String, String)> {
     let stem = file_name.to_ascii_lowercase();
     let stem = stem.strip_suffix(".ymt")?;
     for g in [Gender::Male, Gender::Female] {
