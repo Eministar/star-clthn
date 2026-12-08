@@ -52,7 +52,11 @@ pub enum TextureChange {
     /// Lossless: append mip maps, level 0 unchanged.
     AddMipmaps,
     /// Decode and encode again (lossy).
-    Reencode { format: TextureFormat, max_edge: u32, power_of_two: bool },
+    Reencode {
+        format: TextureFormat,
+        max_edge: u32,
+        power_of_two: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -120,17 +124,31 @@ fn is_pow2(v: u32) -> bool {
 }
 
 /// Decide the change for one texture from the issues that apply at `level`.
-fn decide(t: &TexRow, codes: &[String], level: FixLevel, max_size: u32) -> std::result::Result<(TextureChange, Vec<String>), String> {
-    let active: Vec<String> = codes.iter().filter(|c| fix_level_for(c).is_some_and(|l| l <= level)).cloned().collect();
+fn decide(
+    t: &TexRow,
+    codes: &[String],
+    level: FixLevel,
+    max_size: u32,
+) -> std::result::Result<(TextureChange, Vec<String>), String> {
+    let active: Vec<String> = codes
+        .iter()
+        .filter(|c| fix_level_for(c).is_some_and(|l| l <= level))
+        .cloned()
+        .collect();
     if active.is_empty() {
         return Err("level".into());
     }
     let only_mips = active.iter().all(|c| c == "MISSING_MIPMAPS");
     if only_mips {
         if !texture_tools::can_encode(t.format) {
-            return Err(format!("Format {} kann nicht erweitert werden", t.format_name));
+            return Err(format!(
+                "Format {} kann nicht erweitert werden",
+                t.format_name
+            ));
         }
-        if t.format.is_block_compressed() && (!t.width.is_multiple_of(4) || !t.height.is_multiple_of(4)) {
+        if t.format.is_block_compressed()
+            && (!t.width.is_multiple_of(4) || !t.height.is_multiple_of(4))
+        {
             return Err("Größe ist kein Vielfaches von 4".into());
         }
         return Ok((TextureChange::AddMipmaps, active));
@@ -141,12 +159,26 @@ fn decide(t: &TexRow, codes: &[String], level: FixLevel, max_size: u32) -> std::
     } else if texture_tools::can_encode(t.format) {
         t.format
     } else {
-        return Err(format!("Format {} kann nicht neu kodiert werden", t.format_name));
+        return Err(format!(
+            "Format {} kann nicht neu kodiert werden",
+            t.format_name
+        ));
     };
     let edge = t.width.max(t.height);
-    let max_edge = if has("OVERSIZED_TEXTURE") { max_size.min(edge) } else { edge.next_power_of_two().max(4) };
+    let max_edge = if has("OVERSIZED_TEXTURE") {
+        max_size.min(edge)
+    } else {
+        edge.next_power_of_two().max(4)
+    };
     let power_of_two = has("NPOT_TEXTURE") || (is_pow2(t.width) && is_pow2(t.height));
-    Ok((TextureChange::Reencode { format, max_edge, power_of_two }, active))
+    Ok((
+        TextureChange::Reencode {
+            format,
+            max_edge,
+            power_of_two,
+        },
+        active,
+    ))
 }
 
 fn result_text(t: &TexRow, change: &TextureChange) -> String {
@@ -155,7 +187,11 @@ fn result_text(t: &TexRow, change: &TextureChange) -> String {
             let l = texture_tools::mip_levels(t.width, t.height, t.format, true);
             format!("{}×{} {}, {l} Mips", t.width, t.height, t.format_name)
         }
-        TextureChange::Reencode { format, max_edge, power_of_two } => {
+        TextureChange::Reencode {
+            format,
+            max_edge,
+            power_of_two,
+        } => {
             let (w, h) = texture_tools::target_size(t.width, t.height, *max_edge, *power_of_two);
             let l = texture_tools::mip_levels(w, h, *format, true);
             format!("{w}×{h} {}, {l} Mips", format.name())
@@ -166,8 +202,9 @@ fn result_text(t: &TexRow, change: &TextureChange) -> String {
 /// Build a fix plan from the stored validation results. Changes nothing.
 pub fn plan_fixes(conn: &Connection, level: FixLevel, max_texture_size: u32) -> Result<FixPlan> {
     let mut st = conn.prepare("SELECT code, params, file_ids FROM issues")?;
-    let rows: Vec<(String, String, String)> =
-        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<std::result::Result<_, _>>()?;
+    let rows: Vec<(String, String, String)> = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<std::result::Result<_, _>>()?;
 
     // file -> texture -> codes ; file -> canonical name
     let mut tex_issues: BTreeMap<i64, BTreeMap<String, Vec<String>>> = BTreeMap::new();
@@ -178,15 +215,26 @@ pub fn plan_fixes(conn: &Connection, level: FixLevel, max_texture_size: u32) -> 
         let ids: Vec<i64> = serde_json::from_str(&file_ids).unwrap_or_default();
         match fix_level_for(&code) {
             None => *not_fixed.entry((code, "manual".into())).or_default() += 1,
-            Some(l) if l > level && code == "NON_CANONICAL_NAME" => *not_fixed.entry((code, "level".into())).or_default() += 1,
+            Some(l) if l > level && code == "NON_CANONICAL_NAME" => {
+                *not_fixed.entry((code, "level".into())).or_default() += 1
+            }
             Some(_) if code == "NON_CANONICAL_NAME" => {
-                if let (Some(&id), Some(exp)) = (ids.first(), params.get("expected").and_then(|v| v.as_str())) {
+                if let (Some(&id), Some(exp)) =
+                    (ids.first(), params.get("expected").and_then(|v| v.as_str()))
+                {
                     renames.insert(id, exp.to_string());
                 }
             }
             Some(_) => {
-                if let (Some(&id), Some(tex)) = (ids.first(), params.get("texture").and_then(|v| v.as_str())) {
-                    tex_issues.entry(id).or_default().entry(tex.to_string()).or_default().push(code);
+                if let (Some(&id), Some(tex)) =
+                    (ids.first(), params.get("texture").and_then(|v| v.as_str()))
+                {
+                    tex_issues
+                        .entry(id)
+                        .or_default()
+                        .entry(tex.to_string())
+                        .or_default()
+                        .push(code);
                 }
             }
         }
@@ -202,7 +250,13 @@ pub fn plan_fixes(conn: &Connection, level: FixLevel, max_texture_size: u32) -> 
     let mut actions = Vec::new();
     for id in file_ids {
         let Ok((path, file_name, size, mtime, root)) = fst.query_row([id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, String>(4)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, String>(4)?,
+            ))
         }) else {
             continue;
         };
@@ -211,13 +265,21 @@ pub fn plan_fixes(conn: &Connection, level: FixLevel, max_texture_size: u32) -> 
                 let f: String = r.get(3)?;
                 Ok((
                     r.get::<_, String>(0)?,
-                    TexRow { width: r.get(1)?, height: r.get(2)?, format: TextureFormat::from_raw(r.get::<_, i64>(5)? as u32), format_name: f, levels: r.get(4)? },
+                    TexRow {
+                        width: r.get(1)?,
+                        height: r.get(2)?,
+                        format: TextureFormat::from_raw(r.get::<_, i64>(5)? as u32),
+                        format_name: f,
+                        levels: r.get(4)?,
+                    },
                 ))
             })?
             .collect::<std::result::Result<_, _>>()?;
         let mut textures = Vec::new();
         for (name, codes) in tex_issues.remove(&id).unwrap_or_default() {
-            let Some(t) = texrows.get(&name) else { continue };
+            let Some(t) = texrows.get(&name) else {
+                continue;
+            };
             match decide(t, &codes, level, max_texture_size) {
                 Ok((change, issues)) => {
                     let lossy = change != TextureChange::AddMipmaps;
@@ -249,15 +311,36 @@ pub fn plan_fixes(conn: &Connection, level: FixLevel, max_texture_size: u32) -> 
             continue;
         }
         let lossy = textures.iter().any(|t| t.lossy);
-        actions.push(FixAction { file_id: id, path, file_name, source_root: root, size, mtime, textures, rename_to, lossy });
+        actions.push(FixAction {
+            file_id: id,
+            path,
+            file_name,
+            source_root: root,
+            size,
+            mtime,
+            textures,
+            rename_to,
+            lossy,
+        });
     }
-    let not_fixed = not_fixed.into_iter().map(|((code, reason), count)| NotFixed { code, count, reason }).collect();
+    let not_fixed = not_fixed
+        .into_iter()
+        .map(|((code, reason), count)| NotFixed {
+            code,
+            count,
+            reason,
+        })
+        .collect();
     Ok(FixPlan {
         level,
         max_texture_size,
         texture_count: actions.iter().map(|a| a.textures.len()).sum(),
         rename_count: actions.iter().filter(|a| a.rename_to.is_some()).count(),
-        lossy_count: actions.iter().flat_map(|a| &a.textures).filter(|t| t.lossy).count(),
+        lossy_count: actions
+            .iter()
+            .flat_map(|a| &a.textures)
+            .filter(|t| t.lossy)
+            .count(),
         actions,
         not_fixed,
     })
@@ -327,14 +410,26 @@ fn mtime_ms(m: &std::fs::Metadata) -> i64 {
 /// Apply the texture fixes to a dictionary in memory.
 fn apply_textures(dict: &mut Dictionary, fixes: &[TextureFix]) -> Result<()> {
     for f in fixes {
-        let i = dict.find(&f.texture).ok_or_else(|| CoreError::NotFound(format!("Textur {}", f.texture)))?;
+        let i = dict
+            .find(&f.texture)
+            .ok_or_else(|| CoreError::NotFound(format!("Textur {}", f.texture)))?;
         let old = &dict.textures[i];
         let new = match &f.change {
             TextureChange::AddMipmaps => texture_tools::add_mipmaps(old)
                 .map_err(|e| CoreError::Invalid(e.to_string()))?
-                .ok_or_else(|| CoreError::Invalid(format!("{}: Mipmaps können nicht ergänzt werden", f.texture)))?,
-            TextureChange::Reencode { format, max_edge, power_of_two } => {
-                let img = texture_tools::decode(old, 0).map_err(|e| CoreError::Invalid(e.to_string()))?;
+                .ok_or_else(|| {
+                    CoreError::Invalid(format!(
+                        "{}: Mipmaps können nicht ergänzt werden",
+                        f.texture
+                    ))
+                })?,
+            TextureChange::Reencode {
+                format,
+                max_edge,
+                power_of_two,
+            } => {
+                let img =
+                    texture_tools::decode(old, 0).map_err(|e| CoreError::Invalid(e.to_string()))?;
                 let opts = EncodeOptions {
                     format: Some(*format),
                     max_edge: Some(*max_edge),
@@ -343,7 +438,8 @@ fn apply_textures(dict: &mut Dictionary, fixes: &[TextureFix]) -> Result<()> {
                     usage: old.usage(),
                     ..Default::default()
                 };
-                let (mut t, _) = texture_tools::encode(&img, &old.name, &opts).map_err(|e| CoreError::Invalid(e.to_string()))?;
+                let (mut t, _) = texture_tools::encode(&img, &old.name, &opts)
+                    .map_err(|e| CoreError::Invalid(e.to_string()))?;
                 t.name = old.name.clone();
                 t.name_bytes = old.name_bytes.clone();
                 t.raw = old.raw;
@@ -355,6 +451,45 @@ fn apply_textures(dict: &mut Dictionary, fixes: &[TextureFix]) -> Result<()> {
     Ok(())
 }
 
+/// Before/after preview of one planned texture fix (nothing is written).
+/// Returns PNG bytes of both and the PSNR of the result against the original.
+pub fn preview_texture_fix(
+    path: &Path,
+    fix: &TextureFix,
+    max_edge: u32,
+) -> Result<(Vec<u8>, Vec<u8>, f64)> {
+    let data = fsutil::read_limited(path, MAX_YTD_BYTES).map_err(|e| CoreError::io(path, e))?;
+    let dict = Dictionary::read(&data).map_err(|e| CoreError::Invalid(e.to_string()))?;
+    let i = dict
+        .find(&fix.texture)
+        .ok_or_else(|| CoreError::NotFound(format!("Textur {}", fix.texture)))?;
+    let mut after = dict.clone();
+    apply_textures(&mut after, std::slice::from_ref(fix))?;
+    let terr = |e: texture_tools::TexError| CoreError::Invalid(e.to_string());
+    let a = texture_tools::decode(&dict.textures[i], 0).map_err(terr)?;
+    let b = texture_tools::decode(&after.textures[i], 0).map_err(terr)?;
+    let b_cmp = if (a.width(), a.height()) == (b.width(), b.height()) {
+        b.clone()
+    } else {
+        image::imageops::resize(
+            &b,
+            a.width(),
+            a.height(),
+            image::imageops::FilterType::Triangle,
+        )
+    };
+    let psnr = texture_tools::psnr(&a, &b_cmp);
+    let pa = texture_tools::png_bytes(
+        &texture_tools::preview(&dict.textures[i], max_edge).map_err(terr)?,
+    )
+    .map_err(terr)?;
+    let pb = texture_tools::png_bytes(
+        &texture_tools::preview(&after.textures[i], max_edge).map_err(terr)?,
+    )
+    .map_err(terr)?;
+    Ok((pa, pb, psnr))
+}
+
 fn same_path_ignoring_case(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
@@ -363,9 +498,12 @@ fn fix_one(a: &FixAction, backup_dir: &Path, n: usize) -> Result<FixedFile> {
     let path = PathBuf::from(&a.path);
     let meta = std::fs::metadata(&path).map_err(|e| CoreError::io(&path, e))?;
     if meta.len() as i64 != a.size || mtime_ms(&meta) != a.mtime {
-        return Err(CoreError::Invalid("Datei wurde seit der Analyse verändert – bitte neu analysieren".into()));
+        return Err(CoreError::Invalid(
+            "Datei wurde seit der Analyse verändert – bitte neu analysieren".into(),
+        ));
     }
-    let original = fsutil::read_limited(&path, MAX_YTD_BYTES).map_err(|e| CoreError::io(&path, e))?;
+    let original =
+        fsutil::read_limited(&path, MAX_YTD_BYTES).map_err(|e| CoreError::io(&path, e))?;
     let before = hash(&original);
     let mut target = path.clone();
     if let Some(name) = &a.rename_to {
@@ -380,12 +518,17 @@ fn fix_one(a: &FixAction, backup_dir: &Path, n: usize) -> Result<FixedFile> {
     let mut written = original.clone();
     let mut backup_file = None;
     if !a.textures.is_empty() {
-        let mut dict = Dictionary::read(&original).map_err(|e| CoreError::Invalid(e.to_string()))?;
+        let mut dict =
+            Dictionary::read(&original).map_err(|e| CoreError::Invalid(e.to_string()))?;
         apply_textures(&mut dict, &a.textures)?;
-        let bytes = dict.write().map_err(|e| CoreError::Invalid(e.to_string()))?;
+        let bytes = dict
+            .write()
+            .map_err(|e| CoreError::Invalid(e.to_string()))?;
         let check = Dictionary::read(&bytes).map_err(|e| CoreError::Invalid(e.to_string()))?;
         if check.textures.len() != dict.textures.len() {
-            return Err(CoreError::Invalid("Selbsttest der YTD fehlgeschlagen".into()));
+            return Err(CoreError::Invalid(
+                "Selbsttest der YTD fehlgeschlagen".into(),
+            ));
         }
         let b = backup_dir.join(format!("{n:05}_{}", a.file_name));
         std::fs::copy(&path, &b).map_err(|e| CoreError::io(&b, e))?;
@@ -442,7 +585,10 @@ pub fn execute_fixes(plan: &FixPlan, backup_root: &Path, ctx: &JobCtx) -> Result
                     roots.push(a.source_root.clone());
                 }
             }
-            Err(e) => manifest.failed.push(FixFailure { path: a.path.clone(), error: e.to_string() }),
+            Err(e) => manifest.failed.push(FixFailure {
+                path: a.path.clone(),
+                error: e.to_string(),
+            }),
         }
         // after every file so an interrupted run can still be undone
         fsutil::write_json_atomic(&dir.join(MANIFEST), &manifest)?;
@@ -478,7 +624,9 @@ pub fn undo_fixes(backup_dir: &Path, project_roots: &[String]) -> Result<FixUndo
     let mpath = backup_dir.join(MANIFEST);
     let mut m: FixManifest = fsutil::read_json(&mpath)?;
     if m.undone_at.is_some() {
-        return Err(CoreError::Invalid("Diese Korrektur wurde bereits rückgängig gemacht.".into()));
+        return Err(CoreError::Invalid(
+            "Diese Korrektur wurde bereits rückgängig gemacht.".into(),
+        ));
     }
     let mut restored = 0;
     let mut skipped = Vec::new();
@@ -515,7 +663,11 @@ pub fn undo_fixes(backup_dir: &Path, project_roots: &[String]) -> Result<FixUndo
     }
     m.undone_at = Some(chrono::Local::now().to_rfc3339());
     fsutil::write_json_atomic(&mpath, &m)?;
-    Ok(FixUndoResult { restored, skipped, source_roots: roots })
+    Ok(FixUndoResult {
+        restored,
+        skipped,
+        source_roots: roots,
+    })
 }
 
 #[derive(Debug, Clone, Serialize)]

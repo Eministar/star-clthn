@@ -61,17 +61,25 @@ pub struct Meta {
 }
 
 fn rd_u16(b: &[u8], o: usize) -> Result<u16, MetaError> {
-    b.get(o..o + 2).map(|s| u16::from_le_bytes([s[0], s[1]])).ok_or(MetaError::OutOfBounds(o as u64))
+    b.get(o..o + 2)
+        .map(|s| u16::from_le_bytes([s[0], s[1]]))
+        .ok_or(MetaError::OutOfBounds(o as u64))
 }
 fn rd_u32(b: &[u8], o: usize) -> Result<u32, MetaError> {
-    b.get(o..o + 4).map(|s| u32::from_le_bytes(s.try_into().unwrap())).ok_or(MetaError::OutOfBounds(o as u64))
+    b.get(o..o + 4)
+        .map(|s| u32::from_le_bytes(s.try_into().unwrap()))
+        .ok_or(MetaError::OutOfBounds(o as u64))
 }
 fn rd_u64(b: &[u8], o: usize) -> Result<u64, MetaError> {
-    b.get(o..o + 8).map(|s| u64::from_le_bytes(s.try_into().unwrap())).ok_or(MetaError::OutOfBounds(o as u64))
+    b.get(o..o + 8)
+        .map(|s| u64::from_le_bytes(s.try_into().unwrap()))
+        .ok_or(MetaError::OutOfBounds(o as u64))
 }
 fn sys_off(ptr: u64) -> Result<usize, MetaError> {
     if ptr >> 28 != 5 {
-        return Err(MetaError::Unsupported(format!("pointer 0x{ptr:X} outside system segment")));
+        return Err(MetaError::Unsupported(format!(
+            "pointer 0x{ptr:X} outside system segment"
+        )));
     }
     Ok((ptr - SYSTEM_BASE) as usize)
 }
@@ -111,7 +119,9 @@ impl Meta {
             return Err(MetaError::Unsupported("encrypted strings section".into()));
         }
         if root_block == 0 || root_block > n_blocks {
-            return Err(MetaError::Unsupported(format!("root block index {root_block}")));
+            return Err(MetaError::Unsupported(format!(
+                "root block index {root_block}"
+            )));
         }
         let table = sys_off(blocks_ptr)?;
         let mut structs = Vec::with_capacity(n_structs);
@@ -119,7 +129,10 @@ impl Meta {
             let so = sys_off(structs_ptr)?;
             for i in 0..n_structs {
                 let b = so + i * 0x20;
-                structs.push(StructInfo { name_hash: rd_u32(s, b)?, size: rd_u32(s, b + 0x18)? });
+                structs.push(StructInfo {
+                    name_hash: rd_u32(s, b)?,
+                    size: rd_u32(s, b + 0x18)?,
+                });
             }
         }
         let mut blocks = Vec::with_capacity(n_blocks);
@@ -129,36 +142,68 @@ impl Meta {
             let len = rd_u32(s, b + 4)? as usize;
             let off = sys_off(rd_u64(s, b + 8)?)?;
             if off < table + n_blocks * 16 {
-                return Err(MetaError::Unsupported("data block placed before the block table".into()));
+                return Err(MetaError::Unsupported(
+                    "data block placed before the block table".into(),
+                ));
             }
-            let data = s.get(off..off + len).ok_or(MetaError::OutOfBounds(off as u64))?.to_vec();
-            blocks.push(Block { struct_hash: hash, data });
+            let data = s
+                .get(off..off + len)
+                .ok_or(MetaError::OutOfBounds(off as u64))?
+                .to_vec();
+            blocks.push(Block {
+                struct_hash: hash,
+                data,
+            });
         }
         let name = if name_ptr != 0 {
             let o = sys_off(name_ptr)?;
             let tail = s.get(o..).ok_or(MetaError::OutOfBounds(o as u64))?;
-            let end = tail.iter().take(256).position(|&c| c == 0).ok_or(MetaError::OutOfBounds(o as u64))?;
+            let end = tail
+                .iter()
+                .take(256)
+                .position(|&c| c == 0)
+                .ok_or(MetaError::OutOfBounds(o as u64))?;
             String::from_utf8_lossy(&tail[..end]).into_owned()
         } else {
             String::new()
         };
-        Ok(Meta { prefix: s[..table].to_vec(), root_block: root_block - 1, name, blocks, structs })
+        Ok(Meta {
+            prefix: s[..table].to_vec(),
+            root_block: root_block - 1,
+            name,
+            blocks,
+            structs,
+        })
     }
 
     /// Create a meta file from a schema prefix (see [`crate::ymt_schema`]).
     /// `blocks[root_block]` is the root structure.
-    pub fn from_schema(prefix: Vec<u8>, name: &str, root_block: usize, blocks: Vec<Block>) -> Result<Meta, MetaError> {
+    pub fn from_schema(
+        prefix: Vec<u8>,
+        name: &str,
+        root_block: usize,
+        blocks: Vec<Block>,
+    ) -> Result<Meta, MetaError> {
         let n_structs = rd_u16(&prefix, 0x48)? as usize;
         let so = sys_off(rd_u64(&prefix, 0x20)?)?;
         let mut structs = Vec::with_capacity(n_structs);
         for i in 0..n_structs {
             let b = so + i * 0x20;
-            structs.push(StructInfo { name_hash: rd_u32(&prefix, b)?, size: rd_u32(&prefix, b + 0x18)? });
+            structs.push(StructInfo {
+                name_hash: rd_u32(&prefix, b)?,
+                size: rd_u32(&prefix, b + 0x18)?,
+            });
         }
         if root_block >= blocks.len() {
             return Err(MetaError::Unsupported("root block out of range".into()));
         }
-        Ok(Meta { prefix, root_block, name: name.to_string(), blocks, structs })
+        Ok(Meta {
+            prefix,
+            root_block,
+            name: name.to_string(),
+            blocks,
+            structs,
+        })
     }
 
     /// Header + schema bytes in front of the block table.
@@ -167,7 +212,10 @@ impl Meta {
     }
 
     pub fn struct_size(&self, hash: u32) -> Option<u32> {
-        self.structs.iter().find(|s| s.name_hash == hash).map(|s| s.size)
+        self.structs
+            .iter()
+            .find(|s| s.name_hash == hash)
+            .map(|s| s.size)
     }
 
     pub fn block_index(&self, hash: u32) -> Option<usize> {
@@ -229,7 +277,11 @@ impl Meta {
         }
         sys[0x1C..0x20].copy_from_slice(&((self.root_block + 1) as u32).to_le_bytes());
         sys[0x30..0x38].copy_from_slice(&(SYSTEM_BASE + table_off as u64).to_le_bytes());
-        let np = if name_off == 0 { 0 } else { SYSTEM_BASE + name_off as u64 };
+        let np = if name_off == 0 {
+            0
+        } else {
+            SYSTEM_BASE + name_off as u64
+        };
         sys[0x38..0x40].copy_from_slice(&np.to_le_bytes());
         sys[0x4C..0x4E].copy_from_slice(&(self.blocks.len() as u16).to_le_bytes());
 
@@ -250,13 +302,20 @@ impl Meta {
         // 16×base page class: base = 0x200 << shift, page = 16 × base.
         let sys_flags = ((pages as u32) << 17) | shift;
         let gfx_flags = (VERSION_YMT & 0xF) << 28;
-        let header = Rsc7Header { version: VERSION_YMT, system_flags: sys_flags, graphics_flags: gfx_flags };
+        let header = Rsc7Header {
+            version: VERSION_YMT,
+            system_flags: sys_flags,
+            graphics_flags: gfx_flags,
+        };
         debug_assert_eq!(header.system_size(), sys.len() as u64);
         use flate2::write::DeflateEncoder;
         use std::io::Write;
         let mut enc = DeflateEncoder::new(Vec::new(), flate2::Compression::best());
-        enc.write_all(&sys).map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
-        let comp = enc.finish().map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
+        enc.write_all(&sys)
+            .map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
+        let comp = enc
+            .finish()
+            .map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
         let mut out = header.to_bytes().to_vec();
         out.extend_from_slice(&comp);
         Ok(out)

@@ -18,7 +18,10 @@ fn map<T>(r: clothing_core::Result<T>) -> Res<T> {
 
 fn json<T: Serialize>(r: clothing_core::Result<T>) -> Res<Value> {
     let v = map(r)?;
-    serde_json::to_value(v).map_err(|e| ErrorDto { code: "json".into(), message: e.to_string() })
+    serde_json::to_value(v).map_err(|e| ErrorDto {
+        code: "json".into(),
+        message: e.to_string(),
+    })
 }
 
 struct AppState {
@@ -40,7 +43,9 @@ fn accent_color() -> Option<String> {
     #[cfg(windows)]
     {
         use winreg::enums::HKEY_CURRENT_USER;
-        let key = winreg::RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Microsoft\\Windows\\DWM").ok()?;
+        let key = winreg::RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey("Software\\Microsoft\\Windows\\DWM")
+            .ok()?;
         let v: u32 = key.get_value("AccentColor").ok()?;
         let (r, g, b) = (v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF);
         Some(format!("#{r:02x}{g:02x}{b:02x}"))
@@ -89,7 +94,11 @@ fn forget_recent(s: State<AppState>, path: String) -> Res<()> {
 }
 
 #[tauri::command]
-async fn create_project(s: State<'_, AppState>, parent: Option<String>, name: String) -> Res<Value> {
+async fn create_project(
+    s: State<'_, AppState>,
+    parent: Option<String>,
+    name: String,
+) -> Res<Value> {
     let r = s.engine.create_project(parent.as_deref(), &name);
     s.engine.refresh_watch();
     json(r)
@@ -173,22 +182,36 @@ fn variant_target_for_item(s: State<AppState>, item_id: i64) -> Res<Value> {
 }
 
 #[tauri::command]
-async fn variant_info(s: State<'_, AppState>, target: clothing_core::variants::VariantTarget) -> Res<Value> {
+async fn variant_info(
+    s: State<'_, AppState>,
+    target: clothing_core::variants::VariantTarget,
+) -> Res<Value> {
     json(s.engine.variant_info(&target))
 }
 
 #[tauri::command]
-async fn plan_variants(s: State<'_, AppState>, request: clothing_core::variants::VariantRequest) -> Res<Value> {
+async fn plan_variants(
+    s: State<'_, AppState>,
+    request: clothing_core::variants::VariantRequest,
+) -> Res<Value> {
     json(s.engine.plan_variants(&request))
 }
 
 #[tauri::command]
-fn start_variants(s: State<AppState>, plan: clothing_core::variants::VariantPlan, labels: Vec<Option<String>>) -> Res<u64> {
+fn start_variants(
+    s: State<AppState>,
+    plan: clothing_core::variants::VariantPlan,
+    labels: Vec<Option<String>>,
+) -> Res<u64> {
     map(s.engine.start_variants(plan, labels))
 }
 
 #[tauri::command]
-fn set_variant_labels(s: State<AppState>, target: clothing_core::variants::VariantTarget, labels: Vec<Option<String>>) -> Res<()> {
+fn set_variant_labels(
+    s: State<AppState>,
+    target: clothing_core::variants::VariantTarget,
+    labels: Vec<Option<String>>,
+) -> Res<()> {
     map(s.engine.set_variant_labels(&target, &labels))
 }
 
@@ -240,12 +263,21 @@ async fn studio_add(s: State<'_, AppState>, files: Vec<String>, options: EncOpts
 }
 
 #[tauri::command]
-async fn studio_replace(s: State<'_, AppState>, index: usize, file: String, options: EncOpts) -> Res<Value> {
+async fn studio_replace(
+    s: State<'_, AppState>,
+    index: usize,
+    file: String,
+    options: EncOpts,
+) -> Res<Value> {
     json(s.engine.studio_replace(index, &file, &options))
 }
 
 #[tauri::command]
-async fn studio_recompress(s: State<'_, AppState>, indices: Vec<usize>, options: EncOpts) -> Res<Value> {
+async fn studio_recompress(
+    s: State<'_, AppState>,
+    indices: Vec<usize>,
+    options: EncOpts,
+) -> Res<Value> {
     json(s.engine.studio_recompress(&indices, &options))
 }
 
@@ -275,33 +307,58 @@ async fn studio_save(s: State<'_, AppState>, path: Option<String>) -> Res<Value>
 }
 
 #[tauri::command]
-fn start_convert(s: State<AppState>, files: Vec<String>, out_dir: String, options: EncOpts) -> Res<u64> {
+fn start_convert(
+    s: State<AppState>,
+    files: Vec<String>,
+    out_dir: String,
+    options: EncOpts,
+) -> Res<u64> {
     map(s.engine.start_convert(files, out_dir, options))
 }
 
 #[tauri::command]
-async fn stage_textures(s: State<'_, AppState>, files: Vec<String>, options: EncOpts) -> Res<Vec<String>> {
+async fn stage_textures(
+    s: State<'_, AppState>,
+    files: Vec<String>,
+    options: EncOpts,
+) -> Res<Vec<String>> {
     map(s.engine.stage_textures(&files, &options))
 }
 
 #[tauri::command]
-async fn plan_request(s: State<'_, AppState>, request: clothing_core::merge::MergeRequest, target: String) -> Res<Value> {
+async fn plan_request(
+    s: State<'_, AppState>,
+    request: clothing_core::merge::MergeRequest,
+    target: String,
+) -> Res<Value> {
     json(s.engine.plan_request(&request, &target))
 }
 
 #[tauri::command]
-async fn scan_sources(s: State<'_, AppState>, sources: Vec<String>, target: Option<String>) -> Res<Value> {
+async fn scan_sources(
+    s: State<'_, AppState>,
+    sources: Vec<String>,
+    target: Option<String>,
+) -> Res<Value> {
     json(s.engine.scan_sources(&sources, target.as_deref()))
 }
 
 #[tauri::command]
-async fn export_mapping(s: State<'_, AppState>, plan: clothing_core::merge::MergePlan, path: String) -> Res<usize> {
+async fn export_mapping(
+    s: State<'_, AppState>,
+    plan: clothing_core::merge::MergePlan,
+    path: String,
+) -> Res<usize> {
     map(s.engine.export_mapping(&plan, &path))
 }
 
 #[tauri::command]
 async fn pack_info(s: State<'_, AppState>, target: String) -> Res<Value> {
-    json(s.engine.pack_info(&target).map(|(targets, errors)| serde_json::json!({ "targets": targets, "errors": errors })))
+    json(
+        s.engine
+            .pack_info(&target)
+            .map(|(targets, errors)| serde_json::json!({ "targets": targets, "errors": errors })),
+    )
 }
 
 #[tauri::command]
@@ -314,7 +371,10 @@ async fn plan_add_textures(
     drawable: usize,
     files: Vec<String>,
 ) -> Res<Value> {
-    json(s.engine.plan_add_textures(&target, gender, kind, slot_index, drawable, files))
+    json(
+        s.engine
+            .plan_add_textures(&target, gender, kind, slot_index, drawable, files),
+    )
 }
 
 #[tauri::command]
@@ -324,7 +384,11 @@ fn start_merge(s: State<AppState>, plan: clothing_core::merge::MergePlan) -> Res
 
 #[tauri::command]
 async fn build_testkit(s: State<'_, AppState>, pack: String, out_dir: String) -> Res<Value> {
-    json(s.engine.build_testkit(&pack, &out_dir).map(|(dir, n)| serde_json::json!({ "dir": dir, "collections": n })))
+    json(
+        s.engine
+            .build_testkit(&pack, &out_dir)
+            .map(|(dir, n)| serde_json::json!({ "dir": dir, "collections": n })),
+    )
 }
 
 #[tauri::command]
@@ -348,7 +412,12 @@ fn cancel_job(s: State<AppState>, id: u64) -> bool {
 }
 
 #[tauri::command]
-async fn list_items(s: State<'_, AppState>, filter: ItemFilter, offset: i64, limit: i64) -> Res<Value> {
+async fn list_items(
+    s: State<'_, AppState>,
+    filter: ItemFilter,
+    offset: i64,
+    limit: i64,
+) -> Res<Value> {
     json(s.engine.list_items(&filter, offset, limit))
 }
 
@@ -363,7 +432,12 @@ fn set_item_label(s: State<AppState>, id: i64, label: Option<String>) -> Res<()>
 }
 
 #[tauri::command]
-async fn list_textures(s: State<'_, AppState>, filter: TextureFilter, offset: i64, limit: i64) -> Res<Value> {
+async fn list_textures(
+    s: State<'_, AppState>,
+    filter: TextureFilter,
+    offset: i64,
+    limit: i64,
+) -> Res<Value> {
     json(s.engine.list_textures(&filter, offset, limit))
 }
 
@@ -392,7 +466,10 @@ async fn list_issues(
     offset: i64,
     limit: i64,
 ) -> Res<Value> {
-    json(s.engine.list_issues(severity, code.as_deref(), offset, limit))
+    json(
+        s.engine
+            .list_issues(severity, code.as_deref(), offset, limit),
+    )
 }
 
 #[tauri::command]
@@ -412,7 +489,11 @@ fn init_logging(paths: &AppPaths) -> Option<tracing_appender::non_blocking::Work
     let (writer, guard) = tracing_appender::non_blocking(appender);
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    tracing_subscriber::fmt().with_env_filter(filter).with_writer(writer).with_ansi(false).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(writer)
+        .with_ansi(false)
+        .init();
     Some(guard)
 }
 
@@ -426,7 +507,9 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(AppState { engine: engine.clone() })
+        .manage(AppState {
+            engine: engine.clone(),
+        })
         .setup(move |app| {
             let handle = app.handle().clone();
             let weak = Arc::downgrade(&engine);

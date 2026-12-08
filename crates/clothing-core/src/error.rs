@@ -3,7 +3,10 @@ use serde::Serialize;
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
     #[error("I/O error at {path}: {source}")]
-    Io { path: String, source: std::io::Error },
+    Io {
+        path: String,
+        source: std::io::Error,
+    },
     #[error("database error: {0}")]
     Db(#[from] rusqlite::Error),
     #[error("JSON error: {0}")]
@@ -26,7 +29,10 @@ pub enum CoreError {
 
 impl CoreError {
     pub fn io(path: impl AsRef<std::path::Path>, source: std::io::Error) -> Self {
-        CoreError::Io { path: path.as_ref().display().to_string(), source }
+        CoreError::Io {
+            path: path.as_ref().display().to_string(),
+            source,
+        }
     }
 
     /// Stable machine readable code (used by UI and MCP).
@@ -54,7 +60,10 @@ pub struct ErrorDto {
 
 impl From<&CoreError> for ErrorDto {
     fn from(e: &CoreError) -> Self {
-        ErrorDto { code: e.code().into(), message: e.to_string() }
+        ErrorDto {
+            code: e.code().into(),
+            message: e.to_string(),
+        }
     }
 }
 

@@ -5,7 +5,11 @@ use std::collections::BTreeMap;
 fn collect(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
-        if p.is_dir() { collect(&p, out) } else if p.extension().is_some_and(|x| x == "ytd") { out.push(p) }
+        if p.is_dir() {
+            collect(&p, out)
+        } else if p.extension().is_some_and(|x| x == "ytd") {
+            out.push(p)
+        }
     }
 }
 fn main() {
@@ -22,7 +26,12 @@ fn main() {
         for t in &d.textures {
             let mut good = true;
             for l in 0..t.levels {
-                if let Err(e) = texture_tools::decode(t, l) { println!("{}: {} level {l}: {e}", f.display(), t.name); good = false; fail += 1; break; }
+                if let Err(e) = texture_tools::decode(t, l) {
+                    println!("{}: {} level {l}: {e}", f.display(), t.name);
+                    good = false;
+                    fail += 1;
+                    break;
+                }
             }
             if good {
                 let k = t.format.name();
@@ -31,7 +40,8 @@ fn main() {
                 if *c == 1 && previews < 8 {
                     previews += 1;
                     let img = texture_tools::preview(t, 512).unwrap();
-                    img.save(out.join(format!("{}.png", k.replace([' ', '(', ')'], "_")))).unwrap();
+                    img.save(out.join(format!("{}.png", k.replace([' ', '(', ')'], "_"))))
+                        .unwrap();
                     // DDS roundtrip on real data
                     let dds = texture_tools::to_dds(t).unwrap();
                     let back = texture_tools::from_dds(&dds, &t.name, t.usage()).unwrap();

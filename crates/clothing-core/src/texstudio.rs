@@ -71,7 +71,10 @@ pub fn hints(t: &TextureData) -> Vec<String> {
         h.push("keine Mipmaps".into());
     }
     if !t.format.is_block_compressed() && t.width.max(t.height) >= 256 {
-        h.push(format!("unkomprimiert ({:.1} MB)", t.data.len() as f64 / 1_048_576.0));
+        h.push(format!(
+            "unkomprimiert ({:.1} MB)",
+            t.data.len() as f64 / 1_048_576.0
+        ));
     }
     if t.width.max(t.height) > 4096 {
         h.push("größer als 4096 px".into());
@@ -99,7 +102,13 @@ pub fn texture_name_from_path(p: &Path) -> String {
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
     let s: String = stem
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let s = s.trim_matches('_');
     if s.is_empty() {
@@ -124,15 +133,27 @@ impl Studio {
     }
 
     pub fn open(path: &Path) -> Result<Self> {
-        let bytes = fsutil::read_limited(path, MAX_YTD_BYTES).map_err(|e| CoreError::io(path, e))?;
+        let bytes =
+            fsutil::read_limited(path, MAX_YTD_BYTES).map_err(|e| CoreError::io(path, e))?;
         let dict = Dictionary::read(&bytes).map_err(ytd_err)?;
-        Ok(Self { path: Some(path.to_path_buf()), dict, dirty: false, undo: Vec::new() })
+        Ok(Self {
+            path: Some(path.to_path_buf()),
+            dict,
+            dirty: false,
+            undo: Vec::new(),
+        })
     }
 
     pub fn info(&self) -> StudioInfo {
         StudioInfo {
             path: self.path.as_ref().map(|p| p.display().to_string()),
-            textures: self.dict.textures.iter().enumerate().map(|(i, t)| describe(i, t)).collect(),
+            textures: self
+                .dict
+                .textures
+                .iter()
+                .enumerate()
+                .map(|(i, t)| describe(i, t))
+                .collect(),
             total_bytes: self.dict.textures.iter().map(|t| t.data.len() as u64).sum(),
             dirty: self.dirty,
             can_undo: !self.undo.is_empty(),
@@ -144,7 +165,10 @@ impl Studio {
     }
 
     fn texture(&self, index: usize) -> Result<&TextureData> {
-        self.dict.textures.get(index).ok_or_else(|| CoreError::NotFound(format!("Textur {index}")))
+        self.dict
+            .textures
+            .get(index)
+            .ok_or_else(|| CoreError::NotFound(format!("Textur {index}")))
     }
 
     /// Record the current state for undo, then mark dirty.
@@ -169,29 +193,41 @@ impl Studio {
 
     /// PNG preview of a texture, scaled to `max_edge`.
     pub fn preview_png(&self, index: usize, max_edge: u32) -> Result<Vec<u8>> {
-        let img = texture_tools::preview(self.texture(index)?, max_edge.clamp(16, 4096)).map_err(tex_err)?;
+        let img = texture_tools::preview(self.texture(index)?, max_edge.clamp(16, 4096))
+            .map_err(tex_err)?;
         texture_tools::png_bytes(&img).map_err(tex_err)
     }
 
     fn unique_name(&self, base: &str, except: Option<usize>) -> String {
         let taken = |n: &str| {
-            self.dict.textures.iter().enumerate().any(|(i, t)| Some(i) != except && gta_formats::meta::joaat(n) == gta_formats::meta::joaat_bytes(&t.name_bytes))
+            self.dict.textures.iter().enumerate().any(|(i, t)| {
+                Some(i) != except
+                    && gta_formats::meta::joaat(n) == gta_formats::meta::joaat_bytes(&t.name_bytes)
+            })
         };
         if !taken(base) {
             return base.to_string();
         }
-        (2..).map(|n| format!("{base}_{n}")).find(|c| !taken(c)).unwrap()
+        (2..)
+            .map(|n| format!("{base}_{n}"))
+            .find(|c| !taken(c))
+            .unwrap()
     }
 
     /// Add images as new textures.
-    pub fn add_images(&mut self, files: &[PathBuf], opts: &EncodeOptions) -> Result<Vec<EncodeReport>> {
+    pub fn add_images(
+        &mut self,
+        files: &[PathBuf],
+        opts: &EncodeOptions,
+    ) -> Result<Vec<EncodeReport>> {
         if self.dict.textures.len() + files.len() > gta_formats::ytd_write::MAX_TEXTURES {
             return Err(CoreError::Invalid("zu viele Texturen in einer YTD".into()));
         }
         // encode everything first: a failing file changes nothing
         let mut out = Vec::new();
         for f in files {
-            let (t, r) = texture_tools::import_file(f, &texture_name_from_path(f), opts).map_err(tex_err)?;
+            let (t, r) =
+                texture_tools::import_file(f, &texture_name_from_path(f), opts).map_err(tex_err)?;
             out.push((t, r));
         }
         self.checkpoint();
@@ -206,9 +242,17 @@ impl Studio {
     }
 
     /// Replace the pixels of a texture with an image; name and header fields stay.
-    pub fn replace(&mut self, index: usize, file: &Path, opts: &EncodeOptions) -> Result<EncodeReport> {
+    pub fn replace(
+        &mut self,
+        index: usize,
+        file: &Path,
+        opts: &EncodeOptions,
+    ) -> Result<EncodeReport> {
         let old = self.texture(index)?.clone();
-        let opts = EncodeOptions { usage: old.usage(), ..opts.clone() };
+        let opts = EncodeOptions {
+            usage: old.usage(),
+            ..opts.clone()
+        };
         let (mut t, r) = texture_tools::import_file(file, &old.name, &opts).map_err(tex_err)?;
         t.name = old.name.clone();
         t.name_bytes = old.name_bytes.clone();
@@ -219,12 +263,19 @@ impl Studio {
     }
 
     /// Re-compress textures (decode the largest level, encode with `opts`).
-    pub fn recompress(&mut self, indices: &[usize], opts: &EncodeOptions) -> Result<Vec<(usize, EncodeReport)>> {
+    pub fn recompress(
+        &mut self,
+        indices: &[usize],
+        opts: &EncodeOptions,
+    ) -> Result<Vec<(usize, EncodeReport)>> {
         let mut out = Vec::new();
         for &i in indices {
             let old = self.texture(i)?;
             let img = texture_tools::decode(old, 0).map_err(tex_err)?;
-            let opts = EncodeOptions { usage: old.usage(), ..opts.clone() };
+            let opts = EncodeOptions {
+                usage: old.usage(),
+                ..opts.clone()
+            };
             let (mut t, r) = texture_tools::encode(&img, &old.name, &opts).map_err(tex_err)?;
             t.name = old.name.clone();
             t.name_bytes = old.name_bytes.clone();
@@ -267,12 +318,20 @@ impl Studio {
         if path.exists() && !overwrite {
             return Err(CoreError::AlreadyExists(path.display().to_string()));
         }
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
         let data = match ext.as_str() {
-            "png" => texture_tools::png_bytes(&texture_tools::decode(t, 0).map_err(tex_err)?).map_err(tex_err)?,
+            "png" => texture_tools::png_bytes(&texture_tools::decode(t, 0).map_err(tex_err)?)
+                .map_err(tex_err)?,
             "dds" => texture_tools::to_dds(t).map_err(tex_err)?,
             "ytd" => {
-                let d = Dictionary { textures: vec![t.clone()], ..Default::default() };
+                let d = Dictionary {
+                    textures: vec![t.clone()],
+                    ..Default::default()
+                };
                 d.write().map_err(ytd_err)?
             }
             _ => return Err(CoreError::Invalid("Export als .png, .dds oder .ytd".into())),
@@ -283,22 +342,34 @@ impl Studio {
     /// Save to `path` (default: the opened file). An existing file is copied
     /// into `backup_root` first. The result is read back and verified.
     pub fn save(&mut self, path: Option<&Path>, backup_root: &Path) -> Result<SaveResult> {
-        let target = path.map(Path::to_path_buf).or_else(|| self.path.clone()).ok_or_else(|| CoreError::Invalid("kein Speicherort".into()))?;
+        let target = path
+            .map(Path::to_path_buf)
+            .or_else(|| self.path.clone())
+            .ok_or_else(|| CoreError::Invalid("kein Speicherort".into()))?;
         if self.dict.textures.is_empty() {
-            return Err(CoreError::Invalid("Eine YTD ohne Texturen wird nicht gespeichert".into()));
+            return Err(CoreError::Invalid(
+                "Eine YTD ohne Texturen wird nicht gespeichert".into(),
+            ));
         }
         let bytes = self.dict.write().map_err(ytd_err)?;
         // verify before touching the disk
         let check = Dictionary::read(&bytes).map_err(ytd_err)?;
         if check.textures.len() != self.dict.textures.len() {
-            return Err(CoreError::Invalid("Selbsttest der YTD fehlgeschlagen".into()));
+            return Err(CoreError::Invalid(
+                "Selbsttest der YTD fehlgeschlagen".into(),
+            ));
         }
         let backup = if target.exists() {
-            let dir = backup_root.join(format!("{}_{}", chrono::Local::now().format("%Y%m%d_%H%M%S"), &uuid::Uuid::new_v4().simple().to_string()[..8]));
+            let dir = backup_root.join(format!(
+                "{}_{}",
+                chrono::Local::now().format("%Y%m%d_%H%M%S"),
+                &uuid::Uuid::new_v4().simple().to_string()[..8]
+            ));
             std::fs::create_dir_all(&dir).map_err(|e| CoreError::io(&dir, e))?;
             let b = dir.join(target.file_name().unwrap_or_default());
             std::fs::copy(&target, &b).map_err(|e| CoreError::io(&b, e))?;
-            std::fs::write(dir.join("original_path.txt"), target.display().to_string()).map_err(|e| CoreError::io(&dir, e))?;
+            std::fs::write(dir.join("original_path.txt"), target.display().to_string())
+                .map_err(|e| CoreError::io(&dir, e))?;
             Some(b.display().to_string())
         } else {
             None
@@ -306,11 +377,18 @@ impl Studio {
         fsutil::write_atomic(&target, &bytes)?;
         let written = std::fs::read(&target).map_err(|e| CoreError::io(&target, e))?;
         if written != bytes {
-            return Err(CoreError::Invalid(format!("{}: geschriebene Datei weicht ab", target.display())));
+            return Err(CoreError::Invalid(format!(
+                "{}: geschriebene Datei weicht ab",
+                target.display()
+            )));
         }
         self.path = Some(target.clone());
         self.dirty = false;
-        Ok(SaveResult { path: target.display().to_string(), bytes: bytes.len() as u64, backup })
+        Ok(SaveResult {
+            path: target.display().to_string(),
+            bytes: bytes.len() as u64,
+            backup,
+        })
     }
 }
 
@@ -327,7 +405,12 @@ pub struct ConvertedFile {
 
 /// Convert images into one `.ytd` each (`<stem>.ytd`, texture name = stem).
 /// Existing files are never overwritten: such entries get an error.
-pub fn convert_images(files: &[PathBuf], out_dir: &Path, opts: &EncodeOptions, ctx: &JobCtx) -> Result<Vec<ConvertedFile>> {
+pub fn convert_images(
+    files: &[PathBuf],
+    out_dir: &Path,
+    opts: &EncodeOptions,
+    ctx: &JobCtx,
+) -> Result<Vec<ConvertedFile>> {
     std::fs::create_dir_all(out_dir).map_err(|e| CoreError::io(out_dir, e))?;
     let mut out = Vec::new();
     let total = files.len() as u64;
@@ -336,22 +419,35 @@ pub fn convert_images(files: &[PathBuf], out_dir: &Path, opts: &EncodeOptions, c
         ctx.progress("convert", i as u64, total);
         let name = texture_name_from_path(f);
         let dest = out_dir.join(format!("{name}.ytd"));
-        let mut entry = ConvertedFile { source: f.display().to_string(), output: None, report: None, error: None };
+        let mut entry = ConvertedFile {
+            source: f.display().to_string(),
+            output: None,
+            report: None,
+            error: None,
+        };
         if dest.exists() {
-            entry.error = Some(format!("{} existiert bereits – nicht überschrieben", dest.display()));
+            entry.error = Some(format!(
+                "{} existiert bereits – nicht überschrieben",
+                dest.display()
+            ));
             out.push(entry);
             continue;
         }
-        let res = texture_tools::import_file(f, &name, opts).map_err(tex_err).and_then(|(t, r)| {
-            let d = Dictionary { textures: vec![t], ..Default::default() };
-            let bytes = d.write().map_err(ytd_err)?;
-            Dictionary::read(&bytes).map_err(ytd_err)?;
-            if dest.exists() {
-                return Err(CoreError::AlreadyExists(dest.display().to_string()));
-            }
-            fsutil::write_atomic(&dest, &bytes)?;
-            Ok(r)
-        });
+        let res = texture_tools::import_file(f, &name, opts)
+            .map_err(tex_err)
+            .and_then(|(t, r)| {
+                let d = Dictionary {
+                    textures: vec![t],
+                    ..Default::default()
+                };
+                let bytes = d.write().map_err(ytd_err)?;
+                Dictionary::read(&bytes).map_err(ytd_err)?;
+                if dest.exists() {
+                    return Err(CoreError::AlreadyExists(dest.display().to_string()));
+                }
+                fsutil::write_atomic(&dest, &bytes)?;
+                Ok(r)
+            });
         match res {
             Ok(r) => {
                 entry.output = Some(dest.display().to_string());
@@ -371,7 +467,9 @@ mod tests {
 
     fn png(dir: &Path, name: &str, w: u32, h: u32) -> PathBuf {
         let p = dir.join(name);
-        image::RgbaImage::from_fn(w, h, |x, y| image::Rgba([x as u8, y as u8, 90, 255])).save(&p).unwrap();
+        image::RgbaImage::from_fn(w, h, |x, y| image::Rgba([x as u8, y as u8, 90, 255]))
+            .save(&p)
+            .unwrap();
         p
     }
 
@@ -381,11 +479,14 @@ mod tests {
         let d = tmp.path();
         let (a, b) = (png(d, "red shirt.png", 128, 128), png(d, "b.png", 64, 32));
         let mut s = Studio::new_empty();
-        let r = s.add_images(&[a.clone(), b.clone()], &EncodeOptions::default()).unwrap();
+        let r = s
+            .add_images(&[a.clone(), b.clone()], &EncodeOptions::default())
+            .unwrap();
         assert_eq!(r.len(), 2);
         assert_eq!(s.info().textures[0].name, "red_shirt");
         // same image again gets a unique name
-        s.add_images(std::slice::from_ref(&a), &EncodeOptions::default()).unwrap();
+        s.add_images(std::slice::from_ref(&a), &EncodeOptions::default())
+            .unwrap();
         assert_eq!(s.info().textures[2].name, "red_shirt_2");
         assert!(s.rename(2, "b").is_err(), "duplicate name");
         s.rename(2, "logo").unwrap();
@@ -397,13 +498,26 @@ mod tests {
         let r = s.save(Some(&ytd), &d.join("bk")).unwrap();
         assert!(r.backup.is_none());
         let reopened = Studio::open(&ytd).unwrap();
-        let names: Vec<String> = reopened.info().textures.iter().map(|t| t.name.clone()).collect();
+        let names: Vec<String> = reopened
+            .info()
+            .textures
+            .iter()
+            .map(|t| t.name.clone())
+            .collect();
         assert_eq!(names.len(), 2);
         assert!(names.contains(&"logo".to_string()) && names.contains(&"red_shirt".to_string()));
         // overwrite keeps a backup of the previous version
         let before = std::fs::read(&ytd).unwrap();
         let mut s2 = reopened;
-        s2.replace(0, &b, &EncodeOptions { profile: texture_tools::Profile::Quality, ..Default::default() }).unwrap();
+        s2.replace(
+            0,
+            &b,
+            &EncodeOptions {
+                profile: texture_tools::Profile::Quality,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(s2.info().textures[0].format, TextureFormat::Bc7);
         let r2 = s2.save(None, &d.join("bk")).unwrap();
         assert_eq!(std::fs::read(r2.backup.unwrap()).unwrap(), before);
@@ -414,7 +528,9 @@ mod tests {
         // a failing import changes nothing
         let n = s2.info().textures.len();
         std::fs::write(d.join("bad.png"), b"x").unwrap();
-        assert!(s2.add_images(&[a, d.join("bad.png")], &EncodeOptions::default()).is_err());
+        assert!(s2
+            .add_images(&[a, d.join("bad.png")], &EncodeOptions::default())
+            .is_err());
         assert_eq!(s2.info().textures.len(), n);
     }
 
@@ -424,11 +540,23 @@ mod tests {
         let d = tmp.path();
         let a = png(d, "jbib_diff_000_a_uni.png", 256, 256);
         let out = d.join("out");
-        let r = convert_images(std::slice::from_ref(&a), &out, &EncodeOptions::default(), &JobCtx::detached()).unwrap();
+        let r = convert_images(
+            std::slice::from_ref(&a),
+            &out,
+            &EncodeOptions::default(),
+            &JobCtx::detached(),
+        )
+        .unwrap();
         assert!(r[0].error.is_none(), "{:?}", r[0].error);
-        let t = gta_formats::ytd::parse(&std::fs::read(out.join("jbib_diff_000_a_uni.ytd")).unwrap()).unwrap();
+        let t =
+            gta_formats::ytd::parse(&std::fs::read(out.join("jbib_diff_000_a_uni.ytd")).unwrap())
+                .unwrap();
         assert_eq!(t.textures[0].name, "jbib_diff_000_a_uni");
         let r = convert_images(&[a], &out, &EncodeOptions::default(), &JobCtx::detached()).unwrap();
-        assert!(r[0].error.as_deref().unwrap().contains("nicht überschrieben"));
+        assert!(r[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("nicht überschrieben"));
     }
 }

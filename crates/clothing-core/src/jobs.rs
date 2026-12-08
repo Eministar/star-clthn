@@ -76,7 +76,9 @@ impl JobCtx {
     pub fn progress(&self, phase: &str, done: u64, total: u64) {
         let snapshot = {
             let mut jobs = self.mgr.inner.jobs.lock().unwrap();
-            let Some(e) = jobs.get_mut(&self.id) else { return };
+            let Some(e) = jobs.get_mut(&self.id) else {
+                return;
+            };
             let phase_changed = e.info.phase != phase;
             e.info.phase = phase.to_string();
             e.info.done = done;
@@ -101,7 +103,12 @@ impl JobCtx {
     /// A no-op context for synchronous use (tests, CLI).
     pub fn detached() -> JobCtx {
         let mgr = JobManager::new();
-        JobCtx { id: 0, cancel: Arc::new(AtomicBool::new(false)), mgr, last_emit: Mutex::new(Instant::now()) }
+        JobCtx {
+            id: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
+            mgr,
+            last_emit: Mutex::new(Instant::now()),
+        }
     }
 }
 
@@ -114,7 +121,11 @@ impl Default for JobManager {
 impl JobManager {
     pub fn new() -> Self {
         Self {
-            inner: Arc::new(Inner { jobs: Mutex::new(HashMap::new()), next: AtomicU64::new(1), sink: Mutex::new(None) }),
+            inner: Arc::new(Inner {
+                jobs: Mutex::new(HashMap::new()),
+                next: AtomicU64::new(1),
+                sink: Mutex::new(None),
+            }),
         }
     }
 
@@ -149,13 +160,24 @@ impl JobManager {
             started_at: chrono::Utc::now().to_rfc3339(),
             finished_at: None,
         };
-        self.inner.jobs.lock().unwrap().insert(id, Entry { info: info.clone(), cancel: cancel.clone() });
+        self.inner.jobs.lock().unwrap().insert(
+            id,
+            Entry {
+                info: info.clone(),
+                cancel: cancel.clone(),
+            },
+        );
         self.emit(&info);
         let mgr = self.clone();
         std::thread::Builder::new()
             .name(format!("job-{id}-{kind}"))
             .spawn(move || {
-                let ctx = JobCtx { id, cancel, mgr: mgr.clone(), last_emit: Mutex::new(Instant::now()) };
+                let ctx = JobCtx {
+                    id,
+                    cancel,
+                    mgr: mgr.clone(),
+                    last_emit: Mutex::new(Instant::now()),
+                };
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&ctx)));
                 let snapshot = {
                     let mut jobs = mgr.inner.jobs.lock().unwrap();
@@ -197,17 +219,34 @@ impl JobManager {
     }
 
     pub fn get(&self, id: u64) -> Option<JobInfo> {
-        self.inner.jobs.lock().unwrap().get(&id).map(|e| e.info.clone())
+        self.inner
+            .jobs
+            .lock()
+            .unwrap()
+            .get(&id)
+            .map(|e| e.info.clone())
     }
 
     pub fn list(&self) -> Vec<JobInfo> {
-        let mut v: Vec<_> = self.inner.jobs.lock().unwrap().values().map(|e| e.info.clone()).collect();
+        let mut v: Vec<_> = self
+            .inner
+            .jobs
+            .lock()
+            .unwrap()
+            .values()
+            .map(|e| e.info.clone())
+            .collect();
         v.sort_by_key(|j| std::cmp::Reverse(j.id));
         v
     }
 
     pub fn any_running(&self, kind: &str) -> bool {
-        self.inner.jobs.lock().unwrap().values().any(|e| e.info.kind == kind && e.info.status == JobStatus::Running)
+        self.inner
+            .jobs
+            .lock()
+            .unwrap()
+            .values()
+            .any(|e| e.info.kind == kind && e.info.status == JobStatus::Running)
     }
 
     /// Block until the job finishes (used by tests and future CLI/MCP callers).

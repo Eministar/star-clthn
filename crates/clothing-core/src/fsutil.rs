@@ -7,7 +7,9 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
-    let dir = path.parent().ok_or_else(|| CoreError::Invalid(format!("no parent: {}", path.display())))?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| CoreError::Invalid(format!("no parent: {}", path.display())))?;
     fs::create_dir_all(dir).map_err(|e| CoreError::io(dir, e))?;
     let tmp = dir.join(format!(
         ".{}.{}.tmp",
@@ -43,7 +45,10 @@ pub fn read_limited(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
     let f = fs::File::open(path)?;
     let len = f.metadata()?.len();
     if len > limit {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("file larger than {limit} bytes")));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("file larger than {limit} bytes"),
+        ));
     }
     let mut buf = Vec::with_capacity(len as usize);
     f.take(limit + 1).read_to_end(&mut buf)?;
@@ -53,9 +58,20 @@ pub fn read_limited(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
 /// Turn a user supplied name into a safe Windows folder name.
 pub fn sanitize_file_name(name: &str) -> String {
     const BAD: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
-    let mut s: String = name.chars().map(|c| if BAD.contains(&c) || c.is_control() { '_' } else { c }).collect();
+    let mut s: String = name
+        .chars()
+        .map(|c| {
+            if BAD.contains(&c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
     s = s.trim().trim_end_matches('.').to_string();
-    const RESERVED: &[&str] = &["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "LPT1", "LPT2", "LPT3"];
+    const RESERVED: &[&str] = &[
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "LPT1", "LPT2", "LPT3",
+    ];
     if s.is_empty() || RESERVED.contains(&s.to_ascii_uppercase().as_str()) {
         s.insert(0, '_');
     }
@@ -68,7 +84,10 @@ pub fn unique_dir(parent: &Path, base: &str) -> PathBuf {
     if !first.exists() {
         return first;
     }
-    (2..10_000).map(|i| parent.join(format!("{base} ({i})"))).find(|p| !p.exists()).unwrap_or(first)
+    (2..10_000)
+        .map(|i| parent.join(format!("{base} ({i})")))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
 }
 
 pub fn dir_size(path: &Path) -> u64 {

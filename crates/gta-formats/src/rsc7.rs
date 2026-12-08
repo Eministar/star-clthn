@@ -55,7 +55,11 @@ impl Rsc7Header {
         if magic != MAGIC {
             return Err(Rsc7Error::BadMagic(magic));
         }
-        Ok(Self { version: rd(4), system_flags: rd(8), graphics_flags: rd(12) })
+        Ok(Self {
+            version: rd(4),
+            system_flags: rd(8),
+            graphics_flags: rd(12),
+        })
     }
 
     pub fn system_size(&self) -> u64 {
@@ -129,10 +133,17 @@ impl Resource {
             .read_to_end(&mut out)
             .map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
         if out.len() as u64 != total {
-            return Err(Rsc7Error::SizeMismatch { expected: total, actual: out.len() as u64 });
+            return Err(Rsc7Error::SizeMismatch {
+                expected: total,
+                actual: out.len() as u64,
+            });
         }
         let graphics = out.split_off(sys as usize);
-        Ok(Self { header, system: out, graphics })
+        Ok(Self {
+            header,
+            system: out,
+            graphics,
+        })
     }
 
     /// Resolve a virtual pointer to `(segment, offset)`.
@@ -146,7 +157,11 @@ impl Resource {
 
     /// Compress a resource from raw segment data (single page per segment).
     /// Intended for tests and synthetic fixtures.
-    pub fn build_single_page(version: u32, system: &[u8], graphics: &[u8]) -> Result<Vec<u8>, Rsc7Error> {
+    pub fn build_single_page(
+        version: u32,
+        system: &[u8],
+        graphics: &[u8],
+    ) -> Result<Vec<u8>, Rsc7Error> {
         use flate2::write::DeflateEncoder;
         use std::io::Write;
         let (sf, sp) = single_page_flags(system.len() as u64, (version >> 4) & 0xF)?;
@@ -155,15 +170,22 @@ impl Resource {
         } else {
             single_page_flags(graphics.len() as u64, version & 0xF)?
         };
-        let header = Rsc7Header { version, system_flags: sf, graphics_flags: gf };
+        let header = Rsc7Header {
+            version,
+            system_flags: sf,
+            graphics_flags: gf,
+        };
         let mut payload = Vec::with_capacity((sp + gp) as usize);
         payload.extend_from_slice(system);
         payload.resize(sp as usize, 0);
         payload.extend_from_slice(graphics);
         payload.resize((sp + gp) as usize, 0);
         let mut enc = DeflateEncoder::new(Vec::new(), flate2::Compression::default());
-        enc.write_all(&payload).map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
-        let comp = enc.finish().map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
+        enc.write_all(&payload)
+            .map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
+        let comp = enc
+            .finish()
+            .map_err(|e| Rsc7Error::Decompress(e.to_string()))?;
         let mut out = header.to_bytes().to_vec();
         out.extend_from_slice(&comp);
         Ok(out)
@@ -197,16 +219,29 @@ mod tests {
 
     #[test]
     fn rejects_garbage() {
-        assert!(matches!(Rsc7Header::parse(b"short"), Err(Rsc7Error::TooSmall)));
-        assert!(matches!(Rsc7Header::parse(&[0u8; 32]), Err(Rsc7Error::BadMagic(0))));
+        assert!(matches!(
+            Rsc7Header::parse(b"short"),
+            Err(Rsc7Error::TooSmall)
+        ));
+        assert!(matches!(
+            Rsc7Header::parse(&[0u8; 32]),
+            Err(Rsc7Error::BadMagic(0))
+        ));
         // Valid header, corrupt payload
         let mut bytes = Resource::build_single_page(VERSION_YTD, &[1; 100], &[]).unwrap();
         bytes.truncate(20);
         assert!(Resource::from_bytes(&bytes).is_err());
         // Header declaring an absurd size
-        let h = Rsc7Header { version: 13, system_flags: 0x7F << 17 | 0xF, graphics_flags: 0x7F << 17 | 0xF };
+        let h = Rsc7Header {
+            version: 13,
+            system_flags: 0x7F << 17 | 0xF,
+            graphics_flags: 0x7F << 17 | 0xF,
+        };
         let mut b = h.to_bytes().to_vec();
         b.extend_from_slice(&[0; 8]);
-        assert!(matches!(Resource::from_bytes(&b), Err(Rsc7Error::TooLarge(_))));
+        assert!(matches!(
+            Resource::from_bytes(&b),
+            Err(Rsc7Error::TooLarge(_))
+        ));
     }
 }

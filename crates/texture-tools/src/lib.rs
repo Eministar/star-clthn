@@ -28,7 +28,10 @@ pub enum TexError {
     #[error("{0}")]
     Invalid(String),
     #[error("{path}: {source}")]
-    Io { path: String, source: std::io::Error },
+    Io {
+        path: String,
+        source: std::io::Error,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, TexError>;
@@ -82,7 +85,15 @@ pub struct EncodeOptions {
 
 impl Default for EncodeOptions {
     fn default() -> Self {
-        Self { profile: Profile::Balanced, format: None, max_edge: None, power_of_two: true, mipmaps: true, recompress_dds: false, usage: USAGE_DIFFUSE }
+        Self {
+            profile: Profile::Balanced,
+            format: None,
+            max_edge: None,
+            power_of_two: true,
+            mipmaps: true,
+            recompress_dds: false,
+            usage: USAGE_DIFFUSE,
+        }
     }
 }
 
@@ -108,7 +119,14 @@ pub struct EncodeReport {
 // ------------------------------------------------------------------ helpers
 
 fn is_supported_target(f: TextureFormat) -> bool {
-    matches!(f, TextureFormat::Dxt1 | TextureFormat::Dxt5 | TextureFormat::Ati2 | TextureFormat::Bc7 | TextureFormat::A8R8G8B8)
+    matches!(
+        f,
+        TextureFormat::Dxt1
+            | TextureFormat::Dxt5
+            | TextureFormat::Ati2
+            | TextureFormat::Bc7
+            | TextureFormat::A8R8G8B8
+    )
 }
 
 /// Whether any pixel is noticeably transparent.
@@ -131,7 +149,10 @@ fn nearest_pow2(v: u32) -> u32 {
 /// power of two, at least 4 and a multiple of 4 for block formats.
 pub fn target_size(w: u32, h: u32, max_edge: u32, pow2: bool) -> (u32, u32) {
     let scale = (max_edge as f64 / w.max(h) as f64).min(1.0);
-    let (mut tw, mut th) = (((w as f64) * scale).round().max(1.0) as u32, ((h as f64) * scale).round().max(1.0) as u32);
+    let (mut tw, mut th) = (
+        ((w as f64) * scale).round().max(1.0) as u32,
+        ((h as f64) * scale).round().max(1.0) as u32,
+    );
     if pow2 {
         tw = nearest_pow2(tw).min(max_edge.max(4));
         th = nearest_pow2(th).min(max_edge.max(4));
@@ -148,7 +169,11 @@ pub fn mip_levels(w: u32, h: u32, format: TextureFormat, mipmaps: bool) -> u8 {
         return 1;
     }
     let full = full_mip_count(w, h);
-    let n = if format.is_block_compressed() { full.saturating_sub(2) } else { full };
+    let n = if format.is_block_compressed() {
+        full.saturating_sub(2)
+    } else {
+        full
+    };
     n.clamp(1, 16) as u8
 }
 
@@ -182,27 +207,52 @@ fn encode_level(img: &RgbaImage, format: TextureFormat) -> Result<Vec<u8>> {
         return Ok(out);
     }
     let (data, pw, ph) = padded(img);
-    let surface = RgbaSurface { data: &data, width: pw, height: ph, stride: pw * 4 };
+    let surface = RgbaSurface {
+        data: &data,
+        width: pw,
+        height: ph,
+        stride: pw * 4,
+    };
     Ok(match format {
         TextureFormat::Dxt1 => bc1::compress_blocks(&surface),
         TextureFormat::Dxt5 => bc3::compress_blocks(&surface),
         TextureFormat::Bc7 => {
-            let s = if has_alpha(img) { bc7::alpha_basic_settings() } else { bc7::opaque_basic_settings() };
+            let s = if has_alpha(img) {
+                bc7::alpha_basic_settings()
+            } else {
+                bc7::opaque_basic_settings()
+            };
             bc7::compress_blocks(&s, &surface)
         }
         TextureFormat::Ati2 => {
-            let rg: Vec<u8> = data.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1]]).collect();
-            bc5::compress_blocks(&RgSurface { data: &rg, width: pw, height: ph, stride: pw * 2 })
+            let rg: Vec<u8> = data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1]])
+                .collect();
+            bc5::compress_blocks(&RgSurface {
+                data: &rg,
+                width: pw,
+                height: ph,
+                stride: pw * 2,
+            })
         }
         other => return Err(TexError::Unsupported(other.name())),
     })
 }
 
 /// Encode an image into a texture (resized, mip-mapped, compressed).
-pub fn encode(img: &RgbaImage, name: &str, opts: &EncodeOptions) -> Result<(TextureData, EncodeReport)> {
+pub fn encode(
+    img: &RgbaImage,
+    name: &str,
+    opts: &EncodeOptions,
+) -> Result<(TextureData, EncodeReport)> {
     let (sw, sh) = img.dimensions();
     if sw == 0 || sh == 0 || sw > MAX_SOURCE_EDGE || sh > MAX_SOURCE_EDGE {
-        return Err(TexError::Invalid(format!("Bildgröße {sw}×{sh} wird nicht unterstützt (max. {MAX_SOURCE_EDGE})")));
+        return Err(TexError::Invalid(format!(
+            "Bildgröße {sw}×{sh} wird nicht unterstützt (max. {MAX_SOURCE_EDGE})"
+        )));
     }
     let alpha = has_alpha(img);
     let format = opts.format.unwrap_or_else(|| opts.profile.format(alpha));
@@ -213,7 +263,10 @@ pub fn encode(img: &RgbaImage, name: &str, opts: &EncodeOptions) -> Result<(Text
     if alpha && format == TextureFormat::Dxt1 {
         notes.push("Transparenz geht bei DXT1 verloren".into());
     }
-    let max_edge = opts.max_edge.unwrap_or(opts.profile.max_edge()).clamp(4, MAX_SOURCE_EDGE);
+    let max_edge = opts
+        .max_edge
+        .unwrap_or(opts.profile.max_edge())
+        .clamp(4, MAX_SOURCE_EDGE);
     let (w, h) = target_size(sw, sh, max_edge, opts.power_of_two);
     if (w, h) != (sw, sh) {
         notes.push(format!("Größe {sw}×{sh} → {w}×{h}"));
@@ -231,11 +284,18 @@ pub fn encode(img: &RgbaImage, name: &str, opts: &EncodeOptions) -> Result<(Text
         })
         .collect();
     use rayon::prelude::*;
-    let encoded: Vec<Vec<u8>> = level_imgs.par_iter().map(|li| encode_level(li, format)).collect::<Result<_>>()?;
+    let encoded: Vec<Vec<u8>> = level_imgs
+        .par_iter()
+        .map(|li| encode_level(li, format))
+        .collect::<Result<_>>()?;
     let data: Vec<u8> = encoded.concat();
     let tex = TextureData::new(name, w as u16, h as u16, format, levels, data, opts.usage);
     tex.validate().map_err(TexError::Invalid)?;
-    let psnr = if format == TextureFormat::A8R8G8B8 { None } else { decode(&tex, 0).ok().map(|d| psnr(&level_imgs[0], &d)) };
+    let psnr = if format == TextureFormat::A8R8G8B8 {
+        None
+    } else {
+        decode(&tex, 0).ok().map(|d| psnr(&level_imgs[0], &d))
+    };
     let report = EncodeReport {
         source_width: sw,
         source_height: sh,
@@ -273,13 +333,20 @@ pub fn add_mipmaps(t: &TextureData) -> Result<Option<TextureData>> {
     if levels <= 1 {
         return Ok(None);
     }
-    let base_range = t.level_range(0).ok_or_else(|| TexError::Invalid("Level 0 fehlt".into()))?;
+    let base_range = t
+        .level_range(0)
+        .ok_or_else(|| TexError::Invalid("Level 0 fehlt".into()))?;
     let base = decode(t, 0)?;
     use rayon::prelude::*;
     let lower: Vec<Vec<u8>> = (1..levels as u32)
         .into_par_iter()
         .map(|l| {
-            let img = image::imageops::resize(&base, (w >> l).max(1), (h >> l).max(1), FilterType::Lanczos3);
+            let img = image::imageops::resize(
+                &base,
+                (w >> l).max(1),
+                (h >> l).max(1),
+                FilterType::Lanczos3,
+            );
             encode_level(&img, t.format)
         })
         .collect::<Result<_>>()?;
@@ -314,9 +381,17 @@ pub fn psnr(a: &RgbaImage, b: &RgbaImage) -> f64 {
 
 /// Decode one mip level to RGBA8.
 pub fn decode(t: &TextureData, level: u8) -> Result<RgbaImage> {
-    let range = t.level_range(level).ok_or_else(|| TexError::Invalid(format!("Mip-Stufe {level} gibt es nicht")))?;
-    let src = t.data.get(range).ok_or_else(|| TexError::Invalid("Pixeldaten zu kurz".into()))?;
-    let (w, h) = ((t.width as u32 >> level).max(1), (t.height as u32 >> level).max(1));
+    let range = t
+        .level_range(level)
+        .ok_or_else(|| TexError::Invalid(format!("Mip-Stufe {level} gibt es nicht")))?;
+    let src = t
+        .data
+        .get(range)
+        .ok_or_else(|| TexError::Invalid("Pixeldaten zu kurz".into()))?;
+    let (w, h) = (
+        (t.width as u32 >> level).max(1),
+        (t.height as u32 >> level).max(1),
+    );
     let mut out = RgbaImage::new(w, h);
     let mut block = |bytes: usize, f: &dyn Fn(&[u8], &mut [u8; 64])| -> Result<()> {
         let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
@@ -333,7 +408,11 @@ pub fn decode(t: &TextureData, level: u8) -> Result<RgbaImage> {
                         let (ix, iy) = (bx * 4 + x, by * 4 + y);
                         if ix < w && iy < h {
                             let p = ((y * 4 + x) * 4) as usize;
-                            out.put_pixel(ix, iy, image::Rgba([px[p], px[p + 1], px[p + 2], px[p + 3]]));
+                            out.put_pixel(
+                                ix,
+                                iy,
+                                image::Rgba([px[p], px[p + 1], px[p + 2], px[p + 3]]),
+                            );
                         }
                     }
                 }
@@ -358,9 +437,17 @@ pub fn decode(t: &TextureData, level: u8) -> Result<RgbaImage> {
             bcdec_rs::bc5(s, &mut rg, 8, false);
             for i in 0..16 {
                 // reconstruct Z for normal maps so the preview looks familiar
-                let (x, y) = (rg[i * 2] as f32 / 127.5 - 1.0, rg[i * 2 + 1] as f32 / 127.5 - 1.0);
+                let (x, y) = (
+                    rg[i * 2] as f32 / 127.5 - 1.0,
+                    rg[i * 2 + 1] as f32 / 127.5 - 1.0,
+                );
                 let z = (1.0 - x * x - y * y).max(0.0).sqrt();
-                d[i * 4..i * 4 + 4].copy_from_slice(&[rg[i * 2], rg[i * 2 + 1], ((z + 1.0) * 127.5) as u8, 255]);
+                d[i * 4..i * 4 + 4].copy_from_slice(&[
+                    rg[i * 2],
+                    rg[i * 2 + 1],
+                    ((z + 1.0) * 127.5) as u8,
+                    255,
+                ]);
             }
         })?,
         TextureFormat::A8R8G8B8 | TextureFormat::X8R8G8B8 | TextureFormat::A8B8G8R8 => {
@@ -379,7 +466,11 @@ pub fn decode(t: &TextureData, level: u8) -> Result<RgbaImage> {
         }
         TextureFormat::L8 | TextureFormat::A8 => {
             for (i, &v) in src.iter().take((w * h) as usize).enumerate() {
-                let px = if t.format == TextureFormat::L8 { [v, v, v, 255] } else { [255, 255, 255, v] };
+                let px = if t.format == TextureFormat::L8 {
+                    [v, v, v, 255]
+                } else {
+                    [255, 255, 255, v]
+                };
                 out.put_pixel(i as u32 % w, i as u32 / w, image::Rgba(px));
             }
         }
@@ -392,7 +483,9 @@ pub fn decode(t: &TextureData, level: u8) -> Result<RgbaImage> {
 pub fn preview(t: &TextureData, max_edge: u32) -> Result<RgbaImage> {
     // pick the smallest level that is still at least max_edge large
     let mut level = 0u8;
-    while level + 1 < t.levels && ((t.width as u32 >> (level + 1)).max(t.height as u32 >> (level + 1))) >= max_edge {
+    while level + 1 < t.levels
+        && ((t.width as u32 >> (level + 1)).max(t.height as u32 >> (level + 1))) >= max_edge
+    {
         level += 1;
     }
     let img = decode(t, level)?;
@@ -401,18 +494,26 @@ pub fn preview(t: &TextureData, max_edge: u32) -> Result<RgbaImage> {
         return Ok(img);
     }
     let s = max_edge as f64 / w.max(h) as f64;
-    Ok(image::imageops::resize(&img, ((w as f64 * s) as u32).max(1), ((h as f64 * s) as u32).max(1), FilterType::Triangle))
+    Ok(image::imageops::resize(
+        &img,
+        ((w as f64 * s) as u32).max(1),
+        ((h as f64 * s) as u32).max(1),
+        FilterType::Triangle,
+    ))
 }
 
 pub fn png_bytes(img: &RgbaImage) -> Result<Vec<u8>> {
     let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| TexError::Image(e.to_string()))?;
+    img.write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|e| TexError::Image(e.to_string()))?;
     Ok(out.into_inner())
 }
 
 // ------------------------------------------------------------------ DDS
 
-fn dds_formats(f: TextureFormat) -> Option<(Option<ddsfile::D3DFormat>, Option<ddsfile::DxgiFormat>)> {
+fn dds_formats(
+    f: TextureFormat,
+) -> Option<(Option<ddsfile::D3DFormat>, Option<ddsfile::DxgiFormat>)> {
     use ddsfile::{D3DFormat as D, DxgiFormat as X};
     Some(match f {
         TextureFormat::Dxt1 => (Some(D::DXT1), None),
@@ -432,7 +533,8 @@ fn dds_formats(f: TextureFormat) -> Option<(Option<ddsfile::D3DFormat>, Option<d
 
 /// Serialize a texture as `.dds` (DX10 header only for BC4/BC5/BC7).
 pub fn to_dds(t: &TextureData) -> Result<Vec<u8>> {
-    let (d3d, dxgi) = dds_formats(t.format).ok_or_else(|| TexError::Unsupported(t.format.name()))?;
+    let (d3d, dxgi) =
+        dds_formats(t.format).ok_or_else(|| TexError::Unsupported(t.format.name()))?;
     let mut dds = if let Some(format) = d3d {
         ddsfile::Dds::new_d3d(ddsfile::NewD3dParams {
             height: t.height as u32,
@@ -458,18 +560,24 @@ pub fn to_dds(t: &TextureData) -> Result<Vec<u8>> {
     }
     .map_err(|e| TexError::Dds(e.to_string()))?;
     if dds.data.len() != t.data.len() {
-        return Err(TexError::Dds(format!("Datengröße {} statt {}", t.data.len(), dds.data.len())));
+        return Err(TexError::Dds(format!(
+            "Datengröße {} statt {}",
+            t.data.len(),
+            dds.data.len()
+        )));
     }
     dds.data.copy_from_slice(&t.data);
     let mut out = Vec::new();
-    dds.write(&mut out).map_err(|e| TexError::Dds(e.to_string()))?;
+    dds.write(&mut out)
+        .map_err(|e| TexError::Dds(e.to_string()))?;
     Ok(out)
 }
 
 /// Read a `.dds` file. Supported: DXT1/3/5, BC4/5/7, A8R8G8B8, X8R8G8B8, A8B8G8R8, L8, A8.
 pub fn from_dds(bytes: &[u8], name: &str, usage: u8) -> Result<TextureData> {
     use ddsfile::{D3DFormat as D, DxgiFormat as X};
-    let dds = ddsfile::Dds::read(std::io::Cursor::new(bytes)).map_err(|e| TexError::Dds(e.to_string()))?;
+    let dds = ddsfile::Dds::read(std::io::Cursor::new(bytes))
+        .map_err(|e| TexError::Dds(e.to_string()))?;
     let format = if let Some(f) = dds.get_dxgi_format() {
         match f {
             X::BC1_UNorm | X::BC1_UNorm_sRGB => TextureFormat::Dxt1,
@@ -511,8 +619,14 @@ pub fn from_dds(bytes: &[u8], name: &str, usage: u8) -> Result<TextureData> {
         return Err(TexError::Invalid(format!("DDS-Größe {w}×{h}")));
     }
     let levels = dds.get_num_mipmap_levels().clamp(1, full_mip_count(w, h));
-    let size = format.total_size(w, h, levels).ok_or_else(|| TexError::Unsupported(format.name()))? as usize;
-    let data = dds.data.get(..size).ok_or_else(|| TexError::Dds("Datei zu kurz".into()))?.to_vec();
+    let size = format
+        .total_size(w, h, levels)
+        .ok_or_else(|| TexError::Unsupported(format.name()))? as usize;
+    let data = dds
+        .data
+        .get(..size)
+        .ok_or_else(|| TexError::Dds("Datei zu kurz".into()))?
+        .to_vec();
     let t = TextureData::new(name, w as u16, h as u16, format, levels as u8, data, usage);
     t.validate().map_err(TexError::Invalid)?;
     Ok(t)
@@ -524,27 +638,46 @@ pub const IMAGE_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "tga", "bmp", "we
 
 /// Load an image file as RGBA8 (DDS is decoded).
 pub fn load_rgba(path: &Path) -> Result<RgbaImage> {
-    let bytes = std::fs::read(path).map_err(|e| TexError::Io { path: path.display().to_string(), source: e })?;
+    let bytes = std::fs::read(path).map_err(|e| TexError::Io {
+        path: path.display().to_string(),
+        source: e,
+    })?;
     if ext(path) == "dds" {
         let t = from_dds(&bytes, "x", USAGE_DIFFUSE)?;
         return decode(&t, 0);
     }
-    let img = image::load_from_memory(&bytes).map_err(|e| TexError::Image(format!("{}: {e}", path.display())))?;
+    let img = image::load_from_memory(&bytes)
+        .map_err(|e| TexError::Image(format!("{}: {e}", path.display())))?;
     if img.width() > MAX_SOURCE_EDGE || img.height() > MAX_SOURCE_EDGE {
-        return Err(TexError::Invalid(format!("{}: Bild zu groß ({}×{})", path.display(), img.width(), img.height())));
+        return Err(TexError::Invalid(format!(
+            "{}: Bild zu groß ({}×{})",
+            path.display(),
+            img.width(),
+            img.height()
+        )));
     }
     Ok(img.to_rgba8())
 }
 
 fn ext(path: &Path) -> String {
-    path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
+    path.extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
 }
 
 /// Import an image file as a texture. DDS data is taken over unchanged
 /// (unless `recompress_dds`); other images are compressed per `opts`.
-pub fn import_file(path: &Path, name: &str, opts: &EncodeOptions) -> Result<(TextureData, EncodeReport)> {
+pub fn import_file(
+    path: &Path,
+    name: &str,
+    opts: &EncodeOptions,
+) -> Result<(TextureData, EncodeReport)> {
     if ext(path) == "dds" && !opts.recompress_dds {
-        let bytes = std::fs::read(path).map_err(|e| TexError::Io { path: path.display().to_string(), source: e })?;
+        let bytes = std::fs::read(path).map_err(|e| TexError::Io {
+            path: path.display().to_string(),
+            source: e,
+        })?;
         let t = from_dds(&bytes, name, opts.usage)?;
         let mut notes = Vec::new();
         if !t.width.is_power_of_two() || !t.height.is_power_of_two() {
@@ -575,7 +708,10 @@ pub fn import_file(path: &Path, name: &str, opts: &EncodeOptions) -> Result<(Tex
 /// Write `.png` of the largest level.
 pub fn export_png(t: &TextureData, path: &Path) -> Result<()> {
     let bytes = png_bytes(&decode(t, 0)?)?;
-    std::fs::write(path, bytes).map_err(|e| TexError::Io { path: path.display().to_string(), source: e })
+    std::fs::write(path, bytes).map_err(|e| TexError::Io {
+        path: path.display().to_string(),
+        source: e,
+    })
 }
 
 #[cfg(test)]
@@ -584,15 +720,28 @@ mod tests {
 
     fn gradient(w: u32, h: u32, alpha: bool) -> RgbaImage {
         RgbaImage::from_fn(w, h, |x, y| {
-            image::Rgba([(x * 255 / w.max(1)) as u8, (y * 255 / h.max(1)) as u8, 128, if alpha { (x % 256) as u8 } else { 255 }])
+            image::Rgba([
+                (x * 255 / w.max(1)) as u8,
+                (y * 255 / h.max(1)) as u8,
+                128,
+                if alpha { (x % 256) as u8 } else { 255 },
+            ])
         })
     }
 
     #[test]
     fn add_mipmaps_keeps_level0() {
         let img = gradient(128, 64, false);
-        for f in [TextureFormat::Dxt1, TextureFormat::Bc7, TextureFormat::A8R8G8B8] {
-            let opts = EncodeOptions { format: Some(f), mipmaps: false, ..Default::default() };
+        for f in [
+            TextureFormat::Dxt1,
+            TextureFormat::Bc7,
+            TextureFormat::A8R8G8B8,
+        ] {
+            let opts = EncodeOptions {
+                format: Some(f),
+                mipmaps: false,
+                ..Default::default()
+            };
             let (t, _) = encode(&img, "t", &opts).unwrap();
             assert_eq!(t.levels, 1);
             let m = add_mipmaps(&t).unwrap().unwrap();
@@ -619,8 +768,17 @@ mod tests {
     #[test]
     fn encode_decode_all_formats() {
         let img = gradient(256, 128, false);
-        for f in [TextureFormat::Dxt1, TextureFormat::Dxt5, TextureFormat::Bc7, TextureFormat::Ati2, TextureFormat::A8R8G8B8] {
-            let opts = EncodeOptions { format: Some(f), ..Default::default() };
+        for f in [
+            TextureFormat::Dxt1,
+            TextureFormat::Dxt5,
+            TextureFormat::Bc7,
+            TextureFormat::Ati2,
+            TextureFormat::A8R8G8B8,
+        ] {
+            let opts = EncodeOptions {
+                format: Some(f),
+                ..Default::default()
+            };
             let (t, r) = encode(&img, "t", &opts).unwrap();
             t.validate().unwrap();
             assert_eq!((r.width, r.height, r.format), (256, 128, f));
@@ -641,7 +799,18 @@ mod tests {
     fn profiles_choose_formats() {
         let opaque = gradient(512, 512, false);
         let alpha = gradient(512, 512, true);
-        let q = |img: &RgbaImage, p| encode(img, "t", &EncodeOptions { profile: p, ..Default::default() }).unwrap().1;
+        let q = |img: &RgbaImage, p| {
+            encode(
+                img,
+                "t",
+                &EncodeOptions {
+                    profile: p,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .1
+        };
         assert_eq!(q(&opaque, Profile::Quality).format, TextureFormat::Bc7);
         assert_eq!(q(&opaque, Profile::Balanced).format, TextureFormat::Dxt1);
         assert_eq!(q(&alpha, Profile::Balanced).format, TextureFormat::Dxt5);
@@ -654,11 +823,29 @@ mod tests {
     #[test]
     fn dds_roundtrip() {
         let img = gradient(64, 64, true);
-        for f in [TextureFormat::Dxt1, TextureFormat::Dxt5, TextureFormat::Bc7, TextureFormat::Ati2, TextureFormat::A8R8G8B8] {
-            let (t, _) = encode(&img, "d", &EncodeOptions { format: Some(f), ..Default::default() }).unwrap();
+        for f in [
+            TextureFormat::Dxt1,
+            TextureFormat::Dxt5,
+            TextureFormat::Bc7,
+            TextureFormat::Ati2,
+            TextureFormat::A8R8G8B8,
+        ] {
+            let (t, _) = encode(
+                &img,
+                "d",
+                &EncodeOptions {
+                    format: Some(f),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
             let dds = to_dds(&t).unwrap();
             let back = from_dds(&dds, "d", USAGE_DIFFUSE).unwrap();
-            assert_eq!((back.width, back.height, back.format, back.levels), (t.width, t.height, t.format, t.levels), "{f:?}");
+            assert_eq!(
+                (back.width, back.height, back.format, back.levels),
+                (t.width, t.height, t.format, t.levels),
+                "{f:?}"
+            );
             assert_eq!(back.data, t.data);
         }
         assert!(from_dds(b"DDS garbage", "x", USAGE_DIFFUSE).is_err());

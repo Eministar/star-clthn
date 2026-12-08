@@ -1,6 +1,8 @@
 //! The engine facade used by every front end (desktop UI, future MCP server, CLI).
 
-use crate::catalog::{self, ItemDetail, ItemFilter, ItemRow, Page, SourceRow, TextureFilter, TextureRow};
+use crate::catalog::{
+    self, ItemDetail, ItemFilter, ItemRow, Page, SourceRow, TextureFilter, TextureRow,
+};
 use crate::error::{CoreError, Result};
 use crate::import;
 use crate::jobs::JobManager;
@@ -100,7 +102,9 @@ impl Engine {
             .entries
             .iter()
             .map(|e| RecentProjectDto {
-                exists: Path::new(&e.path).join(crate::project::PROJECT_FILE).is_file(),
+                exists: Path::new(&e.path)
+                    .join(crate::project::PROJECT_FILE)
+                    .is_file(),
                 entry: e.clone(),
             })
             .collect()
@@ -125,15 +129,24 @@ impl Engine {
     }
 
     fn ensure_idle(&self) -> Result<()> {
-        if self.jobs.list().iter().any(|j| j.status == crate::jobs::JobStatus::Running) {
-            return Err(CoreError::Invalid("a background task is still running".into()));
+        if self
+            .jobs
+            .list()
+            .iter()
+            .any(|j| j.status == crate::jobs::JobStatus::Running)
+        {
+            return Err(CoreError::Invalid(
+                "a background task is still running".into(),
+            ));
         }
         Ok(())
     }
 
     pub fn create_project(&self, parent: Option<&str>, name: &str) -> Result<ProjectInfo> {
         self.ensure_idle()?;
-        let parent = parent.map(PathBuf::from).unwrap_or_else(|| self.default_projects_dir());
+        let parent = parent
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.default_projects_dir());
         std::fs::create_dir_all(&parent).map_err(|e| CoreError::io(&parent, e))?;
         let p = Project::create(&parent, name)?;
         self.set_current(p)
@@ -153,7 +166,11 @@ impl Engine {
     }
 
     pub fn current(&self) -> Result<Arc<Project>> {
-        self.current.read().unwrap().clone().ok_or(CoreError::NoProject)
+        self.current
+            .read()
+            .unwrap()
+            .clone()
+            .ok_or(CoreError::NoProject)
     }
 
     pub fn project_info(&self) -> Result<Option<ProjectInfo>> {
@@ -207,9 +224,13 @@ impl Engine {
         let p = self.current()?;
         let s = self.settings();
         let workers = s.effective_workers();
-        let opts = ValidationOptions { max_texture_size: s.max_texture_size };
+        let opts = ValidationOptions {
+            max_texture_size: s.max_texture_size,
+        };
         let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+        let dd = self.paths.data_dir.clone();
         Ok(self.jobs.spawn("import", "Import", move |ctx| {
+            let _lock = crate::locks::try_lock(&dd, &project_key(&p), "Das Projekt")?;
             let report = import::import_paths(&p, &inputs, workers, ctx)?;
             // Analyse immediately so the user sees problems right after import.
             let summary = validate::validate_project(&p, &opts, ctx)?;
@@ -220,9 +241,15 @@ impl Engine {
     pub fn start_validation(&self) -> Result<u64> {
         self.ensure_no_index_job()?;
         let p = self.current()?;
-        let opts = ValidationOptions { max_texture_size: self.settings().max_texture_size };
+        let opts = ValidationOptions {
+            max_texture_size: self.settings().max_texture_size,
+        };
+        let dd = self.paths.data_dir.clone();
         Ok(self.jobs.spawn("validate", "Validation", move |ctx| {
-            Ok(serde_json::to_value(validate::validate_project(&p, &opts, ctx)?)?)
+            let _lock = crate::locks::try_lock(&dd, &project_key(&p), "Das Projekt")?;
+            Ok(serde_json::to_value(validate::validate_project(
+                &p, &opts, ctx,
+            )?)?)
         }))
     }
 
@@ -245,7 +272,12 @@ impl Engine {
         catalog::set_item_label(&self.current()?.conn()?, id, label)
     }
 
-    pub fn list_textures(&self, f: &TextureFilter, offset: i64, limit: i64) -> Result<Page<TextureRow>> {
+    pub fn list_textures(
+        &self,
+        f: &TextureFilter,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Page<TextureRow>> {
         catalog::list_textures(&self.current()?.conn()?, f, offset, limit)
     }
 
@@ -257,14 +289,24 @@ impl Engine {
         catalog::list_sources(&self.current()?.conn()?)
     }
 
-    pub fn list_issues(&self, severity: Option<i64>, code: Option<&str>, offset: i64, limit: i64) -> Result<Page<IssueRow>> {
+    pub fn list_issues(
+        &self,
+        severity: Option<i64>,
+        code: Option<&str>,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Page<IssueRow>> {
         validate::list_issues(&self.current()?.conn()?, severity, code, offset, limit)
     }
 
     pub fn issue_groups(&self) -> Result<Vec<IssueGroup>> {
         Ok(validate::issue_groups(&self.current()?.conn()?)?
             .into_iter()
-            .map(|(severity, code, count)| IssueGroup { severity, code, count })
+            .map(|(severity, code, count)| IssueGroup {
+                severity,
+                code,
+                count,
+            })
             .collect())
     }
 
@@ -278,9 +320,14 @@ impl Engine {
         self.paths.data_dir.join("texture-backups")
     }
 
-    fn with_studio<T>(&self, f: impl FnOnce(&mut crate::texstudio::Studio) -> Result<T>) -> Result<T> {
+    fn with_studio<T>(
+        &self,
+        f: impl FnOnce(&mut crate::texstudio::Studio) -> Result<T>,
+    ) -> Result<T> {
         let mut g = self.studio.lock().unwrap();
-        let s = g.as_mut().ok_or_else(|| CoreError::Invalid("keine YTD geöffnet".into()))?;
+        let s = g
+            .as_mut()
+            .ok_or_else(|| CoreError::Invalid("keine YTD geöffnet".into()))?;
         f(s)
     }
 
@@ -306,19 +353,35 @@ impl Engine {
     pub fn studio_preview(&self, index: usize, max_edge: u32) -> Result<String> {
         use base64::Engine as _;
         let png = self.with_studio(|s| s.preview_png(index, max_edge))?;
-        Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+        Ok(format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        ))
     }
 
-    pub fn studio_add(&self, files: &[String], opts: &texture_tools::EncodeOptions) -> Result<Vec<texture_tools::EncodeReport>> {
+    pub fn studio_add(
+        &self,
+        files: &[String],
+        opts: &texture_tools::EncodeOptions,
+    ) -> Result<Vec<texture_tools::EncodeReport>> {
         let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
         self.with_studio(|s| s.add_images(&files, opts))
     }
 
-    pub fn studio_replace(&self, index: usize, file: &str, opts: &texture_tools::EncodeOptions) -> Result<texture_tools::EncodeReport> {
+    pub fn studio_replace(
+        &self,
+        index: usize,
+        file: &str,
+        opts: &texture_tools::EncodeOptions,
+    ) -> Result<texture_tools::EncodeReport> {
         self.with_studio(|s| s.replace(index, Path::new(file), opts))
     }
 
-    pub fn studio_recompress(&self, indices: &[usize], opts: &texture_tools::EncodeOptions) -> Result<Vec<(usize, texture_tools::EncodeReport)>> {
+    pub fn studio_recompress(
+        &self,
+        indices: &[usize],
+        opts: &texture_tools::EncodeOptions,
+    ) -> Result<Vec<(usize, texture_tools::EncodeReport)>> {
         self.with_studio(|s| s.recompress(indices, opts))
     }
 
@@ -345,21 +408,43 @@ impl Engine {
     }
 
     /// Batch: images -> one .ytd each in `out_dir` (job kind "convert").
-    pub fn start_convert(&self, files: Vec<String>, out_dir: String, opts: texture_tools::EncodeOptions) -> Result<u64> {
+    pub fn start_convert(
+        &self,
+        files: Vec<String>,
+        out_dir: String,
+        opts: texture_tools::EncodeOptions,
+    ) -> Result<u64> {
         let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
         Ok(self.jobs.spawn("convert", "Konvertieren", move |ctx| {
-            Ok(serde_json::to_value(crate::texstudio::convert_images(&files, Path::new(&out_dir), &opts, ctx)?)?)
+            Ok(serde_json::to_value(crate::texstudio::convert_images(
+                &files,
+                Path::new(&out_dir),
+                &opts,
+                ctx,
+            )?)?)
         }))
     }
 
     /// Convert images into `.ytd` files in a private staging folder (for the
     /// Resource Builder). `.ytd` inputs are passed through unchanged.
-    pub fn stage_textures(&self, files: &[String], opts: &texture_tools::EncodeOptions) -> Result<Vec<String>> {
+    pub fn stage_textures(
+        &self,
+        files: &[String],
+        opts: &texture_tools::EncodeOptions,
+    ) -> Result<Vec<String>> {
         let staging = self.paths.data_dir.join("staging");
         // remove staging folders older than 7 days
         if let Ok(rd) = std::fs::read_dir(&staging) {
             for e in rd.flatten() {
-                let old = e.metadata().and_then(|m| m.modified()).map(|t| t.elapsed().map(|d| d.as_secs() > 7 * 86400).unwrap_or(false)).unwrap_or(false);
+                let old = e
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .map(|t| {
+                        t.elapsed()
+                            .map(|d| d.as_secs() > 7 * 86400)
+                            .unwrap_or(false)
+                    })
+                    .unwrap_or(false);
                 if old {
                     let _ = std::fs::remove_dir_all(e.path());
                 }
@@ -376,23 +461,41 @@ impl Engine {
             }
         }
         if !images.is_empty() {
-            let res = crate::texstudio::convert_images(&images, &dir, opts, &crate::jobs::JobCtx::detached())?;
+            let res = crate::texstudio::convert_images(
+                &images,
+                &dir,
+                opts,
+                &crate::jobs::JobCtx::detached(),
+            )?;
             for r in res {
                 match (r.output, r.error) {
                     (Some(o), _) => out.push((r.source, o)),
-                    (None, e) => return Err(CoreError::Invalid(format!("{}: {}", r.source, e.unwrap_or_default()))),
+                    (None, e) => {
+                        return Err(CoreError::Invalid(format!(
+                            "{}: {}",
+                            r.source,
+                            e.unwrap_or_default()
+                        )))
+                    }
                 }
             }
         }
         // keep the user's order
-        Ok(files.iter().filter_map(|f| out.iter().find(|(s, _)| s == f).map(|(_, o)| o.clone())).collect())
+        Ok(files
+            .iter()
+            .filter_map(|f| out.iter().find(|(s, _)| s == f).map(|(_, o)| o.clone()))
+            .collect())
     }
 
     // ---- live folder watching --------------------------------------------
 
     pub fn watch_status(&self) -> WatchStatus {
         let w = self.watcher.lock().unwrap();
-        WatchStatus { enabled: self.settings().watch_sources, active: w.is_some(), folders: w.as_ref().map_or(0, |w| w.roots().len()) }
+        WatchStatus {
+            enabled: self.settings().watch_sources,
+            active: w.is_some(),
+            folders: w.as_ref().map_or(0, |w| w.roots().len()),
+        }
     }
 
     /// (Re)start watching the sources of the current project if enabled in the
@@ -403,8 +506,15 @@ impl Engine {
         if !self.settings().watch_sources {
             return self.watch_status();
         }
-        let roots: Vec<PathBuf> = match self.current().and_then(|p| catalog::list_sources(&p.conn()?)) {
-            Ok(s) => s.into_iter().map(|s| PathBuf::from(s.root_path)).filter(|p| p.is_dir()).collect(),
+        let roots: Vec<PathBuf> = match self
+            .current()
+            .and_then(|p| catalog::list_sources(&p.conn()?))
+        {
+            Ok(s) => s
+                .into_iter()
+                .map(|s| PathBuf::from(s.root_path))
+                .filter(|p| p.is_dir())
+                .collect(),
             Err(_) => return self.watch_status(),
         };
         if roots.is_empty() {
@@ -416,7 +526,9 @@ impl Engine {
             // wait up to 10 minutes for running jobs to finish
             for _ in 0..600 {
                 let Some(e) = weak.upgrade() else { return };
-                if e.current().map(|p| p.manifest().id).ok() != project_id || e.watcher.lock().unwrap().is_none() {
+                if e.current().map(|p| p.manifest().id).ok() != project_id
+                    || e.watcher.lock().unwrap().is_none()
+                {
                     return;
                 }
                 let busy = e.ensure_no_index_job().is_err() || e.jobs.any_running("merge");
@@ -459,8 +571,13 @@ impl Engine {
     }
 
     fn ensure_no_index_job(&self) -> Result<()> {
-        if ["import", "validate", "fix", "variants", "change"].iter().any(|k| self.jobs.any_running(k)) {
-            return Err(CoreError::Invalid("an import, validation or fix is already running".into()));
+        if ["import", "validate", "fix", "variants", "change"]
+            .iter()
+            .any(|k| self.jobs.any_running(k))
+        {
+            return Err(CoreError::Invalid(
+                "an import, validation or fix is already running".into(),
+            ));
         }
         Ok(())
     }
@@ -470,9 +587,16 @@ impl Engine {
         self.ensure_no_index_job()?;
         let p = self.current()?;
         let s = self.settings();
-        let (workers, opts) = (s.effective_workers(), ValidationOptions { max_texture_size: s.max_texture_size });
+        let (workers, opts) = (
+            s.effective_workers(),
+            ValidationOptions {
+                max_texture_size: s.max_texture_size,
+            },
+        );
         let root = self.fix_backup_root();
+        let dd = self.paths.data_dir.clone();
         Ok(self.jobs.spawn("fix", "Korrekturen", move |ctx| {
+            let _lock = crate::locks::try_lock(&dd, &project_key(&p), "Das Projekt")?;
             let result = crate::fixes::execute_fixes(&plan, &root, ctx)?;
             let roots: Vec<PathBuf> = result.source_roots.iter().map(PathBuf::from).collect();
             let summary = if roots.is_empty() {
@@ -498,19 +622,31 @@ impl Engine {
             return Err(CoreError::Invalid("not a fix backup folder".into()));
         }
         let p = self.current()?;
-        let roots: Vec<String> = catalog::list_sources(&p.conn()?)?.into_iter().map(|s| s.root_path).collect();
+        let roots: Vec<String> = catalog::list_sources(&p.conn()?)?
+            .into_iter()
+            .map(|s| s.root_path)
+            .collect();
         let s = self.settings();
-        let (workers, opts) = (s.effective_workers(), ValidationOptions { max_texture_size: s.max_texture_size });
-        Ok(self.jobs.spawn("fix", "Korrekturen rückgängig", move |_ctx| {
-            let undo = crate::fixes::undo_fixes(&dir, &roots)?;
-            let inner = crate::jobs::JobCtx::detached();
-            let touched: Vec<PathBuf> = undo.source_roots.iter().map(PathBuf::from).collect();
-            if !touched.is_empty() {
-                import::import_paths(&p, &touched, workers, &inner)?;
-                validate::validate_project(&p, &opts, &inner)?;
-            }
-            Ok(serde_json::json!({ "undo": undo }))
-        }))
+        let (workers, opts) = (
+            s.effective_workers(),
+            ValidationOptions {
+                max_texture_size: s.max_texture_size,
+            },
+        );
+        let dd = self.paths.data_dir.clone();
+        Ok(self
+            .jobs
+            .spawn("fix", "Korrekturen rückgängig", move |_ctx| {
+                let _lock = crate::locks::try_lock(&dd, &project_key(&p), "Das Projekt")?;
+                let undo = crate::fixes::undo_fixes(&dir, &roots)?;
+                let inner = crate::jobs::JobCtx::detached();
+                let touched: Vec<PathBuf> = undo.source_roots.iter().map(PathBuf::from).collect();
+                if !touched.is_empty() {
+                    import::import_paths(&p, &touched, workers, &inner)?;
+                    validate::validate_project(&p, &opts, &inner)?;
+                }
+                Ok(serde_json::json!({ "undo": undo }))
+            }))
     }
 
     // ---- transactional changes (variants, explorer, splitting) -----------
@@ -524,24 +660,16 @@ impl Engine {
         crate::txn::history(&self.change_backup_root(), kind)
     }
 
-    /// Source roots of the current project affected by changes below `roots`.
-    fn affected_sources(&self, roots: &[String]) -> Vec<PathBuf> {
-        let Ok(p) = self.current() else { return Vec::new() };
-        let Ok(conn) = p.conn() else { return Vec::new() };
-        let sources: Vec<String> = catalog::list_sources(&conn).map(|v| v.into_iter().map(|s| s.root_path).collect()).unwrap_or_default();
-        let mut out: Vec<PathBuf> = Vec::new();
-        for s in sources {
-            let sp = PathBuf::from(&s);
-            if roots.iter().any(|r| Path::new(r).starts_with(&sp) || sp.starts_with(r)) && !out.contains(&sp) {
-                out.push(sp);
-            }
-        }
-        out
-    }
-
     /// Run a transactional change as job `kind`, then re-import and validate
     /// the affected project sources. `after` runs on success (e.g. labels).
-    fn spawn_change<F, A>(&self, kind: &'static str, title: &str, run: F, after: A) -> Result<u64>
+    fn spawn_change<F, A>(
+        &self,
+        kind: &'static str,
+        title: &str,
+        lock_keys: Vec<String>,
+        run: F,
+        after: A,
+    ) -> Result<u64>
     where
         F: FnOnce(&Path, &crate::jobs::JobCtx) -> Result<crate::txn::TxnResult> + Send + 'static,
         A: FnOnce(Option<&Project>, &crate::txn::TxnResult) + Send + 'static,
@@ -550,10 +678,23 @@ impl Engine {
         let root = self.change_backup_root();
         let project = self.current().ok();
         let s = self.settings();
-        let (workers, opts) = (s.effective_workers(), ValidationOptions { max_texture_size: s.max_texture_size });
-        let sources: Vec<String> =
-            project.as_ref().and_then(|p| p.conn().ok()).and_then(|c| catalog::list_sources(&c).ok()).unwrap_or_default().into_iter().map(|s| s.root_path).collect();
+        let (workers, opts) = (
+            s.effective_workers(),
+            ValidationOptions {
+                max_texture_size: s.max_texture_size,
+            },
+        );
+        let sources: Vec<String> = project
+            .as_ref()
+            .and_then(|p| p.conn().ok())
+            .and_then(|c| catalog::list_sources(&c).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| s.root_path)
+            .collect();
+        let dd = self.paths.data_dir.clone();
         Ok(self.jobs.spawn(kind, title, move |ctx| {
+            let _locks = lock_all(&dd, project.as_deref(), &lock_keys)?;
             let result = run(&root, ctx)?;
             after(project.as_deref(), &result);
             let mut validation = None;
@@ -561,7 +702,12 @@ impl Engine {
                 let touched: Vec<PathBuf> = sources
                     .iter()
                     .map(PathBuf::from)
-                    .filter(|sp| result.roots.iter().any(|r| Path::new(r).starts_with(sp) || sp.starts_with(r)))
+                    .filter(|sp| {
+                        result
+                            .roots
+                            .iter()
+                            .any(|r| Path::new(r).starts_with(sp) || sp.starts_with(r))
+                    })
                     .collect();
                 if !touched.is_empty() {
                     let inner = crate::jobs::JobCtx::detached();
@@ -580,34 +726,58 @@ impl Engine {
             return Err(CoreError::Invalid("not a change backup folder".into()));
         }
         let m = crate::txn::read_manifest(&dir)?;
-        let _ = self.affected_sources(&m.roots);
         self.ensure_no_index_job()?;
         let project = self.current().ok();
         let s = self.settings();
-        let (workers, opts) = (s.effective_workers(), ValidationOptions { max_texture_size: s.max_texture_size });
-        let sources: Vec<String> =
-            project.as_ref().and_then(|p| p.conn().ok()).and_then(|c| catalog::list_sources(&c).ok()).unwrap_or_default().into_iter().map(|s| s.root_path).collect();
-        Ok(self.jobs.spawn("change", "Änderung rückgängig", move |_ctx| {
-            let undo = crate::txn::undo(&dir)?;
-            if let (Some(p), Some(before)) = (&project, m.extra.get("labelsBefore")) {
-                if let (Ok(t), Ok(labels)) = (
-                    serde_json::from_value::<crate::variants::VariantTarget>(m.extra["target"].clone()),
-                    serde_json::from_value::<Vec<Option<String>>>(before.clone()),
-                ) {
-                    let _ = write_labels(p, &t, &labels);
+        let (workers, opts) = (
+            s.effective_workers(),
+            ValidationOptions {
+                max_texture_size: s.max_texture_size,
+            },
+        );
+        let sources: Vec<String> = project
+            .as_ref()
+            .and_then(|p| p.conn().ok())
+            .and_then(|c| catalog::list_sources(&c).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| s.root_path)
+            .collect();
+        let dd = self.paths.data_dir.clone();
+        let lock_keys = m.roots.clone();
+        Ok(self
+            .jobs
+            .spawn("change", "Änderung rückgängig", move |_ctx| {
+                let _locks = lock_all(&dd, project.as_deref(), &lock_keys)?;
+                let undo = crate::txn::undo(&dir)?;
+                if let (Some(p), Some(before)) = (&project, m.extra.get("labelsBefore")) {
+                    if let (Ok(t), Ok(labels)) = (
+                        serde_json::from_value::<crate::variants::VariantTarget>(
+                            m.extra["target"].clone(),
+                        ),
+                        serde_json::from_value::<Vec<Option<String>>>(before.clone()),
+                    ) {
+                        let _ = write_labels(p, &t, &labels);
+                    }
                 }
-            }
-            if let Some(p) = &project {
-                let touched: Vec<PathBuf> =
-                    sources.iter().map(PathBuf::from).filter(|sp| undo.roots.iter().any(|r| Path::new(r).starts_with(sp) || sp.starts_with(r))).collect();
-                if !touched.is_empty() {
-                    let inner = crate::jobs::JobCtx::detached();
-                    import::import_paths(p, &touched, workers, &inner)?;
-                    validate::validate_project(p, &opts, &inner)?;
+                if let Some(p) = &project {
+                    let touched: Vec<PathBuf> = sources
+                        .iter()
+                        .map(PathBuf::from)
+                        .filter(|sp| {
+                            undo.roots
+                                .iter()
+                                .any(|r| Path::new(r).starts_with(sp) || sp.starts_with(r))
+                        })
+                        .collect();
+                    if !touched.is_empty() {
+                        let inner = crate::jobs::JobCtx::detached();
+                        import::import_paths(p, &touched, workers, &inner)?;
+                        validate::validate_project(p, &opts, &inner)?;
+                    }
                 }
-            }
-            Ok(serde_json::json!({ "undo": undo }))
-        }))
+                Ok(serde_json::json!({ "undo": undo }))
+            }))
     }
 
     // ---- variants --------------------------------------------------------
@@ -618,9 +788,17 @@ impl Engine {
         let conn = p.conn()?;
         let d = catalog::get_item(&conn, item_id)?;
         let i = &d.item;
-        let gender = i.gender.as_deref().ok_or_else(|| CoreError::Invalid("Geschlecht des Teils unbekannt".into()))?;
+        let gender = i
+            .gender
+            .as_deref()
+            .ok_or_else(|| CoreError::Invalid("Geschlecht des Teils unbekannt".into()))?;
         let ped = if i.ped.is_empty() {
-            if gender == "female" { "mp_f_freemode_01" } else { "mp_m_freemode_01" }.to_string()
+            if gender == "female" {
+                "mp_f_freemode_01"
+            } else {
+                "mp_m_freemode_01"
+            }
+            .to_string()
         } else {
             i.ped.clone()
         };
@@ -636,12 +814,24 @@ impl Engine {
             )
             .ok();
         let ymt = ymt.ok_or_else(|| CoreError::NotFound(format!("{want} im Pack")))?;
-        let kind = if i.kind == "prop" { gta_formats::naming::SlotKind::Prop } else { gta_formats::naming::SlotKind::Component };
-        Ok(crate::variants::VariantTarget { ymt_path: ymt, kind, slot_index: i.slot_index as u8, drawable: i.drawable as usize })
+        let kind = if i.kind == "prop" {
+            gta_formats::naming::SlotKind::Prop
+        } else {
+            gta_formats::naming::SlotKind::Component
+        };
+        Ok(crate::variants::VariantTarget {
+            ymt_path: ymt,
+            kind,
+            slot_index: i.slot_index as u8,
+            drawable: i.drawable as usize,
+        })
     }
 
     /// Current variants (with display names stored in the project).
-    pub fn variant_info(&self, target: &crate::variants::VariantTarget) -> Result<crate::variants::VariantInfo> {
+    pub fn variant_info(
+        &self,
+        target: &crate::variants::VariantTarget,
+    ) -> Result<crate::variants::VariantInfo> {
         let mut info = crate::variants::variant_info(target)?;
         if let Ok(p) = self.current() {
             let labels = read_labels(&p, target)?;
@@ -652,7 +842,10 @@ impl Engine {
         Ok(info)
     }
 
-    pub fn plan_variants(&self, req: &crate::variants::VariantRequest) -> Result<crate::variants::VariantPlan> {
+    pub fn plan_variants(
+        &self,
+        req: &crate::variants::VariantRequest,
+    ) -> Result<crate::variants::VariantPlan> {
         let mut plan = crate::variants::plan(req)?.0;
         if let Ok(p) = self.current() {
             let labels = read_labels(&p, &req.target)?;
@@ -664,27 +857,45 @@ impl Engine {
     }
 
     /// Save display names only (no file change).
-    pub fn set_variant_labels(&self, target: &crate::variants::VariantTarget, labels: &[Option<String>]) -> Result<()> {
+    pub fn set_variant_labels(
+        &self,
+        target: &crate::variants::VariantTarget,
+        labels: &[Option<String>],
+    ) -> Result<()> {
         write_labels(&*self.current()?, target, labels)
     }
 
     /// Execute a variant plan. `labels` are the display names of the new
     /// variants (same order as the request).
-    pub fn start_variants(&self, plan: crate::variants::VariantPlan, labels: Vec<Option<String>>) -> Result<u64> {
-        let before: Vec<Option<String>> = plan.info.variants.iter().map(|v| v.label.clone()).collect();
+    pub fn start_variants(
+        &self,
+        plan: crate::variants::VariantPlan,
+        labels: Vec<Option<String>>,
+    ) -> Result<u64> {
+        let before: Vec<Option<String>> =
+            plan.info.variants.iter().map(|v| v.label.clone()).collect();
         let before = match self.current() {
             Ok(p) => {
                 let l = read_labels(&p, &plan.request.target)?;
-                plan.info.variants.iter().map(|v| l.get(&v.letter).cloned()).collect()
+                plan.info
+                    .variants
+                    .iter()
+                    .map(|v| l.get(&v.letter).cloned())
+                    .collect()
             }
             Err(_) => before,
         };
         let extra = serde_json::json!({ "target": plan.request.target, "labelsBefore": before, "labelsAfter": labels });
         let target = plan.request.target.clone();
-        let title = format!("Varianten {} {:03}", plan.info.slot_code, plan.info.target.drawable);
+        let title = format!(
+            "Varianten {} {:03}",
+            plan.info.slot_code, plan.info.target.drawable
+        );
+        let keys = vec![plan.info.resource_root.clone()];
         self.spawn_change(
             "variants",
             &title,
+            keys,
             move |root, ctx| crate::variants::execute(&plan, extra, root, ctx),
             move |p, _| {
                 if let Some(p) = p {
@@ -705,12 +916,20 @@ impl Engine {
     }
 
     /// Dry run for any merge request (selective import, new pack, options).
-    pub fn plan_request(&self, request: &merge::MergeRequest, target: &str) -> Result<merge::MergePlan> {
+    pub fn plan_request(
+        &self,
+        request: &merge::MergeRequest,
+        target: &str,
+    ) -> Result<merge::MergePlan> {
         merge::plan_request(request, Path::new(target))
     }
 
     /// Clothing items in source folders, duplicates marked against `target`.
-    pub fn scan_sources(&self, sources: &[String], target: Option<&str>) -> Result<merge::SourceScan> {
+    pub fn scan_sources(
+        &self,
+        sources: &[String],
+        target: Option<&str>,
+    ) -> Result<merge::SourceScan> {
         let src: Vec<PathBuf> = sources.iter().map(PathBuf::from).collect();
         merge::scan_sources(&src, target.map(Path::new))
     }
@@ -734,7 +953,14 @@ impl Engine {
         files: Vec<String>,
     ) -> Result<merge::MergePlan> {
         let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
-        merge::plan_add_textures(Path::new(target), gender, kind, slot_index, drawable, &files)
+        merge::plan_add_textures(
+            Path::new(target),
+            gender,
+            kind,
+            slot_index,
+            drawable,
+            &files,
+        )
     }
 
     pub fn start_merge(&self, plan: merge::MergePlan) -> Result<u64> {
@@ -742,12 +968,19 @@ impl Engine {
             return Err(CoreError::Invalid("a merge is already running".into()));
         }
         let root = self.merge_backup_root();
-        Ok(self.jobs.spawn("merge", "Merge", move |ctx| Ok(serde_json::to_value(merge::execute_merge(&plan, &root, ctx)?)?)))
+        let dd = self.paths.data_dir.clone();
+        Ok(self.jobs.spawn("merge", "Merge", move |ctx| {
+            let _lock = crate::locks::try_lock(&dd, &plan.target, "Das Ziel-Pack")?;
+            Ok(serde_json::to_value(merge::execute_merge(
+                &plan, &root, ctx,
+            )?)?)
+        }))
     }
 
     /// Generate the FiveM test resource for `pack` into `out_dir`.
     pub fn build_testkit(&self, pack: &str, out_dir: &str) -> Result<(String, usize)> {
-        crate::testkit::build_testkit(Path::new(pack), Path::new(out_dir)).map(|(p, n)| (p.display().to_string(), n))
+        crate::testkit::build_testkit(Path::new(pack), Path::new(out_dir))
+            .map(|(p, n)| (p.display().to_string(), n))
     }
 
     pub fn merge_history(&self) -> Vec<merge::MergeHistoryEntry> {
@@ -767,11 +1000,17 @@ fn label_key(t: &crate::variants::VariantTarget) -> (String, &'static str) {
     (crate::txn::key(&t.ymt_path), t.kind.as_str())
 }
 
-fn read_labels(p: &Project, t: &crate::variants::VariantTarget) -> Result<std::collections::HashMap<char, String>> {
+fn read_labels(
+    p: &Project,
+    t: &crate::variants::VariantTarget,
+) -> Result<std::collections::HashMap<char, String>> {
     let conn = p.conn()?;
     let (k, kind) = label_key(t);
     let mut st = conn.prepare("SELECT letter, label FROM variant_labels WHERE ymt_key = ?1 AND kind = ?2 AND slot_index = ?3 AND drawable = ?4")?;
-    let rows = st.query_map(rusqlite::params![k, kind, t.slot_index, t.drawable as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let rows = st.query_map(
+        rusqlite::params![k, kind, t.slot_index, t.drawable as i64],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+    )?;
     let mut m = std::collections::HashMap::new();
     for r in rows {
         let (l, label) = r?;
@@ -783,7 +1022,11 @@ fn read_labels(p: &Project, t: &crate::variants::VariantTarget) -> Result<std::c
 }
 
 /// Replace the display names of one drawable (`labels[i]` = variant `a + i`).
-fn write_labels(p: &Project, t: &crate::variants::VariantTarget, labels: &[Option<String>]) -> Result<()> {
+fn write_labels(
+    p: &Project,
+    t: &crate::variants::VariantTarget,
+    labels: &[Option<String>],
+) -> Result<()> {
     let conn = p.conn()?;
     let (k, kind) = label_key(t);
     let tx = conn.unchecked_transaction()?;
@@ -801,4 +1044,28 @@ fn write_labels(p: &Project, t: &crate::variants::VariantTarget, labels: &[Optio
     }
     tx.commit()?;
     Ok(())
+}
+
+fn project_key(p: &Project) -> String {
+    format!("project:{}", p.root.display())
+}
+
+/// Locks for a change: the project (index is rewritten afterwards) and every pack folder.
+fn lock_all(
+    data_dir: &Path,
+    p: Option<&Project>,
+    keys: &[String],
+) -> Result<Vec<crate::locks::LockGuard>> {
+    let mut v = Vec::new();
+    if let Some(p) = p {
+        v.push(crate::locks::try_lock(
+            data_dir,
+            &project_key(p),
+            "Das Projekt",
+        )?);
+    }
+    for k in keys {
+        v.push(crate::locks::try_lock(data_dir, k, "Das Pack")?);
+    }
+    Ok(v)
 }

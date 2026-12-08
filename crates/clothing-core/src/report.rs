@@ -79,18 +79,35 @@ fn build(conn: &Connection, info: ProjectInfo) -> Result<Report> {
         })?
         .collect::<std::result::Result<_, _>>()?;
     let mut st = conn.prepare("SELECT format, COUNT(*), COALESCE(SUM(data_size), 0) FROM ytd_textures GROUP BY format ORDER BY 2 DESC")?;
-    let texture_formats = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<std::result::Result<_, _>>()?;
-    let mut st = conn.prepare("SELECT slot_code, COUNT(*) FROM items GROUP BY slot_code ORDER BY slot_code")?;
-    let slots = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<_, _>>()?;
+    let texture_formats = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    let mut st = conn
+        .prepare("SELECT slot_code, COUNT(*) FROM items GROUP BY slot_code ORDER BY slot_code")?;
+    let slots = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
     let mut st = conn.prepare("SELECT severity, code, message, suggestion, file_ids FROM issues ORDER BY severity, code, id")?;
-    let raw: Vec<(i64, String, String, String, String)> =
-        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<std::result::Result<_, _>>()?;
+    let raw: Vec<(i64, String, String, String, String)> = st
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?
+        .collect::<std::result::Result<_, _>>()?;
     let mut fst = conn.prepare("SELECT rel_path FROM files WHERE id = ?1")?;
     let mut issues = Vec::with_capacity(raw.len());
     for (severity, code, message, suggestion, ids) in raw {
         let ids: Vec<i64> = serde_json::from_str(&ids).unwrap_or_default();
-        let files = ids.iter().filter_map(|id| fst.query_row([id], |r| r.get::<_, String>(0)).ok()).collect();
-        issues.push(ReportIssue { severity, code, message, suggestion, files });
+        let files = ids
+            .iter()
+            .filter_map(|id| fst.query_row([id], |r| r.get::<_, String>(0)).ok())
+            .collect();
+        issues.push(ReportIssue {
+            severity,
+            code,
+            message,
+            suggestion,
+            files,
+        });
     }
     Ok(Report {
         tool: "STAR Clothing Manager".into(),
@@ -107,7 +124,11 @@ fn build(conn: &Connection, info: ProjectInfo) -> Result<Report> {
 
 fn csv_field(s: &str) -> String {
     // also neutralise spreadsheet formulas
-    let s = if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() };
+    let s = if s.starts_with(['=', '+', '-', '@']) {
+        format!("'{s}")
+    } else {
+        s.to_string()
+    };
     if s.contains([',', ';', '"', '\n', '\r']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
@@ -118,15 +139,30 @@ fn csv_field(s: &str) -> String {
 pub fn to_csv(r: &Report) -> String {
     let mut out = String::from("\u{feff}severity,code,message,suggestion,files\r\n");
     for i in &r.issues {
-        let row = [SEVERITY.get(i.severity as usize).copied().unwrap_or("?"), &i.code, &i.message, &i.suggestion, &i.files.join(" | ")];
-        out.push_str(&row.iter().map(|f| csv_field(f)).collect::<Vec<_>>().join(","));
+        let row = [
+            SEVERITY.get(i.severity as usize).copied().unwrap_or("?"),
+            &i.code,
+            &i.message,
+            &i.suggestion,
+            &i.files.join(" | "),
+        ];
+        out.push_str(
+            &row.iter()
+                .map(|f| csv_field(f))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
         out.push_str("\r\n");
     }
     out
 }
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 fn bytes(n: i64) -> String {
@@ -156,11 +192,19 @@ pub fn to_html(r: &Report) -> String {
          .note{background:#3d3410;border-color:#6b5a1a}.muted{color:#aaa}th,td,.tile{border-color:#444}}</style></head><body>",
     );
     h.push_str(&format!("<h1>{}</h1>", esc(&p.name)));
-    h.push_str(&format!("<div class=\"muted\">{} {} · erstellt {}</div>", esc(&r.tool), esc(&r.version), esc(&r.generated_at)));
+    h.push_str(&format!(
+        "<div class=\"muted\">{} {} · erstellt {}</div>",
+        esc(&r.tool),
+        esc(&r.version),
+        esc(&r.generated_at)
+    ));
     h.push_str(&format!("<p class=\"note\">{}</p>", esc(&r.disclaimer)));
     h.push_str("<div class=\"grid\">");
     for (i, n) in p.issues.iter().enumerate() {
-        h.push_str(&format!("<div class=\"tile\"><span class=\"s{i}\">{}</span><b>{n}</b></div>", SEVERITY[i]));
+        h.push_str(&format!(
+            "<div class=\"tile\"><span class=\"s{i}\">{}</span><b>{n}</b></div>",
+            SEVERITY[i]
+        ));
     }
     h.push_str("</div>");
     h.push_str(&format!(
@@ -181,7 +225,11 @@ pub fn to_html(r: &Report) -> String {
     }
     h.push_str("</table><h2>Texturformate</h2><table><tr><th>Format</th><th>Texturen</th><th>Daten</th></tr>");
     for (f, n, b) in &r.texture_formats {
-        h.push_str(&format!("<tr><td>{}</td><td>{n}</td><td>{}</td></tr>", esc(f), bytes(*b)));
+        h.push_str(&format!(
+            "<tr><td>{}</td><td>{n}</td><td>{}</td></tr>",
+            esc(f),
+            bytes(*b)
+        ));
     }
     h.push_str("</table><h2>Slots</h2><table><tr><th>Slot</th><th>Kleidungsstücke</th></tr>");
     for (s, n) in &r.slots {
@@ -211,12 +259,20 @@ pub fn to_html(r: &Report) -> String {
 
 /// Write the report; the format follows the extension (.json, .csv, .html).
 pub fn write_report(r: &Report, path: &Path) -> Result<()> {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     let data = match ext.as_str() {
         "json" => serde_json::to_vec_pretty(r)?,
         "csv" => to_csv(r).into_bytes(),
         "html" | "htm" => to_html(r).into_bytes(),
-        _ => return Err(CoreError::Invalid("Bericht als .json, .csv oder .html speichern".into())),
+        _ => {
+            return Err(CoreError::Invalid(
+                "Bericht als .json, .csv oder .html speichern".into(),
+            ))
+        }
     };
     fsutil::write_atomic(path, &data)
 }

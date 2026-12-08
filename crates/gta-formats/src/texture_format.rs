@@ -76,7 +76,10 @@ impl TextureFormat {
     }
 
     pub fn is_block_compressed(self) -> bool {
-        matches!(self, Self::Dxt1 | Self::Dxt3 | Self::Dxt5 | Self::Ati1 | Self::Ati2 | Self::Bc7)
+        matches!(
+            self,
+            Self::Dxt1 | Self::Dxt3 | Self::Dxt5 | Self::Ati1 | Self::Ati2 | Self::Bc7
+        )
     }
 
     /// Bytes per 4x4 block for BC formats, bytes per pixel otherwise.
@@ -95,7 +98,11 @@ impl TextureFormat {
     pub fn level_size(self, width: u32, height: u32) -> Option<u64> {
         let u = self.unit_bytes()?;
         let (w, h) = (width.max(1) as u64, height.max(1) as u64);
-        Some(if self.is_block_compressed() { w.div_ceil(4) * h.div_ceil(4) * u } else { w * h * u })
+        Some(if self.is_block_compressed() {
+            w.div_ceil(4) * h.div_ceil(4) * u
+        } else {
+            w * h * u
+        })
     }
 
     /// Total size of a full mip chain with `levels` levels.
@@ -119,14 +126,23 @@ mod tests {
 
     #[test]
     fn raw_roundtrip() {
-        for f in [TextureFormat::Dxt1, TextureFormat::Dxt5, TextureFormat::Ati2, TextureFormat::Bc7, TextureFormat::A8R8G8B8] {
+        for f in [
+            TextureFormat::Dxt1,
+            TextureFormat::Dxt5,
+            TextureFormat::Ati2,
+            TextureFormat::Bc7,
+            TextureFormat::A8R8G8B8,
+        ] {
             assert_eq!(TextureFormat::from_raw(f.to_raw()), f);
         }
     }
 
     #[test]
     fn sizes() {
-        assert_eq!(TextureFormat::Dxt1.level_size(512, 512), Some(512 * 512 / 2));
+        assert_eq!(
+            TextureFormat::Dxt1.level_size(512, 512),
+            Some(512 * 512 / 2)
+        );
         assert_eq!(TextureFormat::Dxt5.level_size(2, 2), Some(16));
         assert_eq!(TextureFormat::A8R8G8B8.level_size(4, 4), Some(64));
         assert_eq!(full_mip_count(1024, 512), 11);

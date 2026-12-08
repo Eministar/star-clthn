@@ -31,13 +31,20 @@ pub fn is_relevant(p: &Path) -> bool {
     if name.starts_with('.') || name.ends_with(".tmp") {
         return false;
     }
-    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     // a removed or renamed folder has no extension: re-import its root too
     RELEVANT.contains(&ext.as_str()) || ext.is_empty()
 }
 
 fn root_of<'a>(roots: &'a [PathBuf], p: &Path) -> Option<&'a PathBuf> {
-    roots.iter().filter(|r| p.starts_with(r)).max_by_key(|r| r.as_os_str().len())
+    roots
+        .iter()
+        .filter(|r| p.starts_with(r))
+        .max_by_key(|r| r.as_os_str().len())
 }
 
 /// Watch `roots` recursively. `on_change` runs on a background thread with the
@@ -69,7 +76,9 @@ where
         }
     }
     if watched.is_empty() {
-        return Err(CoreError::Invalid("Keiner der Quellordner kann überwacht werden".into()));
+        return Err(CoreError::Invalid(
+            "Keiner der Quellordner kann überwacht werden".into(),
+        ));
     }
     let thread_roots = watched.clone();
     std::thread::Builder::new()
@@ -94,7 +103,10 @@ where
             }
         })
         .map_err(|e| CoreError::Invalid(e.to_string()))?;
-    Ok(FolderWatcher { _watcher: watcher, roots: watched })
+    Ok(FolderWatcher {
+        _watcher: watcher,
+        roots: watched,
+    })
 }
 
 #[cfg(test)]
@@ -118,7 +130,12 @@ mod tests {
         std::fs::create_dir_all(&b).unwrap();
         let seen: Arc<Mutex<Vec<Vec<PathBuf>>>> = Arc::default();
         let s = seen.clone();
-        let w = watch(vec![a.clone(), b.clone()], Duration::from_millis(300), move |r| s.lock().unwrap().push(r)).unwrap();
+        let w = watch(
+            vec![a.clone(), b.clone()],
+            Duration::from_millis(300),
+            move |r| s.lock().unwrap().push(r),
+        )
+        .unwrap();
         assert_eq!(w.roots().len(), 2);
         for i in 0..5 {
             std::fs::write(a.join("stream").join(format!("t{i}.ytd")), b"x").unwrap();
