@@ -252,6 +252,48 @@ pub fn encode(img: &RgbaImage, name: &str, opts: &EncodeOptions) -> Result<(Text
     Ok((tex, report))
 }
 
+/// Formats this crate can encode (and therefore extend with mip maps).
+pub fn can_encode(f: TextureFormat) -> bool {
+    is_supported_target(f)
+}
+
+/// Lossless fix for a texture without mip maps: level 0 stays byte-identical,
+/// the missing levels are generated from the decoded level 0 and encoded in
+/// the same format. Returns `None` when the texture already has mip maps,
+/// is too small or its format cannot be encoded.
+pub fn add_mipmaps(t: &TextureData) -> Result<Option<TextureData>> {
+    if t.levels > 1 || !can_encode(t.format) {
+        return Ok(None);
+    }
+    let (w, h) = (t.width as u32, t.height as u32);
+    if t.format.is_block_compressed() && (w % 4 != 0 || h % 4 != 0) {
+        return Ok(None);
+    }
+    let levels = mip_levels(w, h, t.format, true);
+    if levels <= 1 {
+        return Ok(None);
+    }
+    let base_range = t.level_range(0).ok_or_else(|| TexError::Invalid("Level 0 fehlt".into()))?;
+    let base = decode(t, 0)?;
+    use rayon::prelude::*;
+    let lower: Vec<Vec<u8>> = (1..levels as u32)
+        .into_par_iter()
+        .map(|l| {
+            let img = image::imageops::resize(&base, (w >> l).max(1), (h >> l).max(1), FilterType::Lanczos3);
+            encode_level(&img, t.format)
+        })
+        .collect::<Result<_>>()?;
+    let mut data = t.data[base_range].to_vec();
+    for l in lower {
+        data.extend_from_slice(&l);
+    }
+    let mut out = t.clone();
+    out.levels = levels;
+    out.data = data;
+    out.validate().map_err(TexError::Invalid)?;
+    Ok(Some(out))
+}
+
 /// Peak signal-to-noise ratio over RGBA in dB (∞ is reported as 99).
 pub fn psnr(a: &RgbaImage, b: &RgbaImage) -> f64 {
     let mut se = 0f64;
@@ -544,6 +586,23 @@ mod tests {
         RgbaImage::from_fn(w, h, |x, y| {
             image::Rgba([(x * 255 / w.max(1)) as u8, (y * 255 / h.max(1)) as u8, 128, if alpha { (x % 256) as u8 } else { 255 }])
         })
+    }
+
+    #[test]
+    fn add_mipmaps_keeps_level0() {
+        let img = gradient(128, 64, false);
+        for f in [TextureFormat::Dxt1, TextureFormat::Bc7, TextureFormat::A8R8G8B8] {
+            let opts = EncodeOptions { format: Some(f), mipmaps: false, ..Default::default() };
+            let (t, _) = encode(&img, "t", &opts).unwrap();
+            assert_eq!(t.levels, 1);
+            let m = add_mipmaps(&t).unwrap().unwrap();
+            assert_eq!(m.levels, mip_levels(128, 64, f, true));
+            assert_eq!(&m.data[m.level_range(0).unwrap()], &t.data[..]);
+            for l in 0..m.levels {
+                decode(&m, l).unwrap();
+            }
+            assert!(add_mipmaps(&m).unwrap().is_none());
+        }
     }
 
     #[test]
