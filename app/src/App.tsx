@@ -36,6 +36,7 @@ import { ValidationPage } from "./pages/Validation";
 import { SettingsPage } from "./pages/Settings";
 import { PlannedPage } from "./pages/Planned";
 import { BuilderPage } from "./pages/Builder";
+import { StudioPage } from "./pages/Studio";
 import { JobInfo } from "./api";
 
 const NAV: { id: PageId; key: Key; icon: ReactElement; footer?: boolean }[] = [
@@ -108,7 +109,13 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
   useEffect(() => {
     if (!lastJob) return;
     const title =
-      lastJob.kind === "import" ? t("jobs.import") : lastJob.kind === "merge" ? t("jobs.merge") : t("jobs.validate");
+      lastJob.kind === "import"
+        ? t("jobs.import")
+        : lastJob.kind === "merge"
+          ? t("jobs.merge")
+          : lastJob.kind === "convert"
+            ? t("jobs.convert")
+            : t("jobs.validate");
     if (lastJob.status === "completed") {
       let body: string | undefined;
       if (lastJob.kind === "import" && lastJob.result) {
@@ -123,6 +130,11 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
       if (lastJob.kind === "merge" && lastJob.result) {
         const r = lastJob.result;
         body = t("jobs.mergeResult", { items: r.items, files: r.filesWritten, backup: r.backupDir });
+      }
+      if (lastJob.kind === "convert" && Array.isArray(lastJob.result)) {
+        const r = lastJob.result as { error: string | null }[];
+        const failed = r.filter((x) => x.error).length;
+        body = t("jobs.convertResult", { ok: r.length - failed, failed });
       }
       app.notify("success", t("jobs.completed", { title }), body);
     } else if (lastJob.status === "failed") {
@@ -237,7 +249,7 @@ function PageView({ page }: { page: PageId }) {
     case "settings":
       return <SettingsPage key="settings" />;
     case "studio":
-      return <PlannedPage key="studio" kind="studio" milestone={4} />;
+      return <StudioPage key="studio" />;
     case "preview":
       return <PlannedPage key="preview" kind="preview" milestone={4} />;
     case "builder":

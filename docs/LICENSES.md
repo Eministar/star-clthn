@@ -17,6 +17,11 @@ Alle Abhängigkeiten sind Open Source unter permissiven Lizenzen. Es werden kein
 | uuid, chrono, dirs | IDs, Zeit, Standardpfade | MIT / Apache-2.0 |
 | tracing, tracing-subscriber, tracing-appender | Logging | MIT |
 | winreg | Windows-Akzentfarbe | MIT |
+| image (png, jpeg/zune-jpeg, tga, bmp, webp/image-webp) | Bildimport, PNG-Export | MIT / Apache-2.0 |
+| intel_tex_2 + ispc_rt (Intel ISPC Texture Compressor, vorkompilierte Kernel) | BC1/BC3/BC5/BC7-Kompression | MIT / Apache-2.0 |
+| bcdec_rs | BC-Dekodierung (Vorschau, PNG-Export) | MIT |
+| ddsfile | DDS lesen/schreiben | MIT |
+| base64 | Vorschaubilder an die UI | MIT / Apache-2.0 |
 | tempfile (nur Tests) | Testverzeichnisse | MIT / Apache-2.0 |
 
 ## Frontend

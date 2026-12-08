@@ -16,7 +16,9 @@ import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   api,
+  defaultEncodeOptions,
   defaultPackOptions,
+  EncodeOptions,
   errorMessage,
   formatBytes,
   MergeHistoryEntry,
@@ -26,6 +28,7 @@ import {
   PackOptions,
   SourceEntry,
 } from "../api";
+import { EncodeOptionsEditor } from "./Studio";
 import { defaultSelection, SourceItems, SourceSelection, toRequestSelection } from "./BuilderSources";
 import { useI18n } from "../i18n";
 import { useApp } from "../state";
@@ -94,6 +97,8 @@ export function BuilderPage() {
   const [slotKey, setSlotKey] = useState("");
   const [drawable, setDrawable] = useState("0");
   const [texFiles, setTexFiles] = useState<string[]>([]);
+  const [texOpts, setTexOpts] = useState<EncodeOptions>(defaultEncodeOptions);
+  const hasImages = texFiles.some((f) => !f.toLowerCase().endsWith(".ytd"));
 
   const loadHistory = () => api.mergeHistory().then(setHistory).catch(() => {});
   useEffect(() => {
@@ -186,7 +191,10 @@ export function BuilderPage() {
   };
 
   const pickTextures = async () => {
-    const sel = await open({ multiple: true, filters: [{ name: "YTD", extensions: ["ytd"] }] });
+    const sel = await open({
+      multiple: true,
+      filters: [{ name: "YTD / Bilder", extensions: ["ytd", "png", "jpg", "jpeg", "tga", "bmp", "webp", "dds"] }],
+    });
     if (Array.isArray(sel) && sel.length) {
       setTexFiles(sel.slice().sort((a, b) => fileName(a).localeCompare(fileName(b))));
       setPlan(null);
@@ -207,7 +215,9 @@ export function BuilderPage() {
           ),
         );
       } else if (slot && gender) {
-        setPlan(await api.planAddTextures(target, gender, slot.kind, slot.index, drawableNum, texFiles));
+        // images are compressed into .ytd files in a private staging folder first
+        const files = hasImages ? await api.stageTextures(texFiles, texOpts) : texFiles;
+        setPlan(await api.planAddTextures(target, gender, slot.kind, slot.index, drawableNum, files));
       }
     } catch (e) {
       app.notify("error", errorMessage(e));
@@ -528,6 +538,19 @@ export function BuilderPage() {
               {t("builder.texChoose")}
             </Button>
           </Card>
+          {hasImages && (
+            <div className="card stack" style={{ alignItems: "stretch" }}>
+              <span className="muted">{t("builder.texImagesNote")}</span>
+              <EncodeOptionsEditor
+                value={texOpts}
+                onChange={(o) => {
+                  setTexOpts(o);
+                  changed();
+                }}
+                disabled={running}
+              />
+            </div>
+          )}
         </>
       )}
 

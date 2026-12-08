@@ -40,8 +40,9 @@ Konsequenzen: WebView2 ist auf Windows 11 vorinstalliert. Speicherbedarf der Web
 ```
 STAR_CLTHN/
 ├─ crates/
-│  ├─ gta-formats/      Formate: naming, rsc7, ytd, texture_format, fxmanifest (keine I/O-, DB- oder UI-Abhängigkeiten)
-│  └─ clothing-core/    Engine: project, db, import, catalog, validate, jobs, settings, fsutil
+│  ├─ gta-formats/      Formate: naming, rsc7, ytd (+ ytd_write), ymt, meta, texture_format, fxmanifest (keine I/O-, DB- oder UI-Abhängigkeiten)
+│  ├─ texture-tools/    Bildimport, BC-Kompression, Mipmaps, Dekodierung, DDS/PNG (nutzt gta-formats)
+│  └─ clothing-core/    Engine: project, db, import, catalog, validate, jobs, settings, fsutil, merge, shopmeta, testkit, texstudio
 │     ├─ tests/         Integrationstests (synthetische Resources)
 │     └─ examples/      bench_import (reproduzierbarer Performance-Test)
 ├─ app/
@@ -50,7 +51,7 @@ STAR_CLTHN/
 └─ docs/
 ```
 
-Abhängigkeitsrichtung: `app` → `clothing-core` → `gta-formats`. Ein künftiger MCP-Server (`crates/clothing-mcp`) hängt ebenfalls nur von `clothing-core` ab – keine doppelte Logik.
+Abhängigkeitsrichtung: `app` → `clothing-core` → `texture-tools` → `gta-formats`. Ein künftiger MCP-Server (`crates/clothing-mcp`) hängt ebenfalls nur von `clothing-core` ab – keine doppelte Logik.
 
 ## 4. Kernkonzepte
 

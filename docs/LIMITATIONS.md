@@ -20,6 +20,11 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
   - *ID-Mapping*: Zuordnung alt → neu (Sammlung, Nummer, Buchstabe) als CSV/JSON exportierbar; wird bei jeder Ausführung zusätzlich im Sicherungsordner abgelegt.
   - *Dry Run*: Vorschau zeigt Modelle, Texturen, Größe, jede neu erzeugte und jede geänderte Datei; vor der Ausführung wird der Plan neu berechnet und muss exakt übereinstimmen.
   - Geänderte Dateien (YMT, Shop-Meta, fxmanifest) werden vor dem Schreiben gesichert und atomar ersetzt; Rückgängig stellt sie wieder her, sofern sie danach nicht verändert wurden.
+- **YTD schreiben** (technisch implementiert, im Spiel noch nicht validiert): Layout wie die Dateien der gängigen Community-Tools. Geprüft an 3.107 echten YTDs eines Live-Packs: Neu schreiben ergibt dieselben Pixeldaten an denselben Offsets, dieselben Strides, Seitengrößen und Textur-Header; 2.091 Systemsegmente sind byteidentisch (bei den übrigen liegen gleich große Kleinblöcke in anderer Reihenfolge – das Spiel folgt Zeigern). Nicht-ASCII-Namen (Latin-1) bleiben byteweise erhalten.
+- **Bildimport und Kompression**: PNG, JPG, TGA, BMP, WEBP, DDS. Kompression BC1/DXT1, BC3/DXT5, BC5/ATI2, BC7 (Intel ISPC Texture Compressor) oder unkomprimiert; Mipmaps (Lanczos, je Stufe aus dem Original); drei Profile: *Qualität* (BC7, ≤ 4096), *Ausgewogen* (DXT1/DXT5, ≤ 2048), *Klein* (DXT1/DXT5, ≤ 1024). DDS-Daten werden unverändert übernommen, wenn das Format passt. Jede Kompression meldet Größe, Format, Mips und PSNR.
+- **Decoder/Export**: alle 3.109 Texturen des Test-Packs (DXT1/3/5, BC7, A8R8G8B8, A8B8G8R8) dekodieren auf allen Mip-Stufen; DDS-Export → Import ist byteidentisch. Export als PNG, DDS, YTD.
+- **Texture Studio**: YTD öffnen/neu, Vorschau, Bilder hinzufügen, Textur durch Bild ersetzen, neu komprimieren, „Alle optimieren“, umbenennen, entfernen, Rückgängig (10 Schritte), Export PNG/DDS, Speichern (überschreibt erst nach Bestätigung; die alte Datei wird vorher gesichert; die geschriebene Datei wird zurückgelesen und verglichen) und Speichern unter. Stapel: Bilder → je eine YTD (überschreibt nie).
+- **Resource Builder, Texturen hinzufügen**: nimmt jetzt auch Bilder; sie werden vorher in einem privaten Staging-Ordner zu YTDs komprimiert.
 - Rückgängig ist reihenfolgesicher: Eine ältere Zusammenführung lässt sich nicht zurücknehmen, solange eine neuere dieselbe YMT verändert hat.
 - Binäre YMT lesen/schreiben: alle 9 Datenblöcke echter YMTs bleiben nach Roundtrip byteidentisch.
 - UI: Navigation, Kleidungsliste und Texturliste virtualisiert (getestet mit 10.000 Items / 100.000 Texturen), Filter, Suche, Detailansicht, eigene Bezeichnungen, native Kontextmenüs/Dialoge, Drag-and-drop, Hell/Dunkel/Akzentfarbe, Deutsch/Englisch.
@@ -28,12 +33,13 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 
 | Funktion | Status | Voraussetzung |
 |---|---|---|
-| Texturvarianten ersetzen/löschen/umbenennen, Texturen *innerhalb* einer YTD bearbeiten | nicht verfügbar (Hinzufügen ganzer .ytd-Dateien geht) | YTD-Writer mit verifiziertem Page-Layout |
+| Ebenen-Editor im Texture Studio (Logos, Schriftzüge, Namensschilder) | nicht verfügbar; Ersetzen/Komprimieren/Export gehen | – |
+| Varianten verwalten im Pack (Variante löschen/umsortieren mit YMT-Anpassung) | nicht verfügbar; Hinzufügen geht, Bearbeiten einer einzelnen YTD geht im Texture Studio | Meilenstein „Varianten“ |
+| Normal-/Specular-Maps in YDD-eingebetteten Texturen | nicht bearbeitbar (YDD-Schreiben fehlt) | YDD-Writer |
 | Dateien umbenennen / „Alle sicheren Fehler beheben“ | nicht verfügbar | Änderungs-Pipeline mit Vorschau + Bestätigung + Backup (Meilenstein 3) |
 | `pedalternatevariations.meta` | wird übernommen, wenn vorhanden, aber nicht für neue Teile ergänzt (nur für Haar-/Masken-Alternativen relevant) | Eintragsformat an echten Beispielen prüfen |
 | Sammlung pro Teil manuell wählen | im Core vorhanden (`Selection.collection`), noch nicht in der UI | – |
 | Anhängen in ein Ziel mit XML-YMT | nicht verfügbar (klare Fehlermeldung) | XML-Writer |
-| Texturkompression, Mipmap-Erzeugung | nicht verfügbar; Probleme werden erkannt | BC-Encoder-Integration (Meilenstein 3) |
 | Aufteilen in *mehrere Resources*, ZIP-Export | nicht verfügbar (Splitting innerhalb einer Resource geht) | – |
 | Texture Studio, 3D-Vorschau, Thumbnails | nicht verfügbar (eigene Seite) | Meilenstein 4 |
 | MCP-Server, Git/GitHub | nicht verfügbar (eigene Seite) | Meilenstein 5 |
@@ -46,4 +52,6 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 - **Unbekannte Ped-Modelle** (nicht `mp_m/mp_f_freemode_01`): Ped und Kollektion lassen sich im Präfix nicht sicher trennen; solche Items werden indiziert, geschlechtsspezifische Prüfungen entfallen.
 - **Roundtrip-Tests mit echten Spieldateien** fehlen: die Tests nutzen synthetische RSC7/YTD-Dateien mit identischem Layout. Echte Beispieldateien (vom Nutzer bereitgestellt, nicht im Repository) sollten als lokale Testsuite ergänzt werden.
 - **Asset Escrow**: verschlüsselte Dateien werden als „Nicht lesbare Ressource“ gemeldet. Es gibt bewusst keine Entschlüsselung.
+- **Feld-Vorgaben neuer Texturen** (VFT-Wert, Flags an 0x30, `TextureUsage` 0x14 = Diffuse) sind von der Mehrheit der echten Dateien übernommen; das Spiel setzt VFTs beim Laden selbst. Dateien mit VFT 0 werden ebenfalls geladen (942 Beispiele im Test-Pack). Bei bestehenden Texturen bleiben alle unbekannten Felder unverändert.
+- **BC7** wird vom Spiel geladen (414 BC7-Texturen im Test-Pack laufen auf einem Live-Server). Ob BC5 für Kleidungs-Diffuse sinnvoll ist, hängt vom Shader ab – das Profil wählt BC5 nie automatisch.
 - Die Analyse prüft Kompression nur anhand der Formate (z. B. unkomprimiert, fehlende Mips). Ob eine Normal-Map mit falschem Format gespeichert ist, kann erst mit Shader-Informationen aus der YDD sicher erkannt werden.

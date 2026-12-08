@@ -15,8 +15,10 @@ pub mod project;
 pub mod settings;
 pub mod shopmeta;
 pub mod testkit;
+pub mod texstudio;
 pub mod validate;
 
 pub use engine::Engine;
 pub use gta_formats;
+pub use texture_tools;
 pub use error::{CoreError, Result};

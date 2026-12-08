@@ -309,6 +309,71 @@ export interface MergeHistoryEntry {
   files: number;
 }
 
+export type Profile = "quality" | "balanced" | "small";
+export type TexFormat = "Dxt1" | "Dxt5" | "Ati2" | "Bc7" | "A8R8G8B8";
+
+export interface EncodeOptions {
+  profile: Profile;
+  format: TexFormat | null;
+  maxEdge: number | null;
+  powerOfTwo: boolean;
+  mipmaps: boolean;
+  recompressDds: boolean;
+  usage: number;
+}
+
+export const defaultEncodeOptions: EncodeOptions = {
+  profile: "balanced",
+  format: null,
+  maxEdge: null,
+  powerOfTwo: true,
+  mipmaps: true,
+  recompressDds: false,
+  usage: 0x14,
+};
+
+export interface EncodeReport {
+  sourceWidth: number;
+  sourceHeight: number;
+  width: number;
+  height: number;
+  format: unknown;
+  levels: number;
+  bytes: number;
+  hasAlpha: boolean;
+  psnr: number | null;
+  copied: boolean;
+  notes: string[];
+}
+
+export interface StudioTexture {
+  index: number;
+  name: string;
+  width: number;
+  height: number;
+  format: unknown;
+  formatName: string;
+  levels: number;
+  bytes: number;
+  usage: number;
+  hints: string[];
+}
+
+export interface StudioInfo {
+  path: string | null;
+  textures: StudioTexture[];
+  totalBytes: number;
+  dirty: boolean;
+  canUndo: boolean;
+}
+
+export interface ConvertedFile {
+  source: string;
+  output: string | null;
+  report: EncodeReport | null;
+  error: string | null;
+}
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   getSettings: () => invoke<Settings>("get_settings"),
@@ -343,6 +408,24 @@ export const api = {
   issueGroups: () => invoke<IssueGroup[]>("issue_groups"),
   filePath: (id: number) => invoke<string>("file_path", { id }),
   planMerge: (source: string, target: string) => invoke<MergePlan>("plan_merge", { source, target }),
+  studioOpen: (path: string | null) => invoke<StudioInfo>("studio_open", { path }),
+  studioClose: () => invoke<void>("studio_close"),
+  studioInfo: () => invoke<StudioInfo | null>("studio_info"),
+  studioPreview: (index: number, maxEdge: number) => invoke<string>("studio_preview", { index, maxEdge }),
+  studioAdd: (files: string[], options: EncodeOptions) => invoke<EncodeReport[]>("studio_add", { files, options }),
+  studioReplace: (index: number, file: string, options: EncodeOptions) =>
+    invoke<EncodeReport>("studio_replace", { index, file, options }),
+  studioRecompress: (indices: number[], options: EncodeOptions) =>
+    invoke<[number, EncodeReport][]>("studio_recompress", { indices, options }),
+  studioRename: (index: number, name: string) => invoke<void>("studio_rename", { index, name }),
+  studioRemove: (index: number) => invoke<void>("studio_remove", { index }),
+  studioUndo: () => invoke<boolean>("studio_undo"),
+  studioExport: (index: number, path: string) => invoke<void>("studio_export", { index, path }),
+  studioSave: (path: string | null) =>
+    invoke<{ path: string; bytes: number; backup: string | null }>("studio_save", { path }),
+  startConvert: (files: string[], outDir: string, options: EncodeOptions) =>
+    invoke<number>("start_convert", { files, outDir, options }),
+  stageTextures: (files: string[], options: EncodeOptions) => invoke<string[]>("stage_textures", { files, options }),
   planRequest: (request: MergeRequest, target: string) => invoke<MergePlan>("plan_request", { request, target }),
   scanSources: (sources: string[], target: string | null) =>
     invoke<{ items: SourceEntry[]; warnings: string[] }>("scan_sources", { sources, target }),
