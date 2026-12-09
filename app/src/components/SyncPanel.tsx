@@ -76,8 +76,17 @@ const de = {
   groupConflict: "Auf beiden Seiten geändert",
   conflictHint: "Konflikte werden nie automatisch aufgelöst. Wähle pro Datei, welche Version gelten soll.",
   undecided: "Offen lassen",
-  keepLocal: "Lokale Version behalten (Push)",
-  keepRemote: "Version vom Laufwerk übernehmen (Pull)",
+  allLocal: "Alle: lokale Version",
+  allRemote: "Alle: Laufwerk-Version",
+  allNewer: "Jeweils die neuere",
+  reset: "Zurücksetzen",
+  newerLocal: "lokal neuer",
+  newerRemote: "Laufwerk neuer",
+  newerSummary: "{l} lokal neuer · {r} auf dem Laufwerk neuer",
+  decided: "{n} von {total} entschieden",
+  showAll: "Alle {n} anzeigen",
+  keepLocal: "Lokal behalten (Push)",
+  keepRemote: "Vom Laufwerk (Pull)",
   download: "neu/geändert",
   deleteLocal: "auf dem Laufwerk gelöscht",
   upload: "neu/geändert",
@@ -136,8 +145,17 @@ const en: typeof de = {
   groupConflict: "Changed on both sides",
   conflictHint: "Conflicts are never resolved automatically. Choose which version wins per file.",
   undecided: "Leave open",
-  keepLocal: "Keep local version (push)",
-  keepRemote: "Take version from the drive (pull)",
+  allLocal: "All: local version",
+  allRemote: "All: drive version",
+  allNewer: "Newer one each",
+  reset: "Reset",
+  newerLocal: "local newer",
+  newerRemote: "drive newer",
+  newerSummary: "{l} newer locally · {r} newer on the drive",
+  decided: "{n} of {total} decided",
+  showAll: "Show all {n}",
+  keepLocal: "Keep local (push)",
+  keepRemote: "From drive (pull)",
   download: "new/changed",
   deleteLocal: "deleted on the drive",
   upload: "new/changed",
@@ -514,34 +532,7 @@ function SyncLinkCard({
       {pullList.length > 0 && <FileGroup title={t("groupPull")} entries={pullList} />}
       {pushList.length > 0 && <FileGroup title={t("groupPush")} entries={pushList} />}
       {conflicts.length > 0 && (
-        <div className="sync-group">
-          <div className="sync-group-title">{t("groupConflict")}</div>
-          <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>
-            {t("conflictHint")}
-          </div>
-          {conflicts.map((e) => (
-            <div key={e.path} className="sync-conflict">
-              <span className="sync-file selectable" title={e.path}>
-                {e.path}
-              </span>
-              <span className="muted sync-sides">
-                {t("sides", {
-                  l: e.local ? formatBytes(e.local.size) : "–",
-                  r: e.remote ? formatBytes(e.remote.size) : "–",
-                })}
-              </span>
-              <Select
-                size="small"
-                value={choices[e.path] ?? ""}
-                onChange={(_, d) => setChoices((c) => ({ ...c, [e.path]: d.value as Choice }))}
-              >
-                <option value="">{t("undecided")}</option>
-                <option value="local">{t("keepLocal")}</option>
-                <option value="remote">{t("keepRemote")}</option>
-              </Select>
-            </div>
-          ))}
-        </div>
+        <ConflictList conflicts={conflicts} choices={choices} setChoices={setChoices} />
       )}
 
       {confirm && status && (
@@ -554,6 +545,90 @@ function SyncLinkCard({
           onCancel={() => setConfirm(null)}
           onConfirm={() => start(confirm)}
         />
+      )}
+    </div>
+  );
+}
+
+/** Which side was modified later (null: same time within 2 s, or one side missing). */
+function newer(e: SyncEntry): "local" | "remote" | null {
+  if (!e.local || !e.remote) return null;
+  const d = e.local.mtime - e.remote.mtime;
+  return Math.abs(d) <= 2000 ? null : d > 0 ? "local" : "remote";
+}
+
+const CONFLICT_PAGE = 50;
+
+function ConflictList({
+  conflicts,
+  choices,
+  setChoices,
+}: {
+  conflicts: SyncEntry[];
+  choices: Record<string, Choice>;
+  setChoices: (f: (c: Record<string, Choice>) => Record<string, Choice>) => void;
+}) {
+  const t = useT();
+  const [showAll, setShowAll] = useState(false);
+  const all = (pick: (e: SyncEntry) => Choice) =>
+    setChoices(() => Object.fromEntries(conflicts.map((e) => [e.path, pick(e)])));
+  const nl = conflicts.filter((e) => newer(e) === "local").length;
+  const nr = conflicts.filter((e) => newer(e) === "remote").length;
+  const decided = conflicts.filter((e) => choices[e.path]).length;
+  const shown = showAll ? conflicts : conflicts.slice(0, CONFLICT_PAGE);
+  return (
+    <div className="sync-group">
+      <div className="sync-group-title">{t("groupConflict")}</div>
+      <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>
+        {t("conflictHint")} {t("newerSummary", { l: nl, r: nr })}
+      </div>
+      <div className="sync-bulk">
+        <Button size="small" onClick={() => all(() => "local")}>
+          {t("allLocal")}
+        </Button>
+        <Button size="small" onClick={() => all(() => "remote")}>
+          {t("allRemote")}
+        </Button>
+        <Button size="small" onClick={() => all((e) => newer(e) ?? "")}>
+          {t("allNewer")}
+        </Button>
+        <Button size="small" appearance="subtle" disabled={decided === 0} onClick={() => all(() => "")}>
+          {t("reset")}
+        </Button>
+        <span className="muted" style={{ fontSize: 12 }}>
+          {t("decided", { n: decided, total: conflicts.length })}
+        </span>
+      </div>
+      {shown.map((e) => {
+        const nw = newer(e);
+        return (
+          <div key={e.path} className="sync-conflict">
+            <span className="sync-file sync-file-end selectable" title={e.path}>
+              <span dir="ltr">{e.path}</span>
+            </span>
+            <span className="muted sync-sides">
+              {t("sides", {
+                l: e.local ? formatBytes(e.local.size) : "–",
+                r: e.remote ? formatBytes(e.remote.size) : "–",
+              })}
+              {nw && <span className="sync-newer"> · {nw === "local" ? t("newerLocal") : t("newerRemote")}</span>}
+            </span>
+            <Select
+              size="small"
+              value={choices[e.path] ?? ""}
+              onChange={(_, d) => setChoices((c) => ({ ...c, [e.path]: d.value as Choice }))}
+            >
+              <option value="">{t("undecided")}</option>
+              <option value="local">{t("keepLocal")}</option>
+              <option value="remote">{t("keepRemote")}</option>
+            </Select>
+          </div>
+        );
+      })}
+      {!showAll && conflicts.length > CONFLICT_PAGE && (
+        <Button size="small" appearance="subtle" onClick={() => setShowAll(true)}>
+          {t("showAll", { n: conflicts.length })}
+        </Button>
       )}
     </div>
   );
