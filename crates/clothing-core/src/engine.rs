@@ -829,7 +829,7 @@ impl Engine {
         &self,
         id: &str,
         cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
-        progress: &dyn Fn(&crate::sync::SyncProgress),
+        progress: &(dyn Fn(&crate::sync::SyncProgress) + Sync),
         wait: bool,
     ) -> Result<Option<crate::sync::SyncStatus>> {
         let p = self.current()?;
