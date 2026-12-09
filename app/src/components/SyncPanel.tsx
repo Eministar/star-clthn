@@ -14,6 +14,7 @@ import {
   Input,
   MessageBar,
   MessageBarBody,
+  ProgressBar,
   Select,
   Spinner,
 } from "@fluentui/react-components";
@@ -37,6 +38,7 @@ import {
   SourceRow,
   SyncEntry,
   SyncLinkInfo,
+  SyncProgress,
   SyncStatus,
   SyncSummary,
 } from "../api";
@@ -94,6 +96,13 @@ const de = {
   remoteChangedBody: "{name}: {n} Dateien geändert – unter Projekte → Netzlaufwerk-Sync holen.",
   unreachable: "Netzlaufwerk nicht erreichbar",
   more: "… und {n} weitere",
+  scanLocal: "Lese lokalen Ordner … {n} Dateien gefunden",
+  scanRemote: "Lese Netzlaufwerk … {n} Dateien gefunden",
+  compare: "Vergleiche {done} von {total} Dateien",
+  bytesRead: "{bytes} gelesen",
+  reading: "liest {file}",
+  stop: "Abbrechen",
+  cancelled: "Vergleich abgebrochen.",
 };
 const en: typeof de = {
   title: "Network drive sync",
@@ -146,6 +155,13 @@ const en: typeof de = {
   remoteChangedBody: "{name}: {n} files changed – pull them under Projects → Network drive sync.",
   unreachable: "Network drive not reachable",
   more: "… and {n} more",
+  scanLocal: "Reading local folder … {n} files found",
+  scanRemote: "Reading network drive … {n} files found",
+  compare: "Comparing {done} of {total} files",
+  bytesRead: "{bytes} read",
+  reading: "reading {file}",
+  stop: "Cancel",
+  cancelled: "Comparison cancelled.",
 };
 
 function useT() {
@@ -301,6 +317,7 @@ function SyncLinkCard({
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState<SyncProgress | null>(null);
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [confirm, setConfirm] = useState<"pull" | "push" | null>(null);
   const jobRef = useRef<number | null>(null);
@@ -317,13 +334,30 @@ function SyncLinkCard({
         return keep;
       });
     } catch (e) {
-      setError(errorMessage(e));
+      if ((e as { code?: string })?.code === "cancelled") {
+        app.notify("info", t("cancelled"));
+      } else {
+        setError(errorMessage(e));
+      }
     } finally {
       setLoading(false);
     }
   };
   useEffect(() => {
     check();
+  }, [link.id]);
+  // live progress of a comparison (also the automatic one in the background)
+  useEffect(() => {
+    const un1 = listen<SyncProgress & { linkId: string }>("sync-progress", (ev) => {
+      if (ev.payload.linkId === link.id) setProgress(ev.payload);
+    });
+    const un2 = listen<string>("sync-progress-end", (ev) => {
+      if (ev.payload === link.id) setProgress(null);
+    });
+    return () => {
+      un1.then((f) => f());
+      un2.then((f) => f());
+    };
   }, [link.id]);
   // background check found something new → refresh this card
   useEffect(() => {
@@ -348,6 +382,7 @@ function SyncLinkCard({
   }, [app.jobs]);
 
   const running = jobRef.current != null;
+  const busyChecking = loading || progress != null;
   const entries = status?.entries ?? [];
   const pullList = entries.filter((e) => e.action === "download" || e.action === "deleteLocal");
   const pushList = entries.filter((e) => e.action === "upload" || e.action === "deleteRemote");
@@ -399,18 +434,19 @@ function SyncLinkCard({
           </div>
         </div>
         <div className="sync-actions">
-          <Button
-            appearance="subtle"
-            icon={loading ? <Spinner size="tiny" /> : <ArrowSync20Regular />}
-            disabled={loading || running}
-            onClick={check}
-          >
-            {loading ? t("checking") : t("check")}
-          </Button>
+          {busyChecking ? (
+            <Button appearance="subtle" icon={<Spinner size="tiny" />} onClick={() => api.syncCancel(link.id)}>
+              {t("stop")}
+            </Button>
+          ) : (
+            <Button appearance="subtle" icon={<ArrowSync20Regular />} disabled={running} onClick={check}>
+              {t("check")}
+            </Button>
+          )}
           <Button
             appearance={pullN > 0 ? "primary" : "secondary"}
             icon={<ArrowDownload20Regular />}
-            disabled={pullN === 0 || loading || running || !!status?.remoteLockedBy}
+            disabled={pullN === 0 || busyChecking || running || !!status?.remoteLockedBy}
             onClick={() => setConfirm("pull")}
           >
             {t("pull")}
@@ -418,7 +454,7 @@ function SyncLinkCard({
           </Button>
           <Button
             icon={<ArrowUpload20Regular />}
-            disabled={pushN === 0 || loading || running || !!status?.remoteLockedBy}
+            disabled={pushN === 0 || busyChecking || running || !!status?.remoteLockedBy}
             onClick={() => setConfirm("push")}
           >
             {t("push")}
@@ -434,7 +470,8 @@ function SyncLinkCard({
         </div>
       </div>
 
-      {error && (
+      {progress && <CheckProgress p={progress} />}
+      {error && !progress && (
         <MessageBar intent="error" icon={<PlugDisconnected20Regular />}>
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
@@ -553,6 +590,36 @@ function SyncHistory() {
           </Button>
         </div>
       ))}
+    </div>
+  );
+}
+
+function CheckProgress({ p }: { p: SyncProgress }) {
+  const t = useT();
+  const compare = p.phase === "compare" && p.total > 0;
+  const line =
+    p.phase === "scanLocal"
+      ? t("scanLocal", { n: p.localFiles.toLocaleString() })
+      : p.phase === "scanRemote"
+        ? t("scanRemote", { n: p.remoteFiles.toLocaleString() })
+        : t("compare", { done: p.done.toLocaleString(), total: p.total.toLocaleString() });
+  return (
+    <div className="sync-progress">
+      <div className="sync-progress-line">
+        <span>{line}</span>
+        {compare && <span className="muted">{Math.floor((p.done / p.total) * 100)} %</span>}
+      </div>
+      <ProgressBar thickness="medium" value={compare ? p.done / p.total : undefined} />
+      {(p.bytesRead > 0 || p.current) && (
+        <div className="muted sync-progress-detail">
+          {p.bytesRead > 0 && <span>{t("bytesRead", { bytes: formatBytes(p.bytesRead) })}</span>}
+          {p.current && (
+            <span className="sync-file" title={p.current}>
+              {t("reading", { file: p.current })}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -121,6 +121,17 @@ fn update<T>(project_root: &Path, f: impl FnOnce(&mut SyncConfig) -> Result<T>) 
     Ok(out)
 }
 
+/// One comparison per link at a time (UI and background check share it).
+pub fn check_lock(id: &str) -> std::sync::Arc<Mutex<()>> {
+    static M: OnceLock<Mutex<HashMap<String, std::sync::Arc<Mutex<()>>>>> = OnceLock::new();
+    M.get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(id.to_string())
+        .or_default()
+        .clone()
+}
+
 pub fn find(project_root: &Path, id: &str) -> Result<SyncLink> {
     load(project_root)?
         .links
@@ -251,7 +262,68 @@ struct Found {
     stamp: Stamp,
 }
 
-fn scan(root: &Path, ctx: &JobCtx) -> Result<HashMap<String, Found>> {
+// ------------------------------------------------------------------ progress
+
+/// Progress of a comparison, for the UI ("wie weit ist er?").
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncProgress {
+    /// `scanLocal`, `scanRemote`, `compare`
+    pub phase: &'static str,
+    pub local_files: u64,
+    pub remote_files: u64,
+    /// Files compared so far / files to compare.
+    pub done: u64,
+    pub total: u64,
+    /// Bytes read for hashing (changed or new files only).
+    pub bytes_read: u64,
+    /// File currently being read, if any.
+    pub current: Option<String>,
+}
+
+/// Collects progress and forwards it at most ~6 times per second.
+pub struct Reporter<'a> {
+    sink: Option<&'a dyn Fn(&SyncProgress)>,
+    state: std::cell::RefCell<(SyncProgress, std::time::Instant)>,
+}
+
+impl<'a> Reporter<'a> {
+    pub fn none() -> Self {
+        Self::make(None)
+    }
+    pub fn new(sink: &'a dyn Fn(&SyncProgress)) -> Self {
+        Self::make(Some(sink))
+    }
+    fn make(sink: Option<&'a dyn Fn(&SyncProgress)>) -> Self {
+        Reporter {
+            sink,
+            state: std::cell::RefCell::new((
+                SyncProgress::default(),
+                std::time::Instant::now() - Duration::from_secs(1),
+            )),
+        }
+    }
+    fn update(&self, force: bool, f: impl FnOnce(&mut SyncProgress)) {
+        let Some(sink) = self.sink else { return };
+        let mut st = self.state.borrow_mut();
+        let phase = st.0.phase;
+        f(&mut st.0);
+        if force || phase != st.0.phase || st.1.elapsed() >= Duration::from_millis(150) {
+            st.1 = std::time::Instant::now();
+            let snap = st.0.clone();
+            drop(st);
+            sink(&snap);
+        }
+    }
+}
+
+fn scan(
+    root: &Path,
+    ctx: &JobCtx,
+    rep: &Reporter,
+    remote: bool,
+) -> Result<HashMap<String, Found>> {
+    rep.update(true, |p| p.phase = if remote { "scanRemote" } else { "scanLocal" });
     let mut out = HashMap::new();
     let walker = walkdir::WalkDir::new(root)
         .follow_links(false)
@@ -266,6 +338,13 @@ fn scan(root: &Path, ctx: &JobCtx) -> Result<HashMap<String, Found>> {
             continue;
         }
         ctx.check()?;
+        rep.update(false, |p| {
+            if remote {
+                p.remote_files += 1
+            } else {
+                p.local_files += 1
+            }
+        });
         let rel = e
             .path()
             .strip_prefix(root)
@@ -288,7 +367,7 @@ fn scan(root: &Path, ctx: &JobCtx) -> Result<HashMap<String, Found>> {
 
 /// Hashes are cached per absolute path + size + mtime, so periodic checks do
 /// not re-read unchanged files over the network.
-fn hash_cached(path: &Path, st: Stamp) -> Result<String> {
+fn hash_cached(path: &Path, st: Stamp, rel: &str, ctx: &JobCtx, rep: &Reporter) -> Result<String> {
     type Cache = Mutex<HashMap<String, (Stamp, String)>>;
     static C: OnceLock<Cache> = OnceLock::new();
     let cache = C.get_or_init(|| Mutex::new(HashMap::new()));
@@ -298,12 +377,31 @@ fn hash_cached(path: &Path, st: Stamp) -> Result<String> {
             return Ok(h.clone());
         }
     }
-    let h = txn::hash_file(path).map_err(|e| CoreError::io(path, e))?;
+    let h = hash_with_progress(path, rel, ctx, rep)?;
     cache
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(k, (st, h.clone()));
     Ok(h)
+}
+
+fn hash_with_progress(path: &Path, rel: &str, ctx: &JobCtx, rep: &Reporter) -> Result<String> {
+    use std::io::Read;
+    let io = |e| CoreError::io(path, e);
+    let mut f = std::fs::File::open(path).map_err(io)?;
+    let mut h = blake3::Hasher::new();
+    let mut buf = vec![0u8; 1 << 20];
+    rep.update(false, |p| p.current = Some(rel.to_string()));
+    loop {
+        ctx.check()?;
+        let n = f.read(&mut buf).map_err(io)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        rep.update(false, |p| p.bytes_read += n as u64);
+    }
+    Ok(h.finalize().to_hex().to_string())
 }
 
 // ------------------------------------------------------------------ status
@@ -364,8 +462,15 @@ pub struct SyncStatus {
     pub entries: Vec<SyncEntry>,
 }
 
+struct Side<'a> {
+    path: &'a Path,
+    rel: &'a str,
+    ctx: &'a JobCtx,
+    rep: &'a Reporter<'a>,
+}
+
 fn side_changed(
-    path: &Path,
+    side: Side,
     found: Option<&Found>,
     base: Option<&BaseEntry>,
     base_stamp: impl Fn(&BaseEntry) -> Stamp,
@@ -382,13 +487,18 @@ fn side_changed(
                 // different size than the synced file: certainly changed
                 return Ok((true, None));
             }
-            let h = hash_cached(path, f.stamp)?;
+            let h = hash_cached(side.path, f.stamp, side.rel, side.ctx, side.rep)?;
             Ok((h != b.hash, Some(h)))
         }
     }
 }
 
 pub fn status(link: &SyncLink, ctx: &JobCtx) -> Result<SyncStatus> {
+    status_with(link, ctx, &Reporter::none())
+}
+
+/// Like [`status`], reporting progress.
+pub fn status_with(link: &SyncLink, ctx: &JobCtx, rep: &Reporter) -> Result<SyncStatus> {
     let (lroot, rroot) = (PathBuf::from(&link.local), PathBuf::from(&link.remote));
     if !rroot.is_dir() {
         return Err(CoreError::Invalid(format!(
@@ -403,8 +513,8 @@ pub fn status(link: &SyncLink, ctx: &JobCtx) -> Result<SyncStatus> {
         )));
     }
     let remote_locked_by = read_lock(&rroot).map(|l| l.describe());
-    let local = scan(&lroot, ctx)?;
-    let remote = scan(&rroot, ctx)?;
+    let local = scan(&lroot, ctx, rep, false)?;
+    let remote = scan(&rroot, ctx, rep, true)?;
     let mut keys: BTreeSet<&String> = local.keys().collect();
     keys.extend(remote.keys());
     keys.extend(link.baseline.keys());
@@ -416,15 +526,22 @@ pub fn status(link: &SyncLink, ctx: &JobCtx) -> Result<SyncStatus> {
     let total = keys.len() as u64;
     for (i, k) in keys.into_iter().enumerate() {
         ctx.check()?;
-        ctx.progress("compare", i as u64, total);
+        rep.update(i == 0, |p| {
+            p.phase = "compare";
+            p.done = i as u64;
+            p.total = total;
+        });
         let (l, r, b) = (local.get(k), remote.get(k), link.baseline.get(k));
         let rel = l
             .map(|f| f.rel.clone())
             .or_else(|| r.map(|f| f.rel.clone()))
             .or_else(|| b.map(|b| b.path.clone()))
             .unwrap_or_else(|| k.clone());
-        let (lc, lh) = side_changed(&lroot.join(&rel), l, b, |b| b.local)?;
-        let (rc, rh) = side_changed(&rroot.join(&rel), r, b, |b| b.remote)?;
+        let (lp, rp) = (lroot.join(&rel), rroot.join(&rel));
+        let lside = || Side { path: &lp, rel: &rel, ctx, rep };
+        let rside = || Side { path: &rp, rel: &rel, ctx, rep };
+        let (lc, lh) = side_changed(lside(), l, b, |b| b.local)?;
+        let (rc, rh) = side_changed(rside(), r, b, |b| b.remote)?;
         let action = match (lc, rc) {
             (false, false) => SyncAction::InSync,
             (true, false) => {
@@ -446,11 +563,11 @@ pub fn status(link: &SyncLink, ctx: &JobCtx) -> Result<SyncStatus> {
                 (Some(lf), Some(rf)) if lf.stamp.size == rf.stamp.size => {
                     let lh = match lh.clone() {
                         Some(h) => h,
-                        None => hash_cached(&lroot.join(&rel), lf.stamp)?,
+                        None => hash_cached(&lp, lf.stamp, &rel, ctx, rep)?,
                     };
                     let rh = match rh.clone() {
                         Some(h) => h,
-                        None => hash_cached(&rroot.join(&rel), rf.stamp)?,
+                        None => hash_cached(&rp, rf.stamp, &rel, ctx, rep)?,
                     };
                     if lh == rh {
                         SyncAction::InSync
@@ -466,7 +583,7 @@ pub fn status(link: &SyncLink, ctx: &JobCtx) -> Result<SyncStatus> {
             match (l, r) {
                 (Some(lf), Some(_)) => Some(match lh.or(rh) {
                     Some(h) => h,
-                    None => hash_cached(&lroot.join(&rel), lf.stamp)?,
+                    None => hash_cached(&lp, lf.stamp, &rel, ctx, rep)?,
                 }),
                 _ => None,
             }
@@ -508,7 +625,10 @@ pub fn status(link: &SyncLink, ctx: &JobCtx) -> Result<SyncStatus> {
             hash,
         });
     }
-    ctx.progress("compare", total, total);
+    rep.update(true, |p| {
+        p.done = total;
+        p.current = None;
+    });
     Ok(SyncStatus {
         link: SyncLinkInfo::from(link),
         checked_at: chrono::Utc::now().to_rfc3339(),
@@ -747,7 +867,7 @@ pub fn apply(
             let hash = if applied.contains(&k) {
                 let src = if req.direction == Direction::Pull { &rp } else { &lp };
                 match std::fs::metadata(src) {
-                    Ok(md) => Some(hash_cached(src, stamp_of(&md))?),
+                    Ok(md) => Some(hash_cached(src, stamp_of(&md), &e.path, ctx, &Reporter::none())?),
                     Err(_) => None,
                 }
             } else if e.action == SyncAction::InSync {
@@ -955,6 +1075,29 @@ mod tests {
         assert!(!e.remote.join("x.ytd").exists());
         // the lock file itself is never synced
         assert!(st(&e).entries.iter().all(|x| !x.path.contains(LOCK_FILE)));
+    }
+
+    #[test]
+    fn progress_is_reported_and_check_can_be_cancelled() {
+        let e = env();
+        write(&e.remote.join("a.ytd"), &"x".repeat(3 << 20));
+        write(&e.local.join("a.ytd"), &"y".repeat(3 << 20));
+        write(&e.local.join("b.ydd"), "b");
+        let link = find(&e.project, &e.id).unwrap();
+        let seen = std::cell::RefCell::new(Vec::<SyncProgress>::new());
+        let sink = |p: &SyncProgress| seen.borrow_mut().push(p.clone());
+        status_with(&link, &JobCtx::detached(), &Reporter::new(&sink)).unwrap();
+        let seen = seen.into_inner();
+        let phases: Vec<&str> = seen.iter().map(|p| p.phase).collect();
+        for ph in ["scanLocal", "scanRemote", "compare"] {
+            assert!(phases.contains(&ph), "{ph} missing in {phases:?}");
+        }
+        let last = seen.last().unwrap();
+        assert_eq!((last.done, last.total, last.local_files, last.remote_files), (2, 2, 2, 1));
+        assert_eq!(last.bytes_read, 6 << 20, "both 3 MiB files hashed (same size, no baseline)");
+
+        let err = status_with(&link, &JobCtx::cancelled(), &Reporter::none()).unwrap_err();
+        assert!(matches!(err, CoreError::Cancelled));
     }
 
     #[test]

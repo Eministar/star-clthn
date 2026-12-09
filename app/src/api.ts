@@ -201,6 +201,16 @@ export interface SyncStatus {
   entries: SyncEntry[];
 }
 
+export interface SyncProgress {
+  phase: "scanLocal" | "scanRemote" | "compare";
+  localFiles: number;
+  remoteFiles: number;
+  done: number;
+  total: number;
+  bytesRead: number;
+  current: string | null;
+}
+
 export interface SyncSummary {
   linkId: string;
   name: string;
@@ -617,6 +627,7 @@ export const api = {
     invoke<SyncLinkInfo>("sync_add_link", { name, local, remote }),
   syncRemoveLink: (id: string) => invoke<void>("sync_remove_link", { id }),
   syncStatus: (id: string) => invoke<SyncStatus>("sync_status", { id }),
+  syncCancel: (id: string) => invoke<void>("sync_cancel", { id }),
   startSync: (request: { linkId: string; direction: "pull" | "push"; fingerprint: string; resolve: string[] }) =>
     invoke<number>("start_sync", { request }),
   createProject: (name: string, parent?: string) =>
