@@ -3,6 +3,7 @@
 //! ```text
 //! cargo run --release -p clothing-core --example bench_import -- <drawables> <textures-per-drawable> [workers]
 //! cargo run --release -p clothing-core --example bench_import -- 10000 10
+//! cargo run --release -p clothing-core --example bench_import -- 10000 10 8 --preview
 //! ```
 //!
 //! Generates `<drawables>` .ydd files and `<drawables * textures>` .ytd files
@@ -15,6 +16,7 @@ use clothing_core::catalog::{self, ItemFilter};
 use clothing_core::import;
 use clothing_core::jobs::JobCtx;
 use clothing_core::project::Project;
+use clothing_core::{settings::AppPaths, Engine};
 use clothing_core::validate::{self, ValidationOptions};
 use gta_formats::naming::COMPONENT_CODES;
 use gta_formats::rsc7::Resource;
@@ -31,6 +33,7 @@ fn main() {
         .unwrap_or(5)
         .clamp(1, 26);
     let workers: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let preview = args.iter().any(|arg| arg == "--preview");
     let workers = if workers == 0 {
         clothing_core::settings::Settings::default().effective_workers()
     } else {
@@ -47,7 +50,15 @@ fn main() {
     .unwrap();
 
     let t = Instant::now();
-    let ydd = Resource::build_single_page(165, &[0u8; 512], &[0u8; 512]).unwrap();
+    let ydd = if preview {
+        let (system, mut graphics) = rage_formats::ydd::tests::minimal_ydr_sections(true);
+        for (i, value) in [-1.0f32, 0., -1., 1., 0., -1., 0., 0., 1.].iter().enumerate() {
+            graphics[i * 4..i * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        Resource::build_single_page(165, &system, &graphics).unwrap()
+    } else {
+        Resource::build_single_page(165, &[0u8; 512], &[0u8; 512]).unwrap()
+    };
     let ytd = build(&[Spec {
         name: "t",
         width: 512,
@@ -137,4 +148,23 @@ fn main() {
         "database size: {} MB",
         std::fs::metadata(proj.db_path()).unwrap().len() / 1_048_576
     );
+
+    if preview {
+        let engine = Engine::new(AppPaths::at(tmp.path().join("preview-data")));
+        engine.open_project(proj.root.to_str().unwrap()).unwrap();
+        let page = engine.list_items(&ItemFilter::default(), drawables as i64 / 2, 40).unwrap();
+        for mode in ["model", "texture"] {
+            let start = Instant::now();
+            for item in &page.rows {
+                let thumb = engine.clothing_thumbnail(item.id, None, mode, true, 32).unwrap();
+                assert_eq!(thumb.kind, mode);
+            }
+            println!("{mode}: {} cold thumbnails in {:.2?}", page.rows.len(), start.elapsed());
+            let start = Instant::now();
+            for item in &page.rows {
+                engine.clothing_thumbnail(item.id, None, mode, false, 32).unwrap();
+            }
+            println!("{mode}: {} cached thumbnails in {:.2?}", page.rows.len(), start.elapsed());
+        }
+    }
 }

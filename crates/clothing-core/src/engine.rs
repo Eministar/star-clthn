@@ -20,6 +20,7 @@ pub struct Engine {
     recent: Mutex<RecentProjects>,
     current: RwLock<Option<Arc<Project>>>,
     studio: Mutex<Option<crate::texstudio::Studio>>,
+    pub(crate) preview_models: crate::preview::ModelCache,
     watcher: Mutex<Option<crate::watch::FolderWatcher>>,
     pub jobs: JobManager,
 }
@@ -59,6 +60,7 @@ impl Engine {
             recent: Mutex::new(recent),
             current: RwLock::new(None),
             studio: Mutex::new(None),
+            preview_models: Default::default(),
             watcher: Mutex::new(None),
             jobs: JobManager::new(),
         }

@@ -25,7 +25,14 @@ npx tauri dev
 ```powershell
 cargo test --workspace
 cargo run --release -p clothing-core --example bench_import -- 10000 10
+cargo run --release -p clothing-core --example bench_import -- 10000 10 8 --preview
 ```
+
+## Kleidungsvorschau
+
+Ein Klick auf ein Teil in **Kleidung** öffnet die Vorschau im Detailbereich. **3D-Vorschau** in der Navigation startet in der Galerie. Unter dem Modell oder der Textur lässt sich die YTD-Variante wechseln. Mit **Alt+Enter** öffnet sich die aktuelle Vorschau im Vollbild. Mit **0** wird die fokussierte Ansicht zurückgesetzt. In der Texturansicht zoomen **+/−** oder **Strg+Mausrad**, die Pfeiltasten und Ziehen verschieben das Bild.
+
+Die Dateiformate, Rendering-Grenzen und reproduzierbaren Tests sind in [docs/LIMITATIONS.md](docs/LIMITATIONS.md#kleidungsvorschau) beschrieben.
 
 ## Release-Build (Installer)
 
@@ -41,5 +48,5 @@ npx tauri build
 | 1 | Foundation: Workspace, Core Engine, UI, Navigation, Projekte, SQLite, Jobs, Logging | fertig |
 | 2 | Clothing Core: Import, Namensschema, YTD-Lesen, Zuordnung, Kategorien | teilweise – YTD/YMT-Schreiben offen |
 | 3 | Fehlerkorrektur, Kompression, Builder, Splitting | technisch implementiert, im Spiel noch nicht validiert: Builder, Splitting, neues Pack, YTD-Schreiben, Kompression, Auto-Fix (3 Stufen), Berichte, Live-Überwachung |
-| 4 | Texture Studio, 3D-Vorschau, Thumbnails | Texture Studio technisch implementiert; 3D-Vorschau/Thumbnails offen |
+| 4 | Texture Studio, 3D-Vorschau, Thumbnails | Texturansicht, isolierter YDD-Viewer, Galerie und PNG-Render über MCP implementiert. Charakteransicht offen. |
 | 5 | MCP-Server, Git/GitHub/LFS, Plugins | MCP-Server technisch implementiert, automatisiert und mit Claude Code getestet (siehe [docs/MCP.md](docs/MCP.md)); Git/LFS, Plugins offen |

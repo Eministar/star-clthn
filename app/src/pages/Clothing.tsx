@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { MouseEvent, useEffect, useMemo, useState } from "react";
 import {
   Accordion,
   AccordionHeader,
@@ -11,6 +11,8 @@ import {
   Input,
   Option,
   SearchBox,
+  Select,
+  Slider,
   Spinner,
   Switch,
   tokens,
@@ -18,13 +20,16 @@ import {
 } from "@fluentui/react-components";
 import { Cube20Regular, Edit16Regular, FolderOpen20Regular, Image20Regular } from "@fluentui/react-icons";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, errorMessage, FileRow, formatBytes, IssueRow, ItemDetail, ItemFilter, ItemRow, itemName } from "../api";
+import { api, errorMessage, FileRow, formatBytes, IssueRow, ItemDetail, ItemFilter, ItemRow, itemName, ThumbnailMode } from "../api";
 import { issueHint, issueTitle, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { NoProject, PageTitle, SeverityIcon } from "../components/common";
 import { usePagedRows, VirtualList } from "../components/VirtualList";
 import { showNativeMenu } from "../components/contextMenu";
 import { VariantEditor } from "./Variants";
+import { ClothingPreview } from "../components/ClothingPreview";
+import { ClothingGallery } from "../components/ClothingGallery";
+import { usePreviewRequest } from "../components/previewRequests";
 
 const COMPONENT_SLOTS = ["head", "berd", "hair", "uppr", "lowr", "hand", "feet", "teef", "accs", "task", "decl", "jbib"];
 const PROP_SLOTS = ["p_head", "p_eyes", "p_ears", "p_mouth", "p_lhand", "p_rhand", "p_lwrist", "p_rwrist", "p_hip", "p_lfoot", "p_rfoot", "ph_lhand", "ph_rhand"];
@@ -41,7 +46,7 @@ function useDebounced<T>(v: T, ms: number): T {
   return d;
 }
 
-export function ClothingPage() {
+export function ClothingPage({ previews = false }: { previews?: boolean }) {
   const { t } = useI18n();
   const app = useApp();
   const [search, setSearch] = useState("");
@@ -50,6 +55,11 @@ export function ClothingPage() {
   const [slot, setSlot] = useState<string | undefined>();
   const [withIssues, setWithIssues] = useState(false);
   const [selected, setSelected] = useState<number | null>(app.pageParams.itemId ?? null);
+  const [focus, setFocus] = useState(0);
+  const [layout, setLayout] = useState(previews ? "gallery" : "compact");
+  const [width, setWidth] = useState(49);
+  const [thumbMode, setThumbMode] = useState<ThumbnailMode>("auto");
+  const [clearing, setClearing] = useState(false);
   const q = useDebounced(search, 200);
 
   const filter: ItemFilter = useMemo(
@@ -62,10 +72,34 @@ export function ClothingPage() {
 
   const genderLabel = (g: string | null) => (g === "male" ? t("common.male") : g === "female" ? t("common.female") : t("common.unknown"));
   const slots = kind === "prop" ? PROP_SLOTS : kind === "component" ? COMPONENT_SLOTS : [...COMPONENT_SLOTS, ...PROP_SLOTS];
+  const open = (id: number) => { setSelected(id); setFocus((n) => n + 1); };
+  const contextMenu = async (e: MouseEvent, id: number) => {
+    e.preventDefault();
+    setSelected(id);
+    try {
+      const d = await api.getItem(id);
+      const first = d.drawables[0] ?? d.variations[0]?.file;
+      await showNativeMenu([
+        { text: t("preview.open"), action: () => open(id) },
+        { text: t("preview.window"), action: () => api.openClothingPreview(id) },
+        ...(first ? [
+          { text: t("common.showInExplorer"), action: () => revealItemInDir(first.absPath) },
+          { text: t("common.copyPath"), action: () => navigator.clipboard.writeText(first.absPath) },
+        ] : []),
+      ]);
+    } catch (e) { app.notify("error", errorMessage(e)); }
+  };
+  const regenerate = async () => {
+    setClearing(true);
+    try {
+      await api.regenerateThumbnails();
+    } catch (e) { app.notify("error", errorMessage(e)); }
+    finally { setClearing(false); }
+  };
 
   return (
     <div className="page fill">
-      <PageTitle>{t("clothing.title")}</PageTitle>
+      <PageTitle>{t(previews ? "nav.preview" : "clothing.title")}</PageTitle>
       <div className="toolbar">
         <SearchBox
           placeholder={t("clothing.searchPlaceholder")}
@@ -115,14 +149,34 @@ export function ClothingPage() {
           ))}
         </Dropdown>
         <Switch label={t("clothing.onlyIssues")} checked={withIssues} onChange={(_, d) => setWithIssues(d.checked)} />
+        <Select value={layout} aria-label={t("preview.listMode")} onChange={(e) => setLayout(e.target.value)}>
+          <option value="compact">{t("preview.compact")}</option>
+          <option value="detail">{t("preview.detail")}</option>
+          <option value="gallery">{t("preview.gallery")}</option>
+        </Select>
         <span className="muted" style={{ marginLeft: "auto", fontSize: 12 }}>
           {rows.total !== null && t("common.results", { n: rows.total.toLocaleString() })}
         </span>
       </div>
 
-      <div className="split">
+      {layout === "gallery" && <div className="toolbar preview-gallery-toolbar">
+        <Select aria-label={t("preview.thumbMode")} value={thumbMode} onChange={(e) => setThumbMode(e.target.value as ThumbnailMode)}>
+          <option value="auto">{t("preview.auto")}</option>
+          <option value="model">{t("preview.model")}</option>
+          <option value="texture">{t("preview.texture")}</option>
+        </Select>
+        <div className="preview-cache-limit">
+          <span>{t("preview.cache")}</span>
+          <Select aria-label={t("preview.cache")} value={app.settings?.thumbnailCacheMib ?? 128} disabled={!app.settings}
+            onChange={(e) => app.settings && void app.setSettings({ ...app.settings, thumbnailCacheMib: Number(e.target.value) })}>
+            {[0, 32, 64, 128, 256, 512].map((mib) => <option key={mib} value={mib}>{mib}</option>)}
+          </Select>
+        </div>
+        <Button size="small" disabled={clearing} onClick={() => void regenerate()}>{t("preview.regenerate")}</Button>
+      </div>}
+      <div className="split clothing-split">
         <div className="master">
-          <div className="list-header" style={{ gridTemplateColumns: COLS }}>
+          {layout !== "gallery" && <div className="list-header" style={{ gridTemplateColumns: COLS }}>
             <span />
             <span>{t("clothing.slot")}</span>
             <span>{t("clothing.label")}</span>
@@ -131,35 +185,36 @@ export function ClothingPage() {
             <span style={{ textAlign: "right" }} title={t("clothing.textures")}>
               {t("clothing.variantsShort")}
             </span>
-          </div>
+          </div>}
           {rows.total === null ? (
             <div className="empty">
               <Spinner size="small" />
             </div>
           ) : rows.total === 0 ? (
             <div className="empty">{app.project.items === 0 ? t("clothing.emptyProject") : t("clothing.empty")}</div>
+          ) : layout === "gallery" ? (
+            <ClothingGallery total={rows.total} get={rows.get} selected={selected}
+              select={setSelected} open={open} contextMenu={contextMenu}
+              mode={thumbMode} />
           ) : (
             <VirtualList
+              key={layout}
               count={rows.total}
               get={rows.get}
               version={rows.version}
+              rowHeight={layout === "detail" ? 57 : 40}
               render={(r) =>
                 r ? (
                   <div
-                    className={"list-row" + (selected === r.id ? " selected" : "")}
+                    className={"list-row" + (selected === r.id ? " selected" : "") + (layout === "detail" ? " clothing-detail-row" : "")}
                     style={{ gridTemplateColumns: COLS }}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={selected === r.id}
                     onClick={() => setSelected(r.id)}
-                    onContextMenu={async (e) => {
-                      e.preventDefault();
-                      setSelected(r.id);
-                      const d = await api.getItem(r.id);
-                      const first = d.drawables[0] ?? d.variations[0]?.file;
-                      if (!first) return;
-                      showNativeMenu([
-                        { text: t("common.showInExplorer"), action: () => revealItemInDir(first.absPath) },
-                        { text: t("common.copyPath"), action: () => navigator.clipboard.writeText(first.absPath) },
-                      ]);
-                    }}
+                    onDoubleClick={() => open(r.id)}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(r.id); } }}
+                    onContextMenu={(e) => void contextMenu(e, r.id)}
                   >
                     <span style={{ display: "flex" }}>
                       {r.worstSeverity !== null ? (
@@ -179,6 +234,7 @@ export function ClothingPage() {
                     </span>
                     <span className="muted truncate">{genderLabel(r.gender)}</span>
                     <span style={{ textAlign: "right" }}>{r.textureCount}</span>
+                    {layout === "detail" && <small className="truncate muted">{r.ped ?? t("common.unknown")} · {r.sourceName}</small>}
                   </div>
                 ) : (
                   <div className="list-row" style={{ gridTemplateColumns: COLS }}>
@@ -190,38 +246,44 @@ export function ClothingPage() {
             />
           )}
         </div>
-        <div className="detail">
-          {selected === null ? <div className="empty">{t("clothing.select")}</div> : <ItemPanel id={selected} />}
+        <div className="detail" style={{ flexBasis: width + "%" }}>
+          {selected === null ? <div className="empty">{t("clothing.select")}</div> : <>
+            <div className="clothing-width">
+              <Slider aria-label={t("preview.split")} title={t("preview.split")} min={32} max={72} value={width}
+                onChange={(_, d) => setWidth(d.value)} />
+            </div>
+            <ItemPanel key={app.project.id + "/" + selected} id={selected} focus={focus} />
+          </>}
         </div>
       </div>
     </div>
   );
 }
 
-function ItemPanel({ id }: { id: number }) {
+function ItemPanel({ id, focus }: { id: number; focus: number }) {
+  const app = useApp();
+  const { t } = useI18n();
+  const result = usePreviewRequest(JSON.stringify([app.project?.id, id, app.dataVersion]), () => api.getItem(id));
+  const [last, setLast] = useState<ItemDetail>();
+  useEffect(() => { if (result?.value) setLast(result.value); }, [result?.value]);
+  const detail = result?.value ?? last;
+  if (result?.error) return <div role="alert">{result.error}</div>;
+  if (!detail) return <Spinner size="small" label={t("preview.modelLoading")} />;
+  return <>
+    <h2 className="clothing-name">{itemName(detail.item)}{detail.item.variant && <span className="muted">_{detail.item.variant}</span>}
+      <Badge appearance="tint" shape="rounded">{detail.item.kind === "prop" ? t("common.prop") : t("common.component")}</Badge>
+    </h2>
+    <ClothingPreview detail={detail} focus={focus} information={<ItemInformation d={detail} />} />
+  </>;
+}
+
+function ItemInformation({ d }: { d: ItemDetail }) {
   const { t } = useI18n();
   const app = useApp();
-  const [d, setD] = useState<ItemDetail | null>(null);
-  const [label, setLabel] = useState("");
+  const [label, setLabel] = useState(d.item.label ?? "");
   const [variantsOpen, setVariantsOpen] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .getItem(id)
-      .then((x) => {
-        if (!alive) return;
-        setD(x);
-        setLabel(x.item.label ?? "");
-      })
-      .catch((e) => alive && app.notify("error", errorMessage(e)));
-    return () => {
-      alive = false;
-    };
-  }, [id, app.dataVersion]);
-
-  if (!d) return <Spinner size="small" />;
   const i = d.item;
+  useEffect(() => { setLabel(i.label ?? ""); }, [i.label]);
   const saveLabel = async () => {
     if ((i.label ?? "") === label.trim()) return;
     try {
@@ -234,15 +296,6 @@ function ItemPanel({ id }: { id: number }) {
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
-        <h2 className="mono" style={{ fontSize: 20, margin: "0 0 4px", fontFamily: "inherit", fontWeight: 600 }}>
-          {itemName(i)}
-          {i.variant && <span className="muted">_{i.variant}</span>}
-        </h2>
-        <Badge appearance="tint" shape="rounded">
-          {i.kind === "prop" ? t("common.prop") : t("common.component")}
-        </Badge>
-      </div>
       <div className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
         {i.ped || t("common.unknown")}
         {i.collection && ` · ${i.collection}`} · {i.sourceName}

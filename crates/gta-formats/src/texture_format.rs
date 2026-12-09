@@ -107,6 +107,9 @@ impl TextureFormat {
 
     /// Total size of a full mip chain with `levels` levels.
     pub fn total_size(self, width: u32, height: u32, levels: u32) -> Option<u64> {
+        if levels > u32::BITS {
+            return None;
+        }
         let mut total = 0u64;
         for l in 0..levels.max(1) {
             total += self.level_size((width >> l).max(1), (height >> l).max(1))?;

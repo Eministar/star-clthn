@@ -22,6 +22,8 @@ pub struct Settings {
     pub projects_dir: Option<String>,
     /// Watch the source folders of the open project and re-import changes.
     pub watch_sources: bool,
+    /// Persistent preview image cache budget. Zero disables caching.
+    pub thumbnail_cache_mib: u32,
     /// MCP server (AI assistants).
     pub mcp: McpSettings,
 }
@@ -81,6 +83,7 @@ impl Default for Settings {
             backups_to_keep: 20,
             projects_dir: None,
             watch_sources: false,
+            thumbnail_cache_mib: 128,
             mcp: McpSettings::default(),
         }
     }

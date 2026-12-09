@@ -11,6 +11,7 @@ use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 
 mod mcp;
+mod preview;
 
 type Res<T> = Result<T, ErrorDto>;
 
@@ -99,25 +100,30 @@ fn forget_recent(s: State<AppState>, path: String) -> Res<()> {
 
 #[tauri::command]
 async fn create_project(
+    app: tauri::AppHandle,
     s: State<'_, AppState>,
     parent: Option<String>,
     name: String,
 ) -> Res<Value> {
     let r = s.engine.create_project(parent.as_deref(), &name);
     s.engine.refresh_watch();
+    if r.is_ok() { let _ = app.emit("preview-project-changed", ()); }
     json(r)
 }
 
 #[tauri::command]
-async fn open_project(s: State<'_, AppState>, path: String) -> Res<Value> {
+async fn open_project(app: tauri::AppHandle, s: State<'_, AppState>, path: String) -> Res<Value> {
     let r = s.engine.open_project(&path);
     s.engine.refresh_watch();
+    if r.is_ok() { let _ = app.emit("preview-project-changed", ()); }
     json(r)
 }
 
 #[tauri::command]
-fn close_project(s: State<AppState>) -> Res<()> {
-    map(s.engine.close_project())
+fn close_project(app: tauri::AppHandle, s: State<AppState>) -> Res<()> {
+    map(s.engine.close_project())?;
+    let _ = app.emit("preview-project-changed", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -306,8 +312,10 @@ async fn studio_export(s: State<'_, AppState>, index: usize, path: String) -> Re
 }
 
 #[tauri::command]
-async fn studio_save(s: State<'_, AppState>, path: Option<String>) -> Res<Value> {
-    json(s.engine.studio_save(path.as_deref()))
+async fn studio_save(app: tauri::AppHandle, s: State<'_, AppState>, path: Option<String>) -> Res<Value> {
+    let result = json(s.engine.studio_save(path.as_deref()))?;
+    let _ = app.emit("preview-assets-changed", ());
+    Ok(result)
 }
 
 #[tauri::command]
@@ -644,6 +652,15 @@ pub fn run() {
             studio_close,
             studio_info,
             studio_preview,
+            preview::clothing_texture_view,
+            preview::clothing_texture_metadata,
+            preview::open_clothing_preview,
+            preview::clothing_model_info,
+            preview::clothing_model_geometry,
+            preview::clothing_model_textures,
+            preview::clothing_thumbnail,
+            preview::regenerate_thumbnails,
+            preview::save_preview_png,
             studio_add,
             studio_replace,
             studio_recompress,

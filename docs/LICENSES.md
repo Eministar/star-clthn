@@ -20,6 +20,8 @@ Alle Abhängigkeiten sind Open Source unter permissiven Lizenzen. Es werden kein
 | image (png, jpeg/zune-jpeg, tga, bmp, webp/image-webp) | Bildimport, PNG-Export | MIT / Apache-2.0 |
 | intel_tex_2 + ispc_rt (Intel ISPC Texture Compressor, vorkompilierte Kernel) | BC1/BC3/BC5/BC7-Kompression | MIT / Apache-2.0 |
 | bcdec_rs | BC-Dekodierung (Vorschau, PNG-Export) | MIT |
+| rage-formats, rage-render | Nativer YDD-Reader und CPU-Rendering für MCP und Thumbnails | Unlicense |
+| tokio (sync) | Begrenzung paralleler Tauri-Vorschauarbeit | MIT |
 | ddsfile | DDS lesen/schreiben | MIT |
 | base64 | Vorschaubilder an die UI | MIT / Apache-2.0 |
 | notify | Live-Überwachung der Quellordner | CC0-1.0 |
@@ -32,6 +34,8 @@ Alle Abhängigkeiten sind Open Source unter permissiven Lizenzen. Es werden kein
 | @fluentui/react-components, @fluentui/react-icons | Fluent 2 Komponenten, Fluent System Icons | MIT |
 | @tanstack/react-virtual | Virtualisierte Listen | MIT |
 | react, react-dom | UI | MIT |
+| three | Interaktiver WebGL-Viewer | MIT |
+| playwright-core (nur Tests) | WebView2-Integrationstests | Apache-2.0 |
 | @tauri-apps/api, plugin-dialog, plugin-opener | Bridge zur Rust-Seite | MIT / Apache-2.0 |
 | vite, typescript, @vitejs/plugin-react (Build) | Build-Werkzeuge | MIT / Apache-2.0 |
 

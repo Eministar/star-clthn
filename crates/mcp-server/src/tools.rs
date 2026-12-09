@@ -794,7 +794,8 @@ fn t_preview(ctx: &CallCtx, a: &Value) -> R {
         _ => return Err("fileId oder path angeben".into()),
     };
     let idx = a_i64(a, "textureIndex").unwrap_or(0) as usize;
-    let pv = inspect::texture_preview(&path, idx, a_i64(a, "maxEdge").unwrap_or(512) as u32)
+    let pv = inspect::texture_view(&path, idx, a_i64(a, "mip").unwrap_or(0) as u8,
+        a_str(a, "channel").unwrap_or("rgba"), Some(a_i64(a, "maxEdge").unwrap_or(512) as u32))
         .map_err(err)?;
     let caption = format!(
         "{} [{}] {}×{} {} · {} Mips",
@@ -809,6 +810,83 @@ fn t_preview(ctx: &CallCtx, a: &Value) -> R {
         data: json!({ "file": path, "name": pv.name, "width": pv.width, "height": pv.height, "format": pv.format, "mipLevels": pv.levels, "textureIndex": idx, "texturesInFile": pv.texture_count }),
         images: vec![(pv.png, caption)],
     })
+}
+
+
+fn model_id(ctx: &CallCtx, a: &Value) -> Result<i64, String> {
+    if let Some(id) = a_i64(a, "fileId") { return Ok(id); }
+    let id = a_i64(a, "itemId").ok_or("fileId oder itemId angeben")?;
+    let item = ctx.server.engine.get_item(id).map_err(err)?;
+    item.drawables.first().map(|f| f.id).ok_or("Das Kleidungsstück enthält kein YDD.".into())
+}
+
+fn t_model_info(ctx: &CallCtx, a: &Value) -> R {
+    let file = model_id(ctx, a)?;
+    ok(json!({ "fileId": file, "drawables": ctx.server.engine.model_info(file).map_err(err)?, "limitations": clothing_core::preview::SHADER_LIMIT }))
+}
+
+fn t_model_render(ctx: &CallCtx, a: &Value) -> R {
+    let file = model_id(ctx, a)?;
+    let drawable = a_i64(a, "drawable").unwrap_or(0).clamp(0, 65535) as usize;
+    let variant = a_i64(a, "variantFileId");
+    let view = a_str(a, "view").unwrap_or("front");
+    let lod = a_str(a, "lod");
+    let edge = a_i64(a, "maxEdge").unwrap_or(512).clamp(64, 1024) as u32;
+    let image = ctx.server.engine.render_model(file, drawable, lod, variant, view, edge).map_err(err)?;
+    Ok(ToolOutput { data: json!({
+        "fileId": file, "drawable": drawable, "variantFileId": variant, "view": view, "lod": image.lod,
+        "triangles": image.triangles, "untexturedMeshes": image.untextured_meshes, "warnings": image.warnings,
+        "limitations": clothing_core::preview::SHADER_LIMIT
+    }), images: vec![(image.png, format!("YDD · {view}"))] })
+}
+
+fn t_render_variant(ctx: &CallCtx, a: &Value) -> R {
+    a_i64(a, "variantFileId").ok_or("variantFileId fehlt")?;
+    t_model_render(ctx, a)
+}
+
+fn t_clothing_thumbnail(ctx: &CallCtx, a: &Value) -> R {
+    let id = a_i64(a, "itemId").ok_or("itemId fehlt")?;
+    let variant = a_i64(a, "variantFileId");
+    let engine = &ctx.server.engine;
+    let thumb = engine.clothing_thumbnail(id, variant, a_str(a, "mode").unwrap_or("auto"), false, engine.settings().thumbnail_cache_mib).map_err(err)?;
+    Ok(ToolOutput { data: json!({ "itemId": id, "variantFileId": variant, "kind": thumb.kind }), images: vec![(thumb.png, thumb.kind.into())] })
+}
+
+fn t_compare_texture_variations(ctx: &CallCtx, a: &Value) -> R {
+    let get = |file_key, index_key| -> Result<inspect::TexturePreview, String> {
+        let path = file_by_id(ctx, a_i64(a, file_key).ok_or_else(|| format!("{file_key} fehlt"))?)?;
+        inspect::texture_view(&path, a_i64(a, index_key).unwrap_or(0).clamp(0, 4095) as usize,
+            a_i64(a, "mip").unwrap_or(0).clamp(0, 15) as u8,
+            a_str(a, "channel").unwrap_or("rgba"), Some(512)).map_err(err)
+    };
+    let left = get("leftFileId", "leftTextureIndex")?;
+    let right = get("rightFileId", "rightTextureIndex")?;
+    Ok(ToolOutput {
+        data: json!({ "left": left.name, "right": right.name }),
+        images: vec![(left.png, left.name), (right.png, right.name)],
+    })
+}
+
+fn t_render_capabilities(_: &CallCtx, _: &Value) -> R {
+    ok(json!({
+        "formats": ["YDD RSC7 165", "YTD RSC7 13"], "imageFormat": "image/png",
+        "views": ["front", "back", "left", "right", "top", "iso", "azimuth:elevation"],
+        "lods": ["high", "medium", "low", "verylow"], "desktopRenderer": "WebGL 2",
+        "mcpRenderer": "CPU", "characterPreview": false, "limitations": clothing_core::preview::SHADER_LIMIT,
+    }))
+}
+
+fn model_preview_props() -> Vec<(&'static str, Value)> {
+    vec![
+        ("fileId", int("YDD-Datei-ID", 1, i64::MAX)),
+        ("itemId", int("Kleidungsstück-ID (verwendet dessen erstes YDD)", 1, i64::MAX)),
+        ("drawable", int("Drawable-Index", 0, 65535)),
+        ("variantFileId", int("YTD-Datei-ID der Variante desselben Kleidungsstücks", 1, i64::MAX)),
+        ("lod", en("LOD-Stufe (Standard: beste verfügbare)", &["high", "medium", "low", "verylow"])),
+        ("view", s("front, back, left, right, top, iso oder Azimut:Elevation in Grad")),
+        ("maxEdge", int("Bildgröße in Pixeln (Standard 512)", 64, 1024)),
+    ]
 }
 
 fn t_export_texture(ctx: &CallCtx, a: &Value) -> R {
@@ -1605,7 +1683,21 @@ pub fn all() -> Vec<ToolDef> {
             ("minEdge", int("Nur Texturen ab dieser Kantenlänge", 1, 16384)),
         ].into_iter().chain(paging_props()).collect()), &[]), t_list_textures),
         def("get_texture", "Texturdatei", Read, true, false, "Eine Texturdatei (YTD) mit allen enthaltenen Texturen.", obj(props(vec![("fileId", int("fileId aus list_textures / get_clothing", 1, i64::MAX))]), &["fileId"]), t_get_texture),
+        def("get_render_capabilities", "Vorschaufunktionen", Read, true, false, "Verfügbare Formate, Renderer und Grenzen.", obj(props(vec![]), &[]), t_render_capabilities),
+        def("get_model_info", "Modelldaten", Read, true, false, "Drawables, LODs und Materialien eines YDD.", obj(props(model_preview_props().into_iter().take(2).collect()), &[]), t_model_info),
+        def("list_model_materials", "Modellmaterialien", Read, true, false, "Materialien und Texturverweise pro Drawable.", obj(props(model_preview_props().into_iter().take(2).collect()), &[]), t_model_info),
+        def("list_model_lods", "Modell-LODs", Read, true, false, "Verfügbare LOD-Stufen pro Drawable.", obj(props(model_preview_props().into_iter().take(2).collect()), &[]), t_model_info),
+        def("get_model_preview", "Modellvorschau", Read, true, false, "Gerendertes PNG des ausgewählten YDD-Drawables.", obj(props(model_preview_props()), &[]), t_model_render),
+        def("render_clothing", "Kleidung rendern", Read, true, false, "Rendert Kleidung mit Kamera und optionaler YTD-Variante.", obj(props(model_preview_props()), &[]), t_model_render),
+        def("render_texture_variation", "Variante rendern", Read, true, false, "Rendert ein YDD mit einer konkreten YTD-Variante.", obj(props(model_preview_props()), &["variantFileId"]), t_render_variant),
+        def("get_clothing_thumbnail", "Kleidungsvorschaubild", Read, true, false, "Liefert ein zwischengespeichertes Vorschau-PNG.", obj(props(vec![item(), ("variantFileId", int("YTD-Datei-ID", 1, i64::MAX)), ("mode", en("Vorschaubildtyp", &["auto", "model", "texture"]))]), &["itemId"]), t_clothing_thumbnail),
+        def("compare_texture_variations", "Texturen vergleichen", Read, true, false, "Gibt zwei YTD-Texturen als PNG zur visuellen Prüfung aus.", obj(props(vec![
+            ("leftFileId", int("Linke YTD-Datei-ID", 1, i64::MAX)), ("rightFileId", int("Rechte YTD-Datei-ID", 1, i64::MAX)),
+            ("leftTextureIndex", int("Linker Texturindex", 0, 4095)), ("rightTextureIndex", int("Rechter Texturindex", 0, 4095)),
+            ("mip", int("Mip-Stufe", 0, 15)), ("channel", en("Farbkanal", &["rgba", "rgb", "alpha", "red", "green", "blue"])),
+        ]), &["leftFileId", "rightFileId"]), t_compare_texture_variations),
         def("get_texture_preview", "Texturvorschau", Read, true, false, "PNG-Vorschau einer Textur (als Bild), z. B. um eine Variante anzusehen.", obj(props(vec![
+            ("mip", int("Mip-Stufe", 0, 15)), ("channel", en("Farbkanal", &["rgba", "rgb", "alpha", "red", "green", "blue"])),
             ("fileId", int("fileId der YTD", 1, i64::MAX)),
             ("path", s("Alternativ: Pfad einer YTD")),
             ("textureIndex", int("Textur in der Datei (Standard 0)", 0, 1023)),

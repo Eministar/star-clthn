@@ -320,6 +320,39 @@ fn base64_decode(s: &str) -> Vec<u8> {
 }
 
 #[test]
+fn clothing_preview_tools_return_png_content() {
+    let fx = fixture(McpPermission::Edit);
+    let (system, mut graphics) = rage_formats::ydd::tests::minimal_ydr_sections(true);
+    for (i, v) in [-1.0f32, 0., -1., 1., 0., -1., 0., 0., 1.].iter().enumerate() {
+        graphics[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    let bytes = clothing_core::gta_formats::rsc7::Resource::build_single_page(165, &system, &graphics).unwrap();
+    write(&fx.pack.join(format!("stream/{P}/{P}^jbib_000_u.ydd")), &bytes);
+    fx.open_with_pack();
+    fx.set_level(McpPermission::Read);
+    let item = fx.item_id();
+    let lods = fx.ok("list_model_lods", json!({ "itemId": item }));
+    assert_eq!(lods["drawables"][0]["lods"], json!(["high"]));
+    let c = fx.ok("get_render_capabilities", json!({}));
+    assert_eq!(c["imageFormat"], json!("image/png"));
+    let tex = fx.ok("list_textures", json!({ "limit": 2 }));
+    let id = tex["rows"][0]["fileId"].clone();
+    let assert_images = |tool, args, expected| {
+        let response = fx.call(tool, args);
+        assert_eq!(response["isError"], false, "{response}");
+        let images = response["content"].as_array().unwrap().iter().filter(|x| x["type"] == "image").collect::<Vec<_>>();
+        assert_eq!(images.len(), expected);
+        for image in images {
+            assert!(base64_decode(image["data"].as_str().unwrap()).starts_with(b"\x89PNG"));
+        }
+    };
+    assert_images("render_texture_variation", json!({ "itemId": item, "variantFileId": id, "maxEdge": 64 }), 1);
+    assert_images("get_model_preview", json!({ "itemId": item, "view": "back", "maxEdge": 64 }), 1);
+    assert_images("get_clothing_thumbnail", json!({ "itemId": item, "mode": "model" }), 1);
+    assert_images("compare_texture_variations", json!({ "leftFileId": id, "rightFileId": tex["rows"][1]["fileId"], "channel": "alpha" }), 2);
+}
+
+#[test]
 fn variant_plan_confirmation_and_undo() {
     let fx = fixture(McpPermission::Edit);
     fx.open_with_pack();

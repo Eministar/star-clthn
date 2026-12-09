@@ -48,7 +48,7 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 | Sammlung pro Teil manuell wählen | im Core vorhanden (`Selection.collection`), noch nicht in der UI | – |
 | Anhängen in ein Ziel mit XML-YMT | nicht verfügbar (klare Fehlermeldung) | XML-Writer |
 | Aufteilen in *mehrere Resources*, ZIP-Export | nicht verfügbar (Splitting innerhalb einer Resource geht) | – |
-| Texture Studio, 3D-Vorschau, Thumbnails | nicht verfügbar (eigene Seite) | Meilenstein 4 |
+| Kleidung am Freemode-Ped | offen | Basis-Ped, Körperkomponenten, Skeleton und Prop-Anker aus lokalen Spielarchiven |
 | MCP-Server, Git/GitHub | nicht verfügbar (eigene Seite) | Meilenstein 5 |
 | Wiederaufnahme unterbrochener Jobs | teilweise: Re-Import überspringt bereits verarbeitete Dateien automatisch | – |
 
@@ -60,5 +60,34 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 - **Roundtrip-Tests mit echten Spieldateien** fehlen: die Tests nutzen synthetische RSC7/YTD-Dateien mit identischem Layout. Echte Beispieldateien (vom Nutzer bereitgestellt, nicht im Repository) sollten als lokale Testsuite ergänzt werden.
 - **Asset Escrow**: verschlüsselte Dateien werden als „Nicht lesbare Ressource“ gemeldet. Es gibt bewusst keine Entschlüsselung.
 - **Feld-Vorgaben neuer Texturen** (VFT-Wert, Flags an 0x30, `TextureUsage` 0x14 = Diffuse) sind von der Mehrheit der echten Dateien übernommen; das Spiel setzt VFTs beim Laden selbst. Dateien mit VFT 0 werden ebenfalls geladen (942 Beispiele im Test-Pack). Bei bestehenden Texturen bleiben alle unbekannten Felder unverändert.
+
+## Kleidungsvorschau
+
+| Bereich | Unterstützt | Grenzen |
+|---|---|---|
+| Texturen | PC-Legacy-YTD (RSC7 v13). Dictionary-Einträge, Mips, RGBA/RGB/Alpha/R/G/B, Vergleich und PNG-Export in der Auflösung der gewählten Mip-Stufe. BC1/2/3/4/5/7 und die vom Texture Studio unterstützten unkomprimierten Formate. | YTD-Änderungen aus dem Texture Studio erscheinen nach dem Speichern. Bei externen Dateiänderungen aktualisiert die Quellordnerüberwachung die Ansicht, wenn sie in den Einstellungen aktiviert ist. |
+| Geometrie | PC-Legacy-YDD (RSC7 v165), mehrere Drawables und LODs, Dreiecksmeshes mit Vertex-Deklarationen, Normalen, Tangenten, UV0, Materialindizes und eingelesene Skin-Attribute. Geprüft mit männlichen und weiblichen Komponenten und Props. | Das Mesh bleibt in seiner gespeicherten Pose und lokalen Orientierung. Die Anwendung lädt keine GTA-Installation ein. Gen9, Asset Escrow, YLD-Stoffsimulation und Anbringen am Ped sind offen. |
+| Materialien | Diffuse-/TextureSampler mit eingebetteten oder verknüpften Texturen. Bei umnummerierten Packs wird eine abweichende Diffuse-ID nur bei eindeutiger Zuordnung im selben Slot gebunden. Desktop rendert zusätzlich BumpSampler und SpecSampler als Normal-/Specular-Map sowie Cutout und Blending für die entsprechenden Render-Buckets. | GTA-spezifische Shader, Detail-Layer, Farbpaletten und Tints, Beleuchtung und komplexes Alpha-Sorting können im Spiel anders aussehen. Der MCP-Renderer erzeugt Diffuse-Bilder mit einfacher Beleuchtung und Transparenz. |
+| Ressourcen | WebGL 2 im Desktop, CPU-Rasterizer für PNG-Render und 3D-Thumbnails. LRU für maximal acht YDDs und 64 MiB Bufferdaten. Galerie und Variantenstreifen fordern sichtbare Thumbnails im Hintergrund an. Der persistente Thumbnail-Cache ist begrenzbar und neu erzeugbar. | Bis zu 128 MiB je expandierter Ressource, 500.000 Vertices und 1.500.000 Indizes pro gerenderter LOD sowie 24 Materialtexturen pro Drawable in der Vorschau. Ausstehende UI-Anfragen werden beim Wechsel verworfen. Ein bereits begonnener nativer Parse- oder Decode-Schritt läuft zu Ende. |
+
+Der Vergleich mit CodeWalker umfasste vier reale YDDs und sechs LODs. Drawable- und Modellanzahl, Meshes, Vertex- und Dreieckszahlen sowie Shader-Indizes stimmten überein. Außerdem wurden zwei unterschiedliche Variantenpaare als PNG gerendert und in WebView2 Kamerawechsel, Variantenwechsel, Texturvergleich und Vorschaufenster geprüft. Diese Prüfungen belegen die Darstellung in der Vorschau. Eine visuelle Referenz aus GTA V, eine Langzeitmessung von RAM/VRAM und die Charakteransicht stehen aus.
+
+Ein synthetischer Lauf mit 10.000 Kleidungsstücken und 100.000 YTD-Dateien hat einen mittleren Ausschnitt mit 40 Modell- und 40 Textur-Thumbnails erzeugt und erneut aus dem Cache geladen. Das misst Hintergrundarbeit und Paging. Der Lauf bildet kein 3D-Rendering aller Teile und keine Speichermessung mit einem realen Pack dieser Größe ab.
+
+```powershell
+# Kleines lokales FiveM-Testpack mit männlichen und weiblichen Komponenten/Props.
+$env:STAR_PREVIEW_SAMPLES = 'C:\Pfad\zum\Testpack'
+cargo test -p clothing-core --test preview_samples -- --ignored --nocapture
+# Optional enthält STAR_PREVIEW_CODEWALKER den Pfad zur JSON-Referenz.
+# Format pro YDD-Dateiname: Array pro Drawable mit je einem Array von
+# {lod, models, meshes, vertices, triangles, shaders} für jede vorhandene LOD.
+
+# In einem separaten Terminal eine frische Dev-App mit WebView2-Debug-Port starten.
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9331'
+cd app
+npm run tauri dev
+# In einem zweiten Terminal in app, mit STAR_PREVIEW_SAMPLES wie oben.
+npm run test:preview
+```
 - **BC7** wird vom Spiel geladen (414 BC7-Texturen im Test-Pack laufen auf einem Live-Server). Ob BC5 für Kleidungs-Diffuse sinnvoll ist, hängt vom Shader ab – das Profil wählt BC5 nie automatisch.
 - Die Analyse prüft Kompression nur anhand der Formate (z. B. unkomprimiert, fehlende Mips). Ob eine Normal-Map mit falschem Format gespeichert ist, kann erst mit Shader-Informationen aus der YDD sicher erkannt werden.

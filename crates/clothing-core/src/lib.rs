@@ -15,6 +15,7 @@ pub mod jobs;
 pub mod locks;
 pub mod merge;
 pub mod project;
+pub mod preview;
 pub mod report;
 pub mod settings;
 pub mod shopmeta;
