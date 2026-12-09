@@ -916,6 +916,17 @@ pub fn apply(
     };
     let mut change = Change::default();
     let mut files = Vec::new();
+    let n_wanted = st
+        .entries
+        .iter()
+        .filter(|e| match (req.direction, e.action) {
+            (Direction::Pull, SyncAction::Download | SyncAction::DeleteLocal) => true,
+            (Direction::Push, SyncAction::Upload | SyncAction::DeleteRemote) => true,
+            (_, SyncAction::Conflict) => resolve.contains(&rel_key(&e.path)),
+            _ => false,
+        })
+        .count() as u64;
+    ctx.progress("syncPrepare", 0, n_wanted);
     for e in &st.entries {
         let wanted = match (req.direction, e.action) {
             (Direction::Pull, SyncAction::Download | SyncAction::DeleteLocal) => true,
@@ -942,6 +953,8 @@ pub fn apply(
             change.copy(&src, &dst)?;
         }
         files.push(e.path.clone());
+        ctx.check()?;
+        ctx.progress("syncPrepare", files.len() as u64, n_wanted);
     }
     if change.is_empty() {
         return Err(CoreError::Invalid("Nichts zu synchronisieren.".into()));
@@ -1290,6 +1303,7 @@ mod tests {
         assert_eq!(last("commit"), Some(("commit".into(), 5, 5)));
         assert_eq!(last("syncBaseline"), Some(("syncBaseline".into(), 5, 5)));
         assert!(last("syncCompare").is_some());
+        assert_eq!(last("syncPrepare"), Some(("syncPrepare".into(), 5, 5)));
     }
 
     #[test]

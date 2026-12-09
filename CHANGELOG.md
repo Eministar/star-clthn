@@ -2,6 +2,11 @@
 
 Alle Funktionen sind technisch implementiert und automatisiert getestet. **Nicht im Spiel (FiveM) getestet.** Vor dem Einsatz auf einem Server bitte mit Kopien testen (siehe `docs/FIVEM_TESTPLAN.md`).
 
+## v0.2.8
+
+### Verbessert
+- Push/Pull zeigt jetzt auch den Schritt nach dem Vergleichen an: „Prüfsummen werden berechnet 120 / 450“. Vorher blieb die Leiste dabei bis zu einer Minute ohne Bewegung stehen.
+
 ## v0.2.7
 
 ### Behoben
