@@ -1,0 +1,111 @@
+# Builds signed Windows releases when a version tag (v0.2.1, v0.3.0-rc.1, …) is pushed.
+# Produces the NSIS installer, the signed updater package and latest.json on a
+# GitHub Release. The app checks
+#   https://github.com/<owner>/<repo>/releases/latest/download/latest.json
+# so only the latest non-prerelease release is offered as an update.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           content of star-clothing-updater.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  password of that key
+# See docs/UPDATES.md.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)build, e.g. v0.2.1"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      # compiled into the app as its update source (see app/src-tauri/src/updater.rs)
+      STAR_UPDATE_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Check version matches tag
+        shell: pwsh
+        run: ./scripts/check-version.ps1 -Tag $env:TAG
+
+      - name: Check signing key is configured
+        shell: pwsh
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:KEY)) {
+            Write-Error "Secret TAURI_SIGNING_PRIVATE_KEY fehlt – siehe docs/UPDATES.md"; exit 1
+          }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Tests
+        run: cargo test --workspace --locked
+
+      - name: Type check
+        working-directory: app
+        run: npx tsc --noEmit -p .
+
+      - name: Release notes
+        id: notes
+        shell: pwsh
+        run: |
+          $body = ./scripts/release-notes.ps1 -Tag $env:TAG
+          $delim = "EOF_$([guid]::NewGuid().ToString('N'))"
+          "body<<$delim`n$body`n$delim" >> $env:GITHUB_OUTPUT
+
+      - name: Build and publish
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: app
+          tagName: ${{ env.TAG }}
+          releaseName: STAR Clothing Manager ${{ env.TAG }}
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: false
+          # tags with a suffix (v0.2.0-rc.1) become pre-releases and are not offered as updates
+          prerelease: ${{ contains(env.TAG, '-') }}
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          args: '--config {"bundle":{"createUpdaterArtifacts":true}}'
+
+      - name: Checksums
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $files = Get-ChildItem target/release/bundle/nsis -File -Filter *.exe
+          $lines = $files | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
+          $lines | Set-Content -Encoding utf8 SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          gh release upload $env:TAG SHA256SUMS.txt --clobber
