@@ -471,3 +471,70 @@ textarea,
   grid-template-columns: 130px minmax(0, 1fr);
   font-size: 12px;
 }
+
+/* Updates (Settings) – modelled on the Windows Update page */
+.update-hero {
+  padding: 20px 20px;
+  gap: 20px;
+}
+.update-icon {
+  display: flex;
+  font-size: 48px;
+  flex-shrink: 0;
+}
+.update-headline {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.update-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.update-notes {
+  display: block;
+}
+.update-notes summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.update-notes-body {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.update-notes-body p {
+  margin: 4px 0;
+}
+.update-notes-body ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+.update-notes-h {
+  font-weight: 600;
+  color: inherit;
+  margin-top: 8px;
+}
+.update-footnote {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 8px 2px 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.spin {
+  animation: spin 1.2s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}

@@ -61,5 +61,13 @@
         "startMenuFolder": "STAR Clothing Manager"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFBMTE2NDIxMDdBQUVCNkEKUldScTY2b0hJV1FSR28vMm9kV1lKYXRXS09SWFRzMEhyTWRmNS8rcFBoR1F1MzVWM3RKWnF4OGIK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

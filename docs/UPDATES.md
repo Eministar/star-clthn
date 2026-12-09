@@ -1,0 +1,135 @@
+# Automatische Updates
+
+Status: **technisch implementiert.** Getestet sind:
+- Unit-Tests.
+- Ein lokaler Update-Durchlauf zwischen zwei Testversionen (Ergebnis in Abschnitt 6).
+
+**Noch nicht getestet** ist ein Update zwischen zwei Versionen, die über GitHub veröffentlicht wurden. Dafür fehlt bisher das Repository. Solange dieser Test nicht erfolgreich war, gilt die Update-Funktion über GitHub als nicht bestätigt.
+
+## 1. Funktionsweise
+
+```
+git tag v0.2.1 → GitHub Actions (release.yml)
+    → Tests, Build, NSIS-Installer
+    → Update-Paket signieren (Tauri-Updater-Signatur, minisign)
+    → GitHub Release mit *-setup.exe, *-setup.exe.sig, latest.json, SHA256SUMS.txt
+App (Start oder "Nach Updates suchen")
+    → https://github.com/<owner>/<repo>/releases/latest/download/latest.json
+    → neuere Version? → herunterladen → Signatur prüfen → Installer (passiv) → Neustart
+```
+
+- Es wird das offizielle Plugin `tauri-plugin-updater` verwendet. Die Weboberfläche hat keinen direkten Zugriff darauf. Sie ruft nur vier eigene Befehle auf: `update_status`, `update_check`, `update_install` und `update_set_prefs`.
+- Die **Update-Quelle wird beim Build festgelegt**. Im Workflow ist das `STAR_UPDATE_REPO = ${{ github.repository }}`. Lokale Builds ohne diese Variable suchen nicht nach Updates. Die App zeigt dann "Dieser Build hat keine Update-Quelle".
+- Angeboten wird nur das **neueste reguläre Release**. Tags mit Zusatz wie `v0.2.0-rc.1` werden als Pre-Release veröffentlicht und nicht automatisch verteilt.
+- Ein Update wird nur installiert, wenn seine Signatur zum öffentlichen Schlüssel in `app/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`) passt. Beschädigte oder falsch signierte Pakete lehnt das Plugin vor der Installation ab.
+- Erhalt der Daten:
+  - Projekte liegen in eigenen Ordnern.
+  - Einstellungen, Projektliste, Sicherungen, MCP-Protokoll und Update-Einstellungen liegen in `%APPDATA%\StarClothingManager`.
+  - Der Installer ersetzt nur die Programmdateien. Diese Ordner fasst er nicht an.
+- Läuft gerade eine Aufgabe (Import, Build …), wird das Update nicht gestartet.
+- Unter Windows läuft der Installer im passiven Modus: Er zeigt nur einen Fortschrittsbalken. Danach startet die App neu.
+
+## 2. Einstellungen in der App
+
+**Einstellungen → Updates**, im Stil der Windows-Update-Seite:
+- Status, installierte und verfügbare Version, Zeitpunkt der letzten Suche.
+- Release Notes der neuen Version.
+- "Nach Updates suchen" und "Herunterladen und installieren", mit Fortschrittsanzeige und den Phasen Download, Signaturprüfung und Installation.
+- Fehler werden verständlich erklärt, mit "Erneut versuchen" und aufklappbaren technischen Details.
+- Schalter "Beim Start nach Updates suchen" (Standard: an) und "Updates automatisch installieren" (Standard: aus).
+- Gespeichert wird in `%APPDATA%\StarClothingManager\updater.json`.
+
+## 3. Einmalige Einrichtung
+
+### 3.1 Repository
+Das lokale Repository hat noch **kein Remote**. Benötigt wird die URL eines GitHub-Repositorys, z. B. `https://github.com/<owner>/STAR_CLTHN`.
+
+```powershell
+git remote add origin https://github.com/<owner>/STAR_CLTHN.git
+```
+```powershell
+git push -u origin main
+```
+
+**Öffentlich oder privat**
+- Die App lädt `latest.json` und das Installationspaket ohne Anmeldung herunter. Dafür müssen die **Releases öffentlich** erreichbar sein.
+- Bei einem privaten Quellcode-Repository gibt es zwei Möglichkeiten:
+  - ein zweites, öffentliches Repository nur für Releases (dann `STAR_UPDATE_REPO` im Workflow auf dieses Repository setzen und mit einem Token dorthin veröffentlichen),
+  - oder einen eigenen Update-Server.
+- **Zugangstokens im Programm sind ausdrücklich nicht vorgesehen.** Jeder Nutzer könnte sie auslesen.
+
+### 3.2 Updater-Signaturschlüssel (Pflicht)
+Das Schlüsselpaar wurde bereits erzeugt und liegt **außerhalb des Repositorys**:
+
+| Datei | Inhalt | Wohin |
+|---|---|---|
+| `%USERPROFILE%\.tauri\star-clothing-updater.key` | privater Schlüssel (verschlüsselt) | **nur** GitHub-Secret `TAURI_SIGNING_PRIVATE_KEY` |
+| `%USERPROFILE%\.tauri\star-clothing-updater.password.txt` | Passwort des privaten Schlüssels | **nur** GitHub-Secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` |
+| `%USERPROFILE%\.tauri\star-clothing-updater.key.pub` | öffentlicher Schlüssel | steht bereits in `tauri.conf.json` |
+
+Secrets anlegen: Repository → Settings → Secrets and variables → Actions → New repository secret. Oder mit der GitHub CLI:
+
+```powershell
+Get-Content "$env:USERPROFILE\.tauri\star-clothing-updater.key" -Raw | gh secret set TAURI_SIGNING_PRIVATE_KEY
+```
+```powershell
+Get-Content "$env:USERPROFILE\.tauri\star-clothing-updater.password.txt" -Raw | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+```
+
+Regeln:
+- Den privaten Schlüssel **sichern**, z. B. im Passwort-Manager. Geht er verloren, kann keine installierte Version mehr ein Update annehmen. Alle Nutzer müssten dann einmal manuell neu installieren.
+- Den privaten Schlüssel nie committen, nie in Logs ausgeben und nie in die App einbauen. `.gitignore` schließt `*.key`, `*.pem`, `*.pfx` und `*password*.txt` aus.
+- Neu erzeugen, falls nötig: `npx tauri signer generate -w "$env:USERPROFILE\.tauri\star-clothing-updater.key"`. Danach den neuen `.pub`-Inhalt in `tauri.conf.json` eintragen. Installationen mit dem alten Schlüssel nehmen Updates mit dem neuen Schlüssel **nicht** an.
+
+### 3.3 Tauri-Update-Signatur und Windows-Code-Signatur
+Das sind zwei unabhängige Dinge:
+
+| | Tauri-Update-Signatur | Windows-Code-Signatur (Authenticode) |
+|---|---|---|
+| Zweck | Die App prüft, dass ein Update vom Herausgeber stammt und unverändert ist | Windows/SmartScreen zeigt einen Herausgeber an; weniger Warnungen |
+| Pflicht | **Ja**, ohne sie installiert der Updater nichts | Nein, optional |
+| Schlüssel | kostenloses minisign-Schlüsselpaar (oben) | kostenpflichtiges Zertifikat (OV/EV) oder Azure Trusted Signing |
+| Status | eingerichtet | **nicht eingerichtet**: Die Installer sind unsigniert, SmartScreen warnt beim ersten Start ("Weitere Informationen → Trotzdem ausführen") |
+
+Wenn später ein Code-Signatur-Zertifikat hinzukommt: Es wird in `bundle.windows` (`certificateThumbprint` bzw. `signCommand`) eingetragen, das Zertifikat als Secret gespeichert. Die Update-Signatur bleibt davon unberührt.
+
+## 4. Ein Release erstellen
+
+```powershell
+.\scripts\set-version.ps1 0.2.1
+```
+Setzt die Version in `tauri.conf.json`, `app/package.json` und `Cargo.toml`. Danach optional einen Abschnitt `## v0.2.1` in `CHANGELOG.md` schreiben; er wird zu den Release Notes. Ohne diesen Abschnitt werden die Commit-Titel seit dem letzten Tag verwendet.
+
+```powershell
+git commit -am "Release v0.2.1"
+```
+```powershell
+git tag v0.2.1
+```
+```powershell
+git push --follow-tags
+```
+
+Der Workflow `Release` läuft automatisch und bricht ab, wenn:
+- der Tag nicht zur Version passt,
+- die Signatur-Secrets fehlen,
+- ein Test oder die Typprüfung fehlschlägt.
+
+So wird nie ein unvollständiger Build veröffentlicht. Ein vorhandener Tag lässt sich unter Actions → Release → "Run workflow" erneut bauen.
+
+## 5. Fehlerbehebung
+
+| Meldung in der App | Ursache |
+|---|---|
+| Keine Verbindung zum Update-Server | offline, Proxy/Firewall, GitHub nicht erreichbar |
+| Noch keine Version mit Update-Daten veröffentlicht | es gibt noch kein reguläres Release mit `latest.json` (Pre-Releases zählen nicht) |
+| Signatur ungültig | Paket beschädigt oder mit anderem Schlüssel signiert; nichts wurde installiert |
+| Kein Paket für Windows x64 | `latest.json` enthält keinen Eintrag `windows-x86_64` |
+| Es laufen noch Aufgaben | Import/Build abwarten |
+| Dieser Build hat keine Update-Quelle | lokal gebaut, nicht über den Release-Workflow |
+
+Protokoll: `%APPDATA%\StarClothingManager\logs\app.log` (Einträge `update check`, `update downloaded and verified`).
+
+## 6. Testprotokoll
+
+Siehe den Abschnitt "Lokaler Update-Test" unten.
