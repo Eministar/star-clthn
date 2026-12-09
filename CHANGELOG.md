@@ -2,6 +2,27 @@
 
 Alle Funktionen sind technisch implementiert und automatisiert getestet. **Nicht im Spiel (FiveM) getestet.** Vor dem Einsatz auf einem Server bitte mit Kopien testen (siehe `docs/FIVEM_TESTPLAN.md`).
 
+## v0.2.2
+
+### Neu
+- **Netzlaufwerk-Sync** (Projekte → Netzlaufwerk-Sync):
+  - Einen lokalen Pack-Ordner mit einem Ordner auf dem Netzlaufwerk verknüpfen (z. B. `Z:\Server\mein-pack` oder `\\server\freigabe\mein-pack`).
+  - Die App prüft alle zwei Minuten und meldet, wenn sich auf dem Laufwerk etwas geändert hat.
+  - **Pull** holt Änderungen vom Laufwerk, **Push** überträgt lokale Änderungen – jeweils mit Dateiliste und Bestätigung.
+  - Dateien, die auf beiden Seiten geändert wurden, werden nie automatisch überschrieben: Du wählst pro Datei, welche Version gilt.
+  - Überschriebene oder gelöschte Dateien werden vorher gesichert; jede Synchronisierung lässt sich rückgängig machen.
+  - Während eines Push ist das Laufwerk für andere gesperrt.
+
+### Behoben
+- „Im Explorer anzeigen“ bei Projekten, der Log-Ordner und der MCP-Audit-Ordner meldeten „Not allowed to open path“.
+
+### Intern
+- Release-Builds laufen schneller: Tests und Build parallel, Build-Cache von `main`.
+
+## v0.2.1
+
+- Texturen nach Größe sortierbar, überarbeitete Kleidungsvorschau.
+
 ## v0.2.0
 
 Erste Version mit automatischen Updates.
