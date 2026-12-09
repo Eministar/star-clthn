@@ -202,7 +202,7 @@ export interface SyncStatus {
 }
 
 export interface SyncProgress {
-  phase: "scanLocal" | "scanRemote" | "compare";
+  phase: "scanLocal" | "scanRemote" | "hash" | "compare";
   localFiles: number;
   remoteFiles: number;
   done: number;

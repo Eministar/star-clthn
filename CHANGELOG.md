@@ -2,6 +2,14 @@
 
 Alle Funktionen sind technisch implementiert und automatisiert getestet. **Nicht im Spiel (FiveM) getestet.** Vor dem Einsatz auf einem Server bitte mit Kopien testen (siehe `docs/FIVEM_TESTPLAN.md`).
 
+## v0.2.4
+
+### Verbessert
+- **Netzlaufwerk-Sync deutlich schneller:**
+  - Dateien mit gleicher Größe und gleichem Änderungsdatum gelten als identisch und werden nicht mehr gelesen (wie bei robocopy/rsync). Kopierte Packs werden dadurch in Sekunden statt Minuten verglichen.
+  - Dateien, deren Inhalt verglichen werden muss, werden parallel gelesen (8 gleichzeitig) – übers Netzwerk ein Vielfaches schneller.
+  - Neue Fortschrittsphase „Lese geänderte Dateien … von …“.
+
 ## v0.2.3
 
 ### Verbessert

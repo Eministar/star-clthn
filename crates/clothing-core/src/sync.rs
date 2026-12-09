@@ -45,6 +45,7 @@ pub struct Stamp {
 pub struct BaseEntry {
     /// Relative path as found on disk (original case).
     pub path: String,
+    /// Content hash; empty when the file was matched by size and date only.
     pub hash: String,
     pub local: Stamp,
     pub remote: Stamp,
@@ -268,11 +269,11 @@ struct Found {
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncProgress {
-    /// `scanLocal`, `scanRemote`, `compare`
+    /// `scanLocal`, `scanRemote`, `hash` (reading changed files), `compare`
     pub phase: &'static str,
     pub local_files: u64,
     pub remote_files: u64,
-    /// Files compared so far / files to compare.
+    /// Files compared (or read, in phase `hash`) so far / in total.
     pub done: u64,
     pub total: u64,
     /// Bytes read for hashing (changed or new files only).
@@ -283,21 +284,21 @@ pub struct SyncProgress {
 
 /// Collects progress and forwards it at most ~6 times per second.
 pub struct Reporter<'a> {
-    sink: Option<&'a dyn Fn(&SyncProgress)>,
-    state: std::cell::RefCell<(SyncProgress, std::time::Instant)>,
+    sink: Option<&'a (dyn Fn(&SyncProgress) + Sync)>,
+    state: Mutex<(SyncProgress, std::time::Instant)>,
 }
 
 impl<'a> Reporter<'a> {
     pub fn none() -> Self {
         Self::make(None)
     }
-    pub fn new(sink: &'a dyn Fn(&SyncProgress)) -> Self {
+    pub fn new(sink: &'a (dyn Fn(&SyncProgress) + Sync)) -> Self {
         Self::make(Some(sink))
     }
-    fn make(sink: Option<&'a dyn Fn(&SyncProgress)>) -> Self {
+    fn make(sink: Option<&'a (dyn Fn(&SyncProgress) + Sync)>) -> Self {
         Reporter {
             sink,
-            state: std::cell::RefCell::new((
+            state: Mutex::new((
                 SyncProgress::default(),
                 std::time::Instant::now() - Duration::from_secs(1),
             )),
@@ -305,7 +306,7 @@ impl<'a> Reporter<'a> {
     }
     fn update(&self, force: bool, f: impl FnOnce(&mut SyncProgress)) {
         let Some(sink) = self.sink else { return };
-        let mut st = self.state.borrow_mut();
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let phase = st.0.phase;
         f(&mut st.0);
         if force || phase != st.0.phase || st.1.elapsed() >= Duration::from_millis(150) {
@@ -481,16 +482,107 @@ fn side_changed(
         (None, Some(_)) => Ok((true, None)),
         (Some(f), Some(b)) => {
             if f.stamp == base_stamp(b) {
-                return Ok((false, Some(b.hash.clone())));
+                return Ok((false, (!b.hash.is_empty()).then(|| b.hash.clone())));
             }
-            if f.stamp.size != base_stamp(b).size {
-                // different size than the synced file: certainly changed
+            if f.stamp.size != base_stamp(b).size || b.hash.is_empty() {
+                // different size than the synced file (or nothing to compare
+                // the content with): treat as changed
                 return Ok((true, None));
             }
             let h = hash_cached(side.path, f.stamp, side.rel, side.ctx, side.rep)?;
             Ok((h != b.hash, Some(h)))
         }
     }
+}
+
+/// Tolerance for modification times (FAT/SMB round to 2 seconds).
+const MTIME_TOLERANCE_MS: i64 = 2_000;
+
+fn same_quick(a: Stamp, b: Stamp) -> bool {
+    a.size == b.size && (a.mtime - b.mtime).abs() <= MTIME_TOLERANCE_MS
+}
+
+/// Parallel reads (override with `STAR_SYNC_READ_THREADS`, e.g. for slow NAS).
+fn read_threads() -> usize {
+    std::env::var("STAR_SYNC_READ_THREADS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|n: &usize| (1..=32).contains(n))
+        .unwrap_or(8)
+}
+
+/// Read every file whose content has to be compared in parallel up front
+/// (network drives are latency bound: several reads at once are much faster).
+/// The compare loop then finds the hashes in the cache.
+fn prefetch_hashes(
+    keys: &BTreeSet<&String>,
+    local: &HashMap<String, Found>,
+    remote: &HashMap<String, Found>,
+    link: &SyncLink,
+    roots: (&Path, &Path),
+    ctx: &JobCtx,
+    rep: &Reporter,
+) -> Result<()> {
+    use rayon::prelude::*;
+    let mut todo: Vec<(PathBuf, Stamp, String)> = Vec::new();
+    for k in keys {
+        let (l, r, b) = (local.get(*k), remote.get(*k), link.baseline.get(*k));
+        // a side differs from the last sync in date only: content decides
+        let side = |f: Option<&Found>, bs: Option<Stamp>| match (f, b, bs) {
+            (Some(f), Some(b), Some(bs)) => {
+                f.stamp != bs && f.stamp.size == bs.size && !b.hash.is_empty()
+            }
+            _ => false,
+        };
+        let (mut hl, mut hr) = (
+            side(l, b.map(|b| b.local)),
+            side(r, b.map(|b| b.remote)),
+        );
+        // both present, same size, different date and not known from the
+        // last sync: compare the contents
+        if let (Some(lf), Some(rf)) = (l, r) {
+            let unchanged_l = b.map(|b| b.local == lf.stamp).unwrap_or(false);
+            let unchanged_r = b.map(|b| b.remote == rf.stamp).unwrap_or(false);
+            if lf.stamp.size == rf.stamp.size
+                && !same_quick(lf.stamp, rf.stamp)
+                && !unchanged_l
+                && !unchanged_r
+            {
+                hl = true;
+                hr = true;
+            }
+        }
+        if hl {
+            let f = l.unwrap();
+            todo.push((roots.0.join(&f.rel), f.stamp, f.rel.clone()));
+        }
+        if hr {
+            let f = r.unwrap();
+            todo.push((roots.1.join(&f.rel), f.stamp, f.rel.clone()));
+        }
+    }
+    if todo.is_empty() {
+        return Ok(());
+    }
+    let total = todo.len() as u64;
+    rep.update(true, |p| {
+        p.phase = "hash";
+        p.done = 0;
+        p.total = total;
+    });
+    let done = std::sync::atomic::AtomicU64::new(0);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(read_threads())
+        .build()
+        .map_err(|e| CoreError::Invalid(e.to_string()))?;
+    pool.install(|| {
+        todo.par_iter().try_for_each(|(path, st, rel)| {
+            hash_cached(path, *st, rel, ctx, rep)?;
+            let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            rep.update(false, |p| p.done = n);
+            Ok::<(), CoreError>(())
+        })
+    })
 }
 
 pub fn status(link: &SyncLink, ctx: &JobCtx) -> Result<SyncStatus> {
@@ -518,6 +610,8 @@ pub fn status_with(link: &SyncLink, ctx: &JobCtx, rep: &Reporter) -> Result<Sync
     let mut keys: BTreeSet<&String> = local.keys().collect();
     keys.extend(remote.keys());
     keys.extend(link.baseline.keys());
+
+    prefetch_hashes(&keys, &local, &remote, link, (&lroot, &rroot), ctx, rep)?;
 
     let mut entries = Vec::new();
     let (mut in_sync, mut pull, mut push, mut conflicts) = (0, 0, 0, 0);
@@ -560,6 +654,8 @@ pub fn status_with(link: &SyncLink, ctx: &JobCtx, rep: &Reporter) -> Result<Sync
             }
             (true, true) => match (l, r) {
                 (None, None) => SyncAction::InSync,
+                // same size and modification time: identical (like rsync/robocopy)
+                (Some(lf), Some(rf)) if same_quick(lf.stamp, rf.stamp) => SyncAction::InSync,
                 (Some(lf), Some(rf)) if lf.stamp.size == rf.stamp.size => {
                     let lh = match lh.clone() {
                         Some(h) => h,
@@ -579,12 +675,10 @@ pub fn status_with(link: &SyncLink, ctx: &JobCtx, rep: &Reporter) -> Result<Sync
             },
         };
         let hash = if action == SyncAction::InSync {
-            // known hash of an identical file on both sides (for the baseline)
+            // known hash of an identical file on both sides (for the baseline);
+            // empty = matched by size and date only
             match (l, r) {
-                (Some(lf), Some(_)) => Some(match lh.or(rh) {
-                    Some(h) => h,
-                    None => hash_cached(&lp, lf.stamp, &rel, ctx, rep)?,
-                }),
+                (Some(_), Some(_)) => Some(lh.or(rh).unwrap_or_default()),
                 _ => None,
             }
         } else {
@@ -876,6 +970,7 @@ pub fn apply(
                 continue; // still pending: keep the old baseline
             };
             match (hash, std::fs::metadata(&lp), std::fs::metadata(&rp)) {
+                // identical by size and date only: remember the dates, no hash
                 (Some(hash), Ok(lm), Ok(rm)) => {
                     l.baseline.insert(
                         k,
@@ -1077,27 +1172,67 @@ mod tests {
         assert!(st(&e).entries.iter().all(|x| !x.path.contains(LOCK_FILE)));
     }
 
+    fn set_mtime(p: &Path, ago: Duration) {
+        let f = fs::OpenOptions::new().write(true).open(p).unwrap();
+        f.set_modified(SystemTime::now() - ago).unwrap();
+    }
+
+    fn collect(link: &SyncLink) -> (SyncStatus, Vec<SyncProgress>) {
+        let seen = Mutex::new(Vec::<SyncProgress>::new());
+        let sink = |p: &SyncProgress| seen.lock().unwrap().push(p.clone());
+        let st = status_with(link, &JobCtx::detached(), &Reporter::new(&sink)).unwrap();
+        (st, seen.into_inner().unwrap())
+    }
+
     #[test]
     fn progress_is_reported_and_check_can_be_cancelled() {
         let e = env();
         write(&e.remote.join("a.ytd"), &"x".repeat(3 << 20));
         write(&e.local.join("a.ytd"), &"y".repeat(3 << 20));
+        set_mtime(&e.remote.join("a.ytd"), Duration::from_secs(3600));
         write(&e.local.join("b.ydd"), "b");
         let link = find(&e.project, &e.id).unwrap();
-        let seen = std::cell::RefCell::new(Vec::<SyncProgress>::new());
-        let sink = |p: &SyncProgress| seen.borrow_mut().push(p.clone());
-        status_with(&link, &JobCtx::detached(), &Reporter::new(&sink)).unwrap();
-        let seen = seen.into_inner();
+        let (st, seen) = collect(&link);
+        assert_eq!(st.conflicts, 1, "same size, different date and content");
         let phases: Vec<&str> = seen.iter().map(|p| p.phase).collect();
-        for ph in ["scanLocal", "scanRemote", "compare"] {
+        for ph in ["scanLocal", "scanRemote", "hash", "compare"] {
             assert!(phases.contains(&ph), "{ph} missing in {phases:?}");
         }
         let last = seen.last().unwrap();
         assert_eq!((last.done, last.total, last.local_files, last.remote_files), (2, 2, 2, 1));
-        assert_eq!(last.bytes_read, 6 << 20, "both 3 MiB files hashed (same size, no baseline)");
+        assert_eq!(last.bytes_read, 6 << 20, "both 3 MiB files read once");
 
         let err = status_with(&link, &JobCtx::cancelled(), &Reporter::none()).unwrap_err();
         assert!(matches!(err, CoreError::Cancelled));
+    }
+
+    #[test]
+    fn quick_check_skips_reading_identical_copies() {
+        let e = env();
+        for i in 0..20 {
+            let rel = format!("stream/f{i}.ydd");
+            write(&e.local.join(&rel), &"z".repeat(1 << 16));
+            write(&e.remote.join(&rel), &"z".repeat(1 << 16));
+        }
+        // a copy that kept its date but is the same file
+        let link = find(&e.project, &e.id).unwrap();
+        let (st, seen) = collect(&link);
+        assert_eq!((st.in_sync, st.pull, st.push, st.conflicts), (20, 0, 0, 0));
+        assert_eq!(seen.last().unwrap().bytes_read, 0, "nothing read");
+
+        // after a sync the baseline knows the dates; a later date-only change
+        // on one side counts as changed (no hash to compare with)
+        write(&e.local.join("extra.lua"), "x");
+        run(&e, Direction::Push, &[]).unwrap();
+        let s = st_now(&e);
+        assert_eq!((s.in_sync, s.pull, s.push, s.conflicts), (21, 0, 0, 0));
+        set_mtime(&e.remote.join("stream/f3.ydd"), Duration::from_secs(7200));
+        let s = st_now(&e);
+        assert_eq!(action(&s, "stream/f3.ydd"), SyncAction::Download);
+    }
+
+    fn st_now(e: &Env) -> SyncStatus {
+        st(e)
     }
 
     #[test]
@@ -1143,6 +1278,42 @@ mod tests {
         run(&e, Direction::Pull, &["stream/jbib_000_u.ydd"]).unwrap();
         assert_eq!(fs::read_to_string(e.local.join("stream/jbib_000_u.ydd")).unwrap(), "drive v2");
         assert!(!e.remote.join(LOCK_FILE).exists());
+        fs::remove_dir_all(&remote).unwrap();
+    }
+
+    /// Timing over a real share. Run manually with `--ignored --nocapture`,
+    /// `STAR_SYNC_TEST_UNC` set (see above) and optionally `STAR_SYNC_READ_THREADS`.
+    #[test]
+    #[ignore]
+    fn unc_timing() {
+        let Ok(share) = std::env::var("STAR_SYNC_TEST_UNC") else {
+            return;
+        };
+        let remote = PathBuf::from(&share).join(format!("timing-{}", std::process::id()));
+        let tmp = tempfile::tempdir().unwrap();
+        let (project, local) = (tmp.path().join("p"), tmp.path().join("l"));
+        for d in [&project, &local, &remote] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let blk: Vec<u8> = (0..(4u32 << 20)).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+        for i in 0..200 {
+            let rel = format!("f{i:03}.ydd");
+            fs::write(local.join(&rel), &blk).unwrap();
+            fs::write(remote.join(&rel), &blk).unwrap();
+        }
+        let id = add_link(&project, "", &local.display().to_string(), &remote.display().to_string())
+            .unwrap()
+            .id;
+        let link = find(&project, &id).unwrap();
+        let t = std::time::Instant::now();
+        let s = status(&link, &JobCtx::detached()).unwrap();
+        println!("quick check (same dates): {:?}, in sync {}", t.elapsed(), s.in_sync);
+        for i in 0..200 {
+            set_mtime(&remote.join(format!("f{i:03}.ydd")), Duration::from_secs(3600));
+        }
+        let t = std::time::Instant::now();
+        let s = status(&link, &JobCtx::detached()).unwrap();
+        println!("content compare 2x800 MB: {:?}, in sync {}", t.elapsed(), s.in_sync);
         fs::remove_dir_all(&remote).unwrap();
     }
 }

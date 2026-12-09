@@ -99,6 +99,7 @@ const de = {
   scanLocal: "Lese lokalen Ordner … {n} Dateien gefunden",
   scanRemote: "Lese Netzlaufwerk … {n} Dateien gefunden",
   compare: "Vergleiche {done} von {total} Dateien",
+  hash: "Lese geänderte Dateien {done} von {total}",
   bytesRead: "{bytes} gelesen",
   reading: "liest {file}",
   stop: "Abbrechen",
@@ -158,6 +159,7 @@ const en: typeof de = {
   scanLocal: "Reading local folder … {n} files found",
   scanRemote: "Reading network drive … {n} files found",
   compare: "Comparing {done} of {total} files",
+  hash: "Reading changed files {done} of {total}",
   bytesRead: "{bytes} read",
   reading: "reading {file}",
   stop: "Cancel",
@@ -596,13 +598,16 @@ function SyncHistory() {
 
 function CheckProgress({ p }: { p: SyncProgress }) {
   const t = useT();
-  const compare = p.phase === "compare" && p.total > 0;
+  const compare = (p.phase === "compare" || p.phase === "hash") && p.total > 0;
   const line =
     p.phase === "scanLocal"
       ? t("scanLocal", { n: p.localFiles.toLocaleString() })
       : p.phase === "scanRemote"
         ? t("scanRemote", { n: p.remoteFiles.toLocaleString() })
-        : t("compare", { done: p.done.toLocaleString(), total: p.total.toLocaleString() });
+        : t(p.phase === "hash" ? "hash" : "compare", {
+            done: p.done.toLocaleString(),
+            total: p.total.toLocaleString(),
+          });
   return (
     <div className="sync-progress">
       <div className="sync-progress-line">
