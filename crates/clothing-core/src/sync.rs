@@ -890,7 +890,20 @@ pub fn apply(
             None
         }
     };
-    let st = status(&link, ctx)?;
+    let report = |p: &SyncProgress| {
+        let phase = match p.phase {
+            "hash" => "syncRead",
+            "compare" => "syncCompare",
+            _ => "syncScan",
+        };
+        let (done, total) = match p.phase {
+            "scanLocal" => (p.local_files, 0),
+            "scanRemote" => (p.remote_files, 0),
+            _ => (p.done, p.total),
+        };
+        ctx.progress(phase, done, total);
+    };
+    let st = status_with(&link, ctx, &Reporter::new(&report))?;
     if st.fingerprint != req.fingerprint {
         return Err(CoreError::Invalid(
             "Der Stand hat sich seit der Anzeige geändert. Bitte die Liste aktualisieren und erneut prüfen.".into(),
@@ -951,6 +964,9 @@ pub fn apply(
 
     // New baseline: every applied file plus everything that is identical.
     let applied: BTreeSet<String> = files.iter().map(|f| rel_key(f)).collect();
+    let n_applied = applied.len() as u64;
+    let mut baselined = 0u64;
+    ctx.progress("syncBaseline", 0, n_applied);
     update(project_root, |cfg| {
         let Some(l) = cfg.links.iter_mut().find(|l| l.id == link.id) else {
             return Ok(());
@@ -959,6 +975,8 @@ pub fn apply(
             let k = rel_key(&e.path);
             let (lp, rp) = (lroot.join(&e.path), rroot.join(&e.path));
             let hash = if applied.contains(&k) {
+                baselined += 1;
+                ctx.progress("syncBaseline", baselined, n_applied);
                 let src = if req.direction == Direction::Pull { &rp } else { &lp };
                 match std::fs::metadata(src) {
                     Ok(md) => Some(hash_cached(src, stamp_of(&md), &e.path, ctx, &Reporter::none())?),
@@ -1233,6 +1251,45 @@ mod tests {
 
     fn st_now(e: &Env) -> SyncStatus {
         st(e)
+    }
+
+    #[test]
+    fn push_reports_progress_in_files() {
+        use crate::jobs::{JobInfo, JobManager};
+        let e = env();
+        for i in 0..5 {
+            write(&e.remote.join(format!("f{i}.ydd")), "old");
+        }
+        run(&e, Direction::Pull, &[]).unwrap();
+        for i in 0..5 {
+            write(&e.local.join(format!("f{i}.ydd")), "new content");
+        }
+        let s = st(&e);
+        assert_eq!(s.push, 5);
+        let seen = std::sync::Arc::new(Mutex::new(Vec::<(String, u64, u64)>::new()));
+        let mgr = JobManager::new();
+        let sink = seen.clone();
+        mgr.set_sink(std::sync::Arc::new(move |j: &JobInfo| {
+            sink.lock().unwrap().push((j.phase.clone(), j.done, j.total))
+        }));
+        let (project, backups, id) = (e.project.clone(), e.backups.clone(), e.id.clone());
+        let job = mgr.spawn("sync", "push", move |ctx| {
+            apply(
+                &project,
+                &SyncRequest { link_id: id, direction: Direction::Push, fingerprint: s.fingerprint, resolve: vec![] },
+                &backups,
+                ctx,
+            )?;
+            Ok(serde_json::Value::Null)
+        });
+        assert_eq!(mgr.wait(job).unwrap().status, crate::jobs::JobStatus::Completed);
+        let seen = seen.lock().unwrap();
+        let last = |ph: &str| seen.iter().rev().find(|(p, _, _)| p == ph).cloned();
+        assert_eq!(last("backup"), Some(("backup".into(), 5, 5)), "{seen:?}");
+        assert_eq!(last("stage"), Some(("stage".into(), 5, 5)), "five files copied");
+        assert_eq!(last("commit"), Some(("commit".into(), 5, 5)));
+        assert_eq!(last("syncBaseline"), Some(("syncBaseline".into(), 5, 5)));
+        assert!(last("syncCompare").is_some());
     }
 
     #[test]

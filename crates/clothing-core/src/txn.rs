@@ -475,17 +475,31 @@ pub fn execute(
 
     let run =
         || -> Result<()> {
-            let total = (n * 2) as u64;
-            let mut done = 0u64;
+            // progress per phase, counted in files
+            let nb = m.backups.iter().filter(|b| b.is_some()).count() as u64;
+            let ncopy = m
+                .ops
+                .iter()
+                .filter(|o| matches!(o, FileOp::Copy { .. } | FileOp::Create { .. }))
+                .count() as u64;
+            let nother = n as u64 - ncopy;
+            let ncommit = m.temps.iter().filter(|t| t.is_some()).count() as u64;
             // 1. backups
+            let mut backed = 0u64;
             for (i, op) in m.ops.iter().enumerate() {
                 if let (Some(b), FileOp::Modify { path, .. } | FileOp::Delete { path, .. }) =
                     (&m.backups[i], op)
                 {
                     ctx.check()?;
+                    ctx.progress("backup", backed, nb);
                     copy_synced(Path::new(path), &dir.join(b))?;
+                    backed += 1;
                 }
             }
+            if nb > 0 {
+                ctx.progress("backup", nb, nb);
+            }
+            let (mut copied, mut other, mut committed) = (0u64, 0u64, 0u64);
             // 2. stage: copies/creates into temps first (they read the original
             //    locations), then moves out to temps and deletes
             let order =
@@ -524,17 +538,22 @@ pub fn execute(
                     }
                     FileOp::Modify { .. } => {}
                 }
-                done += 1;
-                ctx.progress("stage", done, total);
+                if matches!(op, FileOp::Copy { .. } | FileOp::Create { .. }) {
+                    copied += 1;
+                    ctx.progress("stage", copied, ncopy);
+                } else {
+                    other += 1;
+                    ctx.progress("prepare", other, nother);
+                }
             }
             // 3. commit temps to their final names
             for (i, op) in m.ops.iter().enumerate() {
                 if let (Some(t), Some(to)) = (&m.temps[i], op.target()) {
                     ctx.check()?;
                     move_file(Path::new(t), Path::new(to))?;
+                    committed += 1;
+                    ctx.progress("commit", committed, ncommit);
                 }
-                done += 1;
-                ctx.progress("commit", done, total);
             }
             // 4. modify in place (atomic each)
             for (i, op) in m.ops.iter().enumerate() {
