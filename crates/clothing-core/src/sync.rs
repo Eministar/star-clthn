@@ -1293,6 +1293,53 @@ mod tests {
     }
 
     #[test]
+    fn cancelled_push_rolls_back_cleanly() {
+        use crate::jobs::{JobInfo, JobManager, JobStatus};
+        let e = env();
+        for i in 0..6 {
+            write(&e.remote.join(format!("f{i}.ydd")), "old");
+        }
+        run(&e, Direction::Pull, &[]).unwrap();
+        for i in 0..6 {
+            write(&e.local.join(format!("f{i}.ydd")), "new content");
+        }
+        let s = st(&e);
+        let mgr = JobManager::new();
+        let m2 = mgr.clone();
+        let phases = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let ph = phases.clone();
+        mgr.set_sink(std::sync::Arc::new(move |j: &JobInfo| {
+            ph.lock().unwrap().push(j.phase.clone());
+            if j.phase == "stage" {
+                m2.cancel(j.id);
+            }
+        }));
+        let (project, backups, id) = (e.project.clone(), e.backups.clone(), e.id.clone());
+        let job = mgr.spawn("sync", "push", move |ctx| {
+            apply(
+                &project,
+                &SyncRequest { link_id: id, direction: Direction::Push, fingerprint: s.fingerprint, resolve: vec![] },
+                &backups,
+                ctx,
+            )?;
+            Ok(serde_json::Value::Null)
+        });
+        let j = mgr.wait(job).unwrap();
+        assert_eq!(j.status, JobStatus::Cancelled, "{:?}", j.error);
+        assert!(phases.lock().unwrap().iter().any(|p| p == "rollback"));
+        for i in 0..6 {
+            assert_eq!(fs::read_to_string(e.remote.join(format!("f{i}.ydd"))).unwrap(), "old");
+        }
+        let leftovers: Vec<_> = fs::read_dir(&e.remote)
+            .unwrap()
+            .flatten()
+            .filter(|d| d.file_name().to_string_lossy().starts_with(".star-"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        assert_eq!(st(&e).push, 6, "still pending after the cancelled push");
+    }
+
+    #[test]
     fn link_validation() {
         let e = env();
         let l = e.local.display().to_string();
