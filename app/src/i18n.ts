@@ -349,6 +349,7 @@ const de = {
   "jobs.phase.syncRead": "Geänderte Dateien werden gelesen",
   "jobs.phase.syncCompare": "Vergleichen",
   "jobs.phase.syncBaseline": "Sync-Stand wird gespeichert",
+  "jobs.phase.syncPrepare": "Prüfsummen werden berechnet",
 
   "textures.title": "Texturen",
   "textures.searchPlaceholder": "Datei- oder Texturname",
@@ -943,6 +944,7 @@ const en: Record<Key, string> = {
   "jobs.phase.syncRead": "Reading changed files",
   "jobs.phase.syncCompare": "Comparing",
   "jobs.phase.syncBaseline": "Saving sync state",
+  "jobs.phase.syncPrepare": "Computing checksums",
 
   "textures.title": "Textures",
   "textures.searchPlaceholder": "File or texture name",
