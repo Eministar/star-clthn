@@ -819,9 +819,33 @@ impl Engine {
 
     /// Compare local folder and drive (read only; only changed files are hashed).
     pub fn sync_status(&self, id: &str) -> Result<crate::sync::SyncStatus> {
+        self.sync_status_with(id, Default::default(), &|_| {}, true)
+            .map(|s| s.expect("waited for the check lock"))
+    }
+
+    /// Compare with progress and cancellation. With `wait = false` returns
+    /// `None` when another comparison of this link is already running.
+    pub fn sync_status_with(
+        &self,
+        id: &str,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        progress: &dyn Fn(&crate::sync::SyncProgress),
+        wait: bool,
+    ) -> Result<Option<crate::sync::SyncStatus>> {
         let p = self.current()?;
         let link = crate::sync::find(&p.root, id)?;
-        Ok(crate::sync::status(&link, &crate::jobs::JobCtx::detached())?.pending())
+        let lock = crate::sync::check_lock(id);
+        let _guard = if wait {
+            lock.lock().unwrap_or_else(|e| e.into_inner())
+        } else {
+            match lock.try_lock() {
+                Ok(g) => g,
+                Err(_) => return Ok(None),
+            }
+        };
+        let ctx = crate::jobs::JobCtx::with_cancel(cancel);
+        let rep = crate::sync::Reporter::new(progress);
+        Ok(Some(crate::sync::status_with(&link, &ctx, &rep)?.pending()))
     }
 
     /// Pull or push as a transactional change (backup, rollback, undo), then
