@@ -29,6 +29,7 @@ import { buildTheme } from "./theme";
 import { AppStateProvider, Notify, PageId, useApp } from "./state";
 import { JobsBar } from "./components/JobsBar";
 import { useUpdateNotifications } from "./components/UpdatePanel";
+import { useSyncNotifications } from "./components/SyncPanel";
 import { HomePage } from "./pages/Home";
 import { ProjectsPage } from "./pages/Projects";
 import { ClothingPage } from "./pages/Clothing";
@@ -178,6 +179,7 @@ function Shell() {
   const app = useApp();
   const { t } = useI18n();
   useUpdateNotifications();
+  useSyncNotifications();
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1000);
   const [dragging, setDragging] = useState(false);
 

@@ -752,6 +752,17 @@ impl Engine {
             .spawn("change", "Änderung rückgängig", move |_ctx| {
                 let _locks = lock_all(&dd, project.as_deref(), &lock_keys)?;
                 let undo = crate::txn::undo(&dir)?;
+                if let Some(sync) = m.extra.get("sync") {
+                    // the files no longer match the recorded sync state: let the
+                    // next comparison show them as conflicts instead of guessing
+                    if let (Some(root), Some(id), Some(files)) = (
+                        sync["projectRoot"].as_str(),
+                        sync["linkId"].as_str(),
+                        serde_json::from_value::<Vec<String>>(sync["files"].clone()).ok(),
+                    ) {
+                        let _ = crate::sync::forget(Path::new(root), id, &files);
+                    }
+                }
                 if let (Some(p), Some(before)) = (&project, m.extra.get("labelsBefore")) {
                     if let (Ok(t), Ok(labels)) = (
                         serde_json::from_value::<crate::variants::VariantTarget>(
@@ -782,7 +793,56 @@ impl Engine {
             }))
     }
 
-    // ---- variants --------------------------------------------------------
+    // ---- network drive sync ----------------------------------------------
+
+    pub fn sync_links(&self) -> Result<Vec<crate::sync::SyncLinkInfo>> {
+        let p = self.current()?;
+        Ok(crate::sync::load(&p.root)?
+            .links
+            .iter()
+            .map(crate::sync::SyncLinkInfo::from)
+            .collect())
+    }
+
+    pub fn sync_add_link(
+        &self,
+        name: &str,
+        local: &str,
+        remote: &str,
+    ) -> Result<crate::sync::SyncLinkInfo> {
+        crate::sync::add_link(&self.current()?.root, name, local, remote)
+    }
+
+    pub fn sync_remove_link(&self, id: &str) -> Result<()> {
+        crate::sync::remove_link(&self.current()?.root, id)
+    }
+
+    /// Compare local folder and drive (read only; only changed files are hashed).
+    pub fn sync_status(&self, id: &str) -> Result<crate::sync::SyncStatus> {
+        let p = self.current()?;
+        let link = crate::sync::find(&p.root, id)?;
+        Ok(crate::sync::status(&link, &crate::jobs::JobCtx::detached())?.pending())
+    }
+
+    /// Pull or push as a transactional change (backup, rollback, undo), then
+    /// re-import the affected pack.
+    pub fn start_sync(&self, req: crate::sync::SyncRequest) -> Result<u64> {
+        let p = self.current()?;
+        let link = crate::sync::find(&p.root, &req.link_id)?;
+        let root = p.root.clone();
+        let title = match req.direction {
+            crate::sync::Direction::Pull => format!("Pull: {}", link.name),
+            crate::sync::Direction::Push => format!("Push: {}", link.name),
+        };
+        self.spawn_change(
+            "sync",
+            &title,
+            vec![link.local.clone(), link.remote.clone()],
+            move |backups, ctx| Ok(crate::sync::apply(&root, &req, backups, ctx)?.change),
+            |_, _| {},
+        )
+    }
+
 
     /// YMT + slot of a catalog item, for the variant editor.
     pub fn variant_target_for_item(&self, item_id: i64) -> Result<crate::variants::VariantTarget> {

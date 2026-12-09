@@ -19,6 +19,7 @@ pub mod preview;
 pub mod report;
 pub mod settings;
 pub mod shopmeta;
+pub mod sync;
 pub mod testkit;
 pub mod texstudio;
 pub mod txn;

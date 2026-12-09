@@ -1,0 +1,666 @@
+// Network drive sync: link a local pack folder with a folder on a network
+// drive, see what changed on either side, pull/push with confirmation.
+import { useEffect, useRef, useState } from "react";
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Field,
+  Input,
+  MessageBar,
+  MessageBarBody,
+  Select,
+  Spinner,
+} from "@fluentui/react-components";
+import {
+  Add24Regular,
+  ArrowDownload20Regular,
+  ArrowSync20Regular,
+  ArrowUpload20Regular,
+  Delete20Regular,
+  FolderOpen20Regular,
+  PlugDisconnected20Regular,
+  Warning20Regular,
+} from "@fluentui/react-icons";
+import { listen } from "@tauri-apps/api/event";
+import { ask, open } from "@tauri-apps/plugin-dialog";
+import {
+  api,
+  ChangeHistoryEntry,
+  errorMessage,
+  formatBytes,
+  SourceRow,
+  SyncEntry,
+  SyncLinkInfo,
+  SyncStatus,
+  SyncSummary,
+} from "../api";
+import { formatDate, Lang, useI18n } from "../i18n";
+import { useApp } from "../state";
+
+const de = {
+  title: "Netzlaufwerk-Sync",
+  hint: "Verknüpfe einen lokalen Pack-Ordner mit einem Ordner auf dem Netzlaufwerk. Die App prüft alle zwei Minuten auf Änderungen. Übernommen wird nur, was du bestätigst – überschriebene Dateien werden vorher gesichert.",
+  add: "Verknüpfung hinzufügen",
+  none: "Noch keine Verknüpfung.",
+  name: "Name",
+  local: "Lokaler Ordner",
+  remote: "Ordner auf dem Netzlaufwerk",
+  remoteHint: "z. B. Z:\\Server\\resources\\[clothing]\\mein-pack oder \\\\server\\freigabe\\mein-pack",
+  pickSource: "Importierten Pack wählen …",
+  browse: "Durchsuchen",
+  create: "Verknüpfen",
+  cancel: "Abbrechen",
+  check: "Prüfen",
+  checking: "Vergleiche …",
+  pull: "Pull",
+  push: "Push",
+  remove: "Verknüpfung entfernen",
+  removeConfirm: "Verknüpfung „{name}“ entfernen? Es werden keine Dateien gelöscht – weder lokal noch auf dem Laufwerk.",
+  lastSync: "Zuletzt synchronisiert",
+  never: "noch nie",
+  inSync: "Alles synchron",
+  pullCount: "{n} auf dem Laufwerk geändert",
+  pushCount: "{n} lokal geändert",
+  conflictCount: "{n} Konflikte",
+  lockedBy: "Wird gerade aktualisiert von {who}",
+  groupPull: "Auf dem Laufwerk geändert → Pull",
+  groupPush: "Lokal geändert → Push",
+  groupConflict: "Auf beiden Seiten geändert",
+  conflictHint: "Konflikte werden nie automatisch aufgelöst. Wähle pro Datei, welche Version gelten soll.",
+  undecided: "Offen lassen",
+  keepLocal: "Lokale Version behalten (Push)",
+  keepRemote: "Version vom Laufwerk übernehmen (Pull)",
+  download: "neu/geändert",
+  deleteLocal: "auf dem Laufwerk gelöscht",
+  upload: "neu/geändert",
+  deleteRemote: "lokal gelöscht",
+  confirmPullTitle: "Vom Netzlaufwerk holen?",
+  confirmPushTitle: "Auf das Netzlaufwerk übertragen?",
+  confirmPull: "{n} Dateien werden lokal aktualisiert ({bytes}), {d} gelöscht. Lokale Dateien, die dabei überschrieben oder gelöscht werden, werden vorher gesichert. Danach wird der Pack neu eingelesen.",
+  confirmPush: "{n} Dateien werden auf dem Netzlaufwerk aktualisiert ({bytes}), {d} gelöscht. Dateien auf dem Laufwerk, die dabei überschrieben oder gelöscht werden, werden vorher lokal gesichert. Während des Push ist das Laufwerk für andere gesperrt.",
+  undoHint: "Lässt sich unten unter „Letzte Synchronisierungen“ rückgängig machen.",
+  history: "Letzte Synchronisierungen",
+  sides: "lokal {l} · Laufwerk {r}",
+  undo: "Rückgängig",
+  undoConfirm: "Diese Synchronisierung rückgängig machen? Die gesicherten Dateien werden wiederhergestellt – nur Dateien, die seitdem niemand verändert hat. Betroffene Dateien erscheinen danach als Konflikt, damit du neu entscheiden kannst.",
+  started: "{dir} gestartet",
+  remoteChanged: "Änderungen auf dem Netzlaufwerk",
+  remoteChangedBody: "{name}: {n} Dateien geändert – unter Projekte → Netzlaufwerk-Sync holen.",
+  unreachable: "Netzlaufwerk nicht erreichbar",
+  more: "… und {n} weitere",
+};
+const en: typeof de = {
+  title: "Network drive sync",
+  hint: "Link a local pack folder with a folder on a network drive. The app checks for changes every two minutes. Only what you confirm is applied – overwritten files are backed up first.",
+  add: "Add link",
+  none: "No link yet.",
+  name: "Name",
+  local: "Local folder",
+  remote: "Folder on the network drive",
+  remoteHint: "e.g. Z:\\Server\\resources\\[clothing]\\my-pack or \\\\server\\share\\my-pack",
+  pickSource: "Pick an imported pack …",
+  browse: "Browse",
+  create: "Link",
+  cancel: "Cancel",
+  check: "Check",
+  checking: "Comparing …",
+  pull: "Pull",
+  push: "Push",
+  remove: "Remove link",
+  removeConfirm: "Remove link “{name}”? No files are deleted – neither locally nor on the drive.",
+  lastSync: "Last synced",
+  never: "never",
+  inSync: "Everything in sync",
+  pullCount: "{n} changed on the drive",
+  pushCount: "{n} changed locally",
+  conflictCount: "{n} conflicts",
+  lockedBy: "Currently being updated by {who}",
+  groupPull: "Changed on the drive → pull",
+  groupPush: "Changed locally → push",
+  groupConflict: "Changed on both sides",
+  conflictHint: "Conflicts are never resolved automatically. Choose which version wins per file.",
+  undecided: "Leave open",
+  keepLocal: "Keep local version (push)",
+  keepRemote: "Take version from the drive (pull)",
+  download: "new/changed",
+  deleteLocal: "deleted on the drive",
+  upload: "new/changed",
+  deleteRemote: "deleted locally",
+  confirmPullTitle: "Pull from the network drive?",
+  confirmPushTitle: "Push to the network drive?",
+  confirmPull: "{n} files are updated locally ({bytes}), {d} deleted. Local files that get overwritten or deleted are backed up first. The pack is re-imported afterwards.",
+  confirmPush: "{n} files are updated on the network drive ({bytes}), {d} deleted. Files on the drive that get overwritten or deleted are backed up locally first. The drive is locked for others during the push.",
+  undoHint: "Can be undone below under “Recent syncs”.",
+  history: "Recent syncs",
+  sides: "local {l} · drive {r}",
+  undo: "Undo",
+  undoConfirm: "Undo this sync? The backed-up files are restored – only files nobody changed since. Affected files then show up as conflicts so you can decide again.",
+  started: "{dir} started",
+  remoteChanged: "Changes on the network drive",
+  remoteChangedBody: "{name}: {n} files changed – pull them under Projects → Network drive sync.",
+  unreachable: "Network drive not reachable",
+  more: "… and {n} more",
+};
+
+function useT() {
+  const { lang } = useI18n();
+  const s = lang === "de" ? de : en;
+  return (k: keyof typeof de, v: Record<string, string | number> = {}) =>
+    s[k].replace(/\{(\w+)\}/g, (_, x) => String(v[x] ?? ""));
+}
+
+type Choice = "" | "local" | "remote";
+
+export function SyncPanel({ sources }: { sources: SourceRow[] }) {
+  const t = useT();
+  const app = useApp();
+  const [links, setLinks] = useState<SyncLinkInfo[]>([]);
+  const [addOpen, setAddOpen] = useState(false);
+
+  const reload = () => api.syncLinks().then(setLinks).catch((e) => app.notify("error", errorMessage(e)));
+  useEffect(() => {
+    reload();
+  }, [app.project?.id]);
+
+  return (
+    <>
+      <div className="section-title sync-title">
+        <span>{t("title")}</span>
+        <Button size="small" icon={<Add24Regular />} onClick={() => setAddOpen(true)}>
+          {t("add")}
+        </Button>
+      </div>
+      <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+        {t("hint")}
+      </div>
+      {links.length === 0 && <div className="muted">{t("none")}</div>}
+      {links.map((l) => (
+        <SyncLinkCard key={l.id} link={l} onRemoved={reload} onSynced={reload} />
+      ))}
+      <SyncHistory />
+      {addOpen && (
+        <AddLinkDialog
+          sources={sources}
+          onClose={() => setAddOpen(false)}
+          onAdded={() => {
+            setAddOpen(false);
+            reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function AddLinkDialog({
+  sources,
+  onClose,
+  onAdded,
+}: {
+  sources: SourceRow[];
+  onClose: () => void;
+  onAdded: () => void;
+}) {
+  const t = useT();
+  const app = useApp();
+  const [name, setName] = useState("");
+  const [local, setLocal] = useState("");
+  const [remote, setRemote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pick = async (set: (v: string) => void) => {
+    const sel = await open({ directory: true, multiple: false });
+    if (typeof sel === "string") set(sel);
+  };
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await api.syncAddLink(name, local, remote);
+      onAdded();
+    } catch (e) {
+      app.notify("error", errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface>
+        <DialogBody>
+          <DialogTitle>{t("add")}</DialogTitle>
+          <DialogContent className="stack">
+            <Field label={t("local")} required>
+              {sources.length > 0 && (
+                <Select
+                  value=""
+                  onChange={(_, d) => {
+                    const s = sources.find((x) => x.rootPath === d.value);
+                    if (s) {
+                      setLocal(s.rootPath);
+                      if (!name) setName(s.resourceName);
+                    }
+                  }}
+                  style={{ marginBottom: 6 }}
+                >
+                  <option value="">{t("pickSource")}</option>
+                  {sources.map((s) => (
+                    <option key={s.id} value={s.rootPath}>
+                      {s.resourceName}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              <div className="sync-path-row">
+                <Input value={local} onChange={(_, d) => setLocal(d.value)} style={{ flex: 1 }} />
+                <Button icon={<FolderOpen20Regular />} onClick={() => pick(setLocal)}>
+                  {t("browse")}
+                </Button>
+              </div>
+            </Field>
+            <Field label={t("remote")} hint={t("remoteHint")} required>
+              <div className="sync-path-row">
+                <Input value={remote} onChange={(_, d) => setRemote(d.value)} style={{ flex: 1 }} />
+                <Button icon={<FolderOpen20Regular />} onClick={() => pick(setRemote)}>
+                  {t("browse")}
+                </Button>
+              </div>
+            </Field>
+            <Field label={t("name")}>
+              <Input value={name} onChange={(_, d) => setName(d.value)} />
+            </Field>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={onClose}>{t("cancel")}</Button>
+            <Button appearance="primary" disabled={!local || !remote || busy} onClick={submit}>
+              {busy ? <Spinner size="tiny" /> : t("create")}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+function SyncLinkCard({
+  link,
+  onRemoved,
+  onSynced,
+}: {
+  link: SyncLinkInfo;
+  onRemoved: () => void;
+  onSynced: () => void;
+}) {
+  const t = useT();
+  const { lang } = useI18n();
+  const app = useApp();
+  const [status, setStatus] = useState<SyncStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [choices, setChoices] = useState<Record<string, Choice>>({});
+  const [confirm, setConfirm] = useState<"pull" | "push" | null>(null);
+  const jobRef = useRef<number | null>(null);
+
+  const check = async () => {
+    setLoading(true);
+    try {
+      const st = await api.syncStatus(link.id);
+      setStatus(st);
+      setError(null);
+      setChoices((c) => {
+        const keep: Record<string, Choice> = {};
+        for (const e of st.entries) if (e.action === "conflict" && c[e.path]) keep[e.path] = c[e.path];
+        return keep;
+      });
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    check();
+  }, [link.id]);
+  // background check found something new → refresh this card
+  useEffect(() => {
+    const un = listen<SyncSummary[]>("sync-status", (ev) => {
+      const s = ev.payload.find((x) => x.linkId === link.id);
+      if (s && !loading && s.fingerprint && s.fingerprint !== status?.fingerprint) check();
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, [link.id, status?.fingerprint, loading]);
+  // our pull/push finished → compare again
+  useEffect(() => {
+    const id = jobRef.current;
+    if (id == null) return;
+    const j = app.jobs.find((x) => x.id === id);
+    if (j && j.status !== "running") {
+      jobRef.current = null;
+      check();
+      onSynced();
+    }
+  }, [app.jobs]);
+
+  const running = jobRef.current != null;
+  const entries = status?.entries ?? [];
+  const pullList = entries.filter((e) => e.action === "download" || e.action === "deleteLocal");
+  const pushList = entries.filter((e) => e.action === "upload" || e.action === "deleteRemote");
+  const conflicts = entries.filter((e) => e.action === "conflict");
+  const take = (side: Choice) => conflicts.filter((e) => choices[e.path] === side).map((e) => e.path);
+  const pullN = pullList.length + take("remote").length;
+  const pushN = pushList.length + take("local").length;
+
+  const start = async (dir: "pull" | "push") => {
+    setConfirm(null);
+    if (!status) return;
+    try {
+      jobRef.current = await api.startSync({
+        linkId: link.id,
+        direction: dir,
+        fingerprint: status.fingerprint,
+        resolve: take(dir === "pull" ? "remote" : "local"),
+      });
+      app.notify("info", t("started", { dir: dir === "pull" ? t("pull") : t("push") }));
+    } catch (e) {
+      app.notify("error", errorMessage(e));
+      check();
+    }
+  };
+
+  const remove = async () => {
+    const ok = await ask(t("removeConfirm", { name: link.name }), { title: t("remove"), kind: "warning" });
+    if (!ok) return;
+    try {
+      await api.syncRemoveLink(link.id);
+      onRemoved();
+    } catch (e) {
+      app.notify("error", errorMessage(e));
+    }
+  };
+
+  return (
+    <div className="card sync-card">
+      <div className="sync-head">
+        <div className="sync-head-text">
+          <div className="card-title">{link.name}</div>
+          <div className="card-desc selectable">
+            {link.local}
+            <span className="sync-arrow"> ⇄ </span>
+            {link.remote}
+          </div>
+          <div className="card-desc">
+            {t("lastSync")}: {link.lastSync ? formatDate(lang as Lang, link.lastSync) : t("never")}
+          </div>
+        </div>
+        <div className="sync-actions">
+          <Button
+            appearance="subtle"
+            icon={loading ? <Spinner size="tiny" /> : <ArrowSync20Regular />}
+            disabled={loading || running}
+            onClick={check}
+          >
+            {loading ? t("checking") : t("check")}
+          </Button>
+          <Button
+            appearance={pullN > 0 ? "primary" : "secondary"}
+            icon={<ArrowDownload20Regular />}
+            disabled={pullN === 0 || loading || running || !!status?.remoteLockedBy}
+            onClick={() => setConfirm("pull")}
+          >
+            {t("pull")}
+            {pullN > 0 ? ` (${pullN})` : ""}
+          </Button>
+          <Button
+            icon={<ArrowUpload20Regular />}
+            disabled={pushN === 0 || loading || running || !!status?.remoteLockedBy}
+            onClick={() => setConfirm("push")}
+          >
+            {t("push")}
+            {pushN > 0 ? ` (${pushN})` : ""}
+          </Button>
+          <Button
+            appearance="subtle"
+            icon={<Delete20Regular />}
+            title={t("remove")}
+            aria-label={t("remove")}
+            onClick={remove}
+          />
+        </div>
+      </div>
+
+      {error && (
+        <MessageBar intent="error" icon={<PlugDisconnected20Regular />}>
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      {status?.remoteLockedBy && (
+        <MessageBar intent="warning">
+          <MessageBarBody>{t("lockedBy", { who: status.remoteLockedBy })}</MessageBarBody>
+        </MessageBar>
+      )}
+      {status && !error && (
+        <div className="sync-badges">
+          {status.pull + status.push + status.conflicts === 0 ? (
+            <Badge appearance="tint" color="success">
+              {t("inSync")}
+            </Badge>
+          ) : (
+            <>
+              {status.pull > 0 && (
+                <Badge appearance="tint" color="brand">
+                  {t("pullCount", { n: status.pull })}
+                </Badge>
+              )}
+              {status.push > 0 && (
+                <Badge appearance="tint" color="informative">
+                  {t("pushCount", { n: status.push })}
+                </Badge>
+              )}
+              {status.conflicts > 0 && (
+                <Badge appearance="tint" color="danger" icon={<Warning20Regular />}>
+                  {t("conflictCount", { n: status.conflicts })}
+                </Badge>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {pullList.length > 0 && <FileGroup title={t("groupPull")} entries={pullList} />}
+      {pushList.length > 0 && <FileGroup title={t("groupPush")} entries={pushList} />}
+      {conflicts.length > 0 && (
+        <div className="sync-group">
+          <div className="sync-group-title">{t("groupConflict")}</div>
+          <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>
+            {t("conflictHint")}
+          </div>
+          {conflicts.map((e) => (
+            <div key={e.path} className="sync-conflict">
+              <span className="sync-file selectable" title={e.path}>
+                {e.path}
+              </span>
+              <span className="muted sync-sides">
+                {t("sides", {
+                  l: e.local ? formatBytes(e.local.size) : "–",
+                  r: e.remote ? formatBytes(e.remote.size) : "–",
+                })}
+              </span>
+              <Select
+                size="small"
+                value={choices[e.path] ?? ""}
+                onChange={(_, d) => setChoices((c) => ({ ...c, [e.path]: d.value as Choice }))}
+              >
+                <option value="">{t("undecided")}</option>
+                <option value="local">{t("keepLocal")}</option>
+                <option value="remote">{t("keepRemote")}</option>
+              </Select>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {confirm && status && (
+        <ConfirmDialog
+          dir={confirm}
+          entries={[
+            ...(confirm === "pull" ? pullList : pushList),
+            ...conflicts.filter((e) => choices[e.path] === (confirm === "pull" ? "remote" : "local")),
+          ]}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => start(confirm)}
+        />
+      )}
+    </div>
+  );
+}
+
+function SyncHistory() {
+  const t = useT();
+  const { lang } = useI18n();
+  const app = useApp();
+  const [items, setItems] = useState<ChangeHistoryEntry[]>([]);
+  useEffect(() => {
+    api
+      .changeHistory()
+      .then((h) => setItems(h.filter((x) => x.kind.startsWith("sync-") && x.completed).slice(0, 5)))
+      .catch(() => {});
+  }, [app.dataVersion]);
+  if (items.length === 0) return null;
+  const undo = async (h: ChangeHistoryEntry) => {
+    if (!(await ask(t("undoConfirm"), { title: h.title, kind: "warning" }))) return;
+    try {
+      await api.startUndoChange(h.backupDir);
+    } catch (e) {
+      app.notify("error", errorMessage(e));
+    }
+  };
+  return (
+    <div className="sync-group">
+      <div className="sync-group-title">{t("history")}</div>
+      {items.map((h) => (
+        <div key={h.backupDir} className="sync-row">
+          <span className="sync-file">
+            {h.title} · {formatDate(lang as Lang, h.createdAt)}
+          </span>
+          <Button size="small" appearance="subtle" onClick={() => undo(h)}>
+            {t("undo")}
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const LIST_MAX = 12;
+
+function label(t: ReturnType<typeof useT>, e: SyncEntry) {
+  switch (e.action) {
+    case "download":
+      return t("download");
+    case "deleteLocal":
+      return t("deleteLocal");
+    case "upload":
+      return t("upload");
+    case "deleteRemote":
+      return t("deleteRemote");
+    default:
+      return "";
+  }
+}
+
+function FileGroup({ title, entries }: { title: string; entries: SyncEntry[] }) {
+  const t = useT();
+  return (
+    <div className="sync-group">
+      <div className="sync-group-title">{title}</div>
+      {entries.slice(0, LIST_MAX).map((e) => (
+        <div key={e.path} className="sync-row">
+          <span className="sync-file selectable" title={e.path}>
+            {e.path}
+          </span>
+          <span className={`muted ${e.action.startsWith("delete") ? "sync-del" : ""}`}>{label(t, e)}</span>
+        </div>
+      ))}
+      {entries.length > LIST_MAX && <div className="muted">{t("more", { n: entries.length - LIST_MAX })}</div>}
+    </div>
+  );
+}
+
+function ConfirmDialog({
+  dir,
+  entries,
+  onCancel,
+  onConfirm,
+}: {
+  dir: "pull" | "push";
+  entries: SyncEntry[];
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const t = useT();
+  const src = (e: SyncEntry) => (dir === "pull" ? e.remote : e.local);
+  const copies = entries.filter((e) => src(e));
+  const deletes = entries.length - copies.length;
+  const bytes = copies.reduce((a, e) => a + (src(e)?.size ?? 0), 0);
+  const text = dir === "pull" ? "confirmPull" : "confirmPush";
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onCancel()}>
+      <DialogSurface>
+        <DialogBody>
+          <DialogTitle>{dir === "pull" ? t("confirmPullTitle") : t("confirmPushTitle")}</DialogTitle>
+          <DialogContent className="stack">
+            <div>{t(text, { n: copies.length, d: deletes, bytes: formatBytes(bytes) })}</div>
+            <div className="sync-confirm-list">
+              {entries.map((e) => (
+                <div key={e.path} className={src(e) ? "" : "sync-del"}>
+                  {src(e) ? "↻ " : "✕ "}
+                  {e.path}
+                </div>
+              ))}
+            </div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              {t("undoHint")}
+            </div>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={onCancel}>{t("cancel")}</Button>
+            <Button appearance="primary" onClick={onConfirm}>
+              {dir === "pull" ? t("pull") : t("push")}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+/** Shell-level: toast once per new state when the drive has changes. */
+export function useSyncNotifications() {
+  const app = useApp();
+  const t = useT();
+  const seen = useRef<Record<string, string>>({});
+  useEffect(() => {
+    const un = listen<SyncSummary[]>("sync-status", (ev) => {
+      for (const s of ev.payload) {
+        const key = s.error ? `err:${s.error}` : s.fingerprint;
+        if (seen.current[s.linkId] === key) continue;
+        const first = seen.current[s.linkId] === undefined;
+        seen.current[s.linkId] = key;
+        if (s.error) {
+          if (!first) app.notify("warning", t("unreachable"), `${s.name}: ${s.error}`);
+        } else if (s.pull > 0) {
+          app.notify("info", t("remoteChanged"), t("remoteChangedBody", { name: s.name, n: s.pull }));
+        }
+      }
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, [app.notify]);
+}
