@@ -129,6 +129,12 @@ Protokoll: `%APPDATA%\StarClothingManager\logs\app.log` (Einträge `update check
 |---|---|---|
 | 09.12.2026 | Unit-Tests (Repo-Slug, Zeitformat, Einstellungen inkl. defekter Datei) | bestanden |
 | 09.12.2026 | Lokal: Testversion 0.1.0 findet beim Start Version 0.1.1 auf einem lokalen Server, zeigt Release Notes | bestanden |
-| 09.12.2026 | Lokal: manipuliertes Paket (1 Byte verändert, Originalsignatur) | abgelehnt mit "Signatur ungültig", 0.1.0 blieb installiert – bestanden |
-| – | Lokal: erfolgreiche Installation 0.1.0 → 0.1.1 inkl. Neustart und Datenerhalt | **noch nicht durchgeführt** |
+| 09.12.2026 | Lokal: manipuliertes Paket (1 Byte verändert, Originalsignatur) | abgelehnt mit "Signatur ungültig" (Log: `update download rejected code="signature"`), 0.1.0 blieb installiert – bestanden |
+| 09.12.2026 | Lokal: "Erneut versuchen" nach Ablehnung | sucht neu, findet das gültige Paket – bestanden |
+| 09.12.2026 | Lokal: Installation 0.1.0 → 0.1.1 (signiert mit dem echten Release-Schlüssel), passiver Installer | heruntergeladen, Signatur geprüft, installiert, App automatisch neu gestartet; danach "Du bist auf dem neuesten Stand, Version 0.1.1"; Dateiversion und Uninstall-Eintrag 0.1.1 – bestanden |
+| 09.12.2026 | Lokal: Datenerhalt | `settings.json` und `recent-projects.json` vor/nach Update und nach Deinstallation byte-identisch (SHA-256) – bestanden |
 | – | GitHub: Update zwischen zwei veröffentlichten Releases | **noch nicht durchgeführt** |
+
+Testaufbau lokal: Testbuilds mit `productName` "STAR Update Test" und eigener `identifier` (die echte Installation blieb unberührt), Update-Quelle `STAR_UPDATE_ENDPOINT=http://127.0.0.1:47950/latest.json` mit `dangerousInsecureTransportProtocol` nur in diesen Testbuilds. Offizielle Builds erlauben ausschließlich HTTPS.
+
+Hinweis: Der Installer beendet beim Update alle laufenden Prozesse namens `star-clothing-app.exe`, auch Entwicklungs-Builds (`npx tauri dev`). Für Endnutzer ist das gewollt (die App muss geschlossen sein); beim Entwickeln vor einem Update-Test die Dev-App schließen.
