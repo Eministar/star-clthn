@@ -107,7 +107,7 @@ try {
   const second = list.rows.find((row) => row.id !== candidate.id && row.hasModel);
   assert(second, "Include a second model to test preview-window reuse.");
   await invoke("open_clothing_preview", { itemId: second.id });
-  await detached.waitForURL("**/#clothing-preview/" + project.id + "/" + second.id);
+  await detached.waitForURL((url) => url.hash === "#clothing-preview/" + project.id + "/" + second.id);
   await detached.locator(".detached-preview .model-canvas canvas").waitFor();
   assert.equal(context.pages().filter((tab) => tab.url().includes("#clothing-preview/")).length, 1);
   assert.deepEqual(errors, []);
