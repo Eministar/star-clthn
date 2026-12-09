@@ -4,7 +4,7 @@ import { ChevronRight20Regular, CheckmarkCircle24Regular, Play24Regular, Sparkle
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { save } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage, IssueGroup, IssueRow } from "../api";
-import { formatDate, issueTitle, Key, useI18n } from "../i18n";
+import { formatDate, issueHint, issueTitle, Key, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { NoProject, PageTitle, SeverityIcon } from "../components/common";
 import { FixPanel } from "./Fixes";
@@ -119,7 +119,7 @@ export function ValidationPage() {
 const PAGE = 100;
 
 function IssueList({ severity, code, total }: { severity: number; code: string; total: number }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const app = useApp();
   const [rows, setRows] = useState<IssueRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -141,7 +141,7 @@ function IssueList({ severity, code, total }: { severity: number; code: string; 
           <div className="card-text">
             <span className="selectable">{r.message}</span>
             <span className="card-desc" style={{ marginTop: 4 }}>
-              <b>{t("validation.suggestion")}:</b> {r.suggestion}
+              <b>{t("validation.suggestion")}:</b> {issueHint(lang, r.code, r.suggestion)}
             </span>
           </div>
           {r.itemId !== null && (
