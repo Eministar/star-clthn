@@ -16,6 +16,7 @@ import { Settings } from "../api";
 import { Key, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { Card, PageTitle } from "../components/common";
+import { UpdatePanel } from "../components/UpdatePanel";
 
 export function SettingsPage() {
   const { t } = useI18n();
@@ -32,7 +33,9 @@ export function SettingsPage() {
     <div className="page">
       <PageTitle>{t("settings.title")}</PageTitle>
 
-      <div className="section-title" style={{ marginTop: 0 }}>
+      <UpdatePanel />
+
+      <div className="section-title">
         {t("settings.appearance")}
       </div>
       <Card icon={<Color24Regular />} title={t("settings.theme")}>
