@@ -42,14 +42,7 @@ App (Start oder "Nach Updates suchen")
 ## 3. Einmalige Einrichtung
 
 ### 3.1 Repository
-Das lokale Repository hat noch **kein Remote**. Benötigt wird die URL eines GitHub-Repositorys, z. B. `https://github.com/<owner>/STAR_CLTHN`.
-
-```powershell
-git remote add origin https://github.com/<owner>/STAR_CLTHN.git
-```
-```powershell
-git push -u origin main
-```
+Eingerichtet: **https://github.com/Eministar/star-clthn** (öffentlich, Remote `origin`). Die Commit-Historie verwendet die anonyme GitHub-Adresse (`…@users.noreply.github.com`).
 
 **Öffentlich oder privat**
 - Die App lädt `latest.json` und das Installationspaket ohne Anmeldung herunter. Dafür müssen die **Releases öffentlich** erreichbar sein.
@@ -59,7 +52,7 @@ git push -u origin main
 - **Zugangstokens im Programm sind ausdrücklich nicht vorgesehen.** Jeder Nutzer könnte sie auslesen.
 
 ### 3.2 Updater-Signaturschlüssel (Pflicht)
-Das Schlüsselpaar wurde bereits erzeugt und liegt **außerhalb des Repositorys**:
+Eingerichtet: Beide Secrets sind im Repository hinterlegt (gesetzt am 09.12.2026). Das Schlüsselpaar liegt **außerhalb des Repositorys**:
 
 | Datei | Inhalt | Wohin |
 |---|---|---|
@@ -132,4 +125,10 @@ Protokoll: `%APPDATA%\StarClothingManager\logs\app.log` (Einträge `update check
 
 ## 6. Testprotokoll
 
-Siehe den Abschnitt "Lokaler Update-Test" unten.
+| Datum | Test | Ergebnis |
+|---|---|---|
+| 09.12.2026 | Unit-Tests (Repo-Slug, Zeitformat, Einstellungen inkl. defekter Datei) | bestanden |
+| 09.12.2026 | Lokal: Testversion 0.1.0 findet beim Start Version 0.1.1 auf einem lokalen Server, zeigt Release Notes | bestanden |
+| 09.12.2026 | Lokal: manipuliertes Paket (1 Byte verändert, Originalsignatur) | abgelehnt mit "Signatur ungültig", 0.1.0 blieb installiert – bestanden |
+| – | Lokal: erfolgreiche Installation 0.1.0 → 0.1.1 inkl. Neustart und Datenerhalt | **noch nicht durchgeführt** |
+| – | GitHub: Update zwischen zwei veröffentlichten Releases | **noch nicht durchgeführt** |
