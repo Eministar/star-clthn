@@ -23,7 +23,9 @@
         "decorations": true,
         "dragDropEnabled": true,
         "windowEffects": {
-          "effects": ["mica"]
+          "effects": [
+            "mica"
+          ]
         }
       }
     ],
@@ -33,7 +35,31 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["icons/icon.ico", "icons/icon.png"]
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "publisher": "STAR",
+    "copyright": "© 2026 STAR",
+    "category": "Utility",
+    "shortDescription": "Clothing-Manager für GTA V / FiveM",
+    "longDescription": "Import, Analyse, Korrektur und Bau von GTA-V-/FiveM-Kleidungspaketen – lokal, ohne Cloud.",
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "installMode": "currentUser",
+        "languages": [
+          "German",
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "startMenuFolder": "STAR Clothing Manager"
+      }
+    }
   }
 }
