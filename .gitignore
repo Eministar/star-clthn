@@ -4,3 +4,10 @@
 /app/src-tauri/gen
 *.log
 *.tsbuildinfo
+
+# Never commit signing material (updater key, Windows code-signing certificates)
+*.key
+*.pem
+*.pfx
+*.p12
+*password*.txt

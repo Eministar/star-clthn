@@ -28,6 +28,7 @@ import { I18nContext, Key, makeT, resolveLang, useI18n } from "./i18n";
 import { buildTheme } from "./theme";
 import { AppStateProvider, Notify, PageId, useApp } from "./state";
 import { JobsBar } from "./components/JobsBar";
+import { useUpdateNotifications } from "./components/UpdatePanel";
 import { HomePage } from "./pages/Home";
 import { ProjectsPage } from "./pages/Projects";
 import { ClothingPage } from "./pages/Clothing";
@@ -176,6 +177,7 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
 function Shell() {
   const app = useApp();
   const { t } = useI18n();
+  useUpdateNotifications();
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1000);
   const [dragging, setDragging] = useState(false);
 

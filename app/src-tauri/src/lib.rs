@@ -12,6 +12,7 @@ use tauri::{Emitter, Manager, State};
 
 mod mcp;
 mod preview;
+mod updater;
 
 type Res<T> = Result<T, ErrorDto>;
 
@@ -546,6 +547,37 @@ async fn mcp_test(s: State<'_, AppState>, transport: String) -> Res<Value> {
     })
 }
 
+// ---- updates -------------------------------------------------------------
+
+#[tauri::command]
+fn update_status(app: tauri::AppHandle, st: State<updater::UpdaterState>) -> updater::UpdateStatus {
+    updater::status(&app, &st)
+}
+
+#[tauri::command]
+async fn update_check(
+    app: tauri::AppHandle,
+) -> Result<updater::UpdateStatus, updater::UpdateError> {
+    updater::check(&app).await
+}
+
+#[tauri::command]
+async fn update_install(app: tauri::AppHandle) -> Result<(), updater::UpdateError> {
+    updater::install(&app).await
+}
+
+#[tauri::command]
+fn update_set_prefs(
+    st: State<updater::UpdaterState>,
+    auto_check: bool,
+    auto_install: bool,
+) -> Res<updater::UpdatePrefs> {
+    updater::set_prefs(&st, auto_check, auto_install).map_err(|e| ErrorDto {
+        code: "io".into(),
+        message: e,
+    })
+}
+
 fn init_logging(paths: &AppPaths) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     let dir = paths.logs_dir();
     std::fs::create_dir_all(&dir).ok()?;
@@ -559,6 +591,11 @@ fn init_logging(paths: &AppPaths) -> Option<tracing_appender::non_blocking::Work
         .with_ansi(false)
         .init();
     Some(guard)
+}
+
+/// Sleep on Tauri's async runtime without a direct tokio dependency.
+async fn tokio_sleep(d: std::time::Duration) {
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -584,10 +621,13 @@ pub fn run() {
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting");
     let engine = Arc::new(Engine::new(paths));
     let mcp_host = Arc::new(mcp::McpHost::new(engine.clone()));
+    let updater_state = updater::UpdaterState::new(engine.paths().data_dir.clone());
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater_state)
         .manage(AppState {
             engine: engine.clone(),
             mcp: mcp_host.clone(),
@@ -614,6 +654,29 @@ pub fn run() {
                     let _ = h2.emit("mcp-activity", tool);
                 }));
             mcp_host.apply_settings();
+            // Automatic update check shortly after start (not during startup work).
+            let h3 = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let prefs = h3.state::<updater::UpdaterState>().prefs();
+                if !prefs.auto_check || updater::endpoint().is_none() {
+                    return;
+                }
+                tokio_sleep(std::time::Duration::from_secs(8)).await;
+                match updater::check(&h3).await {
+                    Ok(st) => {
+                        let _ = h3.emit("update-status", &st);
+                        if prefs.auto_install && st.has_update() {
+                            if let Err(e) = updater::install(&h3).await {
+                                let _ = h3.emit("update-error", &e);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!(?e, "automatic update check failed");
+                        let _ = h3.emit("update-error", &e);
+                    }
+                }
+            });
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title("STAR Clothing Manager");
             }
@@ -700,7 +763,11 @@ pub fn run() {
             mcp_generate_token,
             mcp_client_configs,
             mcp_close_session,
-            mcp_test
+            mcp_test,
+            update_status,
+            update_check,
+            update_install,
+            update_set_prefs
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
