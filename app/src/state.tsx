@@ -100,9 +100,13 @@ export function AppStateProvider({
         api.getSettings().then(setSettingsState).catch(() => {});
       }, 300);
     });
+    const unPreview = listen("preview-assets-changed", () => setDataVersion((v) => v + 1));
+    const unProject = listen("preview-project-changed", refreshProject);
     return () => {
       un.then((f) => f());
       unMcp.then((f) => f());
+      unPreview.then((f) => f());
+      unProject.then((f) => f());
       window.clearTimeout(timer);
     };
   }, [refreshProject]);

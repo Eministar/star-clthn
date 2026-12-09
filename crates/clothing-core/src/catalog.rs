@@ -284,6 +284,26 @@ pub fn get_item(conn: &Connection, id: i64) -> Result<ItemDetail> {
     })
 }
 
+/// Only the two indexed files needed by a thumbnail, without expanding the
+/// item's texture dictionaries or validation issues.
+pub(crate) fn thumbnail_files(
+    conn: &Connection, item: i64, variant: Option<i64>,
+) -> Result<(Option<FileRow>, Option<FileRow>)> {
+    let first = |role: &str, file: Option<i64>| -> Result<Option<FileRow>> {
+        Ok(conn.query_row(
+            &format!("{FILE_SELECT} WHERE item_id = ?1 AND role = ?2 AND (?3 IS NULL OR id = ?3)
+                ORDER BY texture_letter, race, file_name LIMIT 1"),
+            rusqlite::params![item, role, file], file_row,
+        ).optional()?)
+    };
+    let model = first("drawable", None)?;
+    let texture = first("texture", variant)?;
+    if variant.is_some() && texture.is_none() {
+        return Err(CoreError::NotFound("Texturvariante des Kleidungsstücks".into()));
+    }
+    Ok((model, texture))
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TextureFilter {

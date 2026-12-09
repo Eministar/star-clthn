@@ -34,7 +34,7 @@ import { ClothingPage } from "./pages/Clothing";
 import { TexturesPage } from "./pages/Textures";
 import { ValidationPage } from "./pages/Validation";
 import { SettingsPage } from "./pages/Settings";
-import { PlannedPage } from "./pages/Planned";
+import { DetachedClothingPreview } from "./components/ClothingPreview";
 import { BuilderPage } from "./pages/Builder";
 import { StudioPage } from "./pages/Studio";
 import { IntegrationsPage } from "./pages/Integrations";
@@ -97,6 +97,13 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
   const theme = useMemo(() => buildTheme(app.appInfo?.accentColor ?? null, dark), [app.appInfo?.accentColor, dark]);
   const lang = resolveLang(app.settings?.language ?? "system");
   const t = useMemo(() => makeT(lang), [lang]);
+  const [hash, setHash] = useState(window.location.hash);
+  const preview = hash.match(/^#clothing-preview\/([\w-]+)\/(\d+)$/);
+  useEffect(() => {
+    const changed = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -159,7 +166,7 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
   return (
     <I18nContext.Provider value={{ t, lang }}>
       <FluentProvider theme={theme} style={{ background: "transparent", height: "100%" }}>
-        <Shell />
+        {preview ? <DetachedClothingPreview key={hash} projectId={preview[1]} itemId={Number(preview[2])} /> : <Shell />}
         <Toaster toasterId={toasterId} position="bottom-end" />
       </FluentProvider>
     </I18nContext.Provider>
@@ -262,7 +269,7 @@ function PageView({ page }: { page: PageId }) {
     case "studio":
       return <StudioPage key="studio" />;
     case "preview":
-      return <PlannedPage key="preview" kind="preview" milestone={4} />;
+      return <ClothingPage key="preview" previews />;
     case "builder":
       return <BuilderPage />;
     case "integrations":

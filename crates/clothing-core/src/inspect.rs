@@ -191,18 +191,36 @@ pub struct TexturePreview {
 
 /// PNG preview of texture `index` of a YTD file.
 pub fn texture_preview(path: &Path, index: usize, max_edge: u32) -> Result<TexturePreview> {
-    let data = crate::fsutil::read_limited(path, crate::texstudio::MAX_YTD_BYTES)
-        .map_err(|e| CoreError::io(path, e))?;
-    let dict = gta_formats::ytd_write::Dictionary::read(&data)
-        .map_err(|e| CoreError::Invalid(e.to_string()))?;
+    texture_view(path, index, 0, "rgba", Some(max_edge))
+}
+
+pub fn texture_view(path: &Path, index: usize, mip: u8, channel: &str, max_edge: Option<u32>) -> Result<TexturePreview> {
+    let dict = crate::preview::read_dictionary(path)?;
     let t = dict.textures.get(index).ok_or_else(|| {
         CoreError::NotFound(format!(
             "Textur {index} (die Datei hat {})",
             dict.textures.len()
         ))
     })?;
-    let img = texture_tools::preview(t, max_edge.clamp(16, 2048))
-        .map_err(|e| CoreError::Invalid(e.to_string()))?;
+    let mut img = crate::preview::decode(t, mip, max_edge)?;
+    let component = match channel {
+        "rgba" | "rgb" => None,
+        "red" => Some(0),
+        "green" => Some(1),
+        "blue" => Some(2),
+        "alpha" => Some(3),
+        _ => return Err(CoreError::Invalid(format!("Unbekannter Farbkanal: {channel}"))),
+    };
+    if let Some(component) = component {
+        for pixel in img.pixels_mut() {
+            let value = pixel[component];
+            pixel.0 = [value, value, value, 255];
+        }
+    } else if channel == "rgb" {
+        for pixel in img.pixels_mut() {
+            pixel[3] = 255;
+        }
+    }
     Ok(TexturePreview {
         png: texture_tools::png_bytes(&img).map_err(|e| CoreError::Invalid(e.to_string()))?,
         name: t.name.clone(),

@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 gta-formats.workspace = true
 texture-tools.workspace = true
+rage-formats = { version = "0.5.2", default-features = false }
+rage-render = "0.5.0"
 base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true
@@ -25,3 +27,4 @@ notify = { version = "8", default-features = false, features = ["macos_kqueue"] 
 
 [dev-dependencies]
 tempfile.workspace = true
+rage-formats = { version = "0.5.2", default-features = false, features = ["test-support"] }

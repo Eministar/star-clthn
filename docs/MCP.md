@@ -180,7 +180,15 @@ Erzeugt mit `cargo run -p mcp-server --example tool_reference`. Die vollständig
 | `validate_ymt` | Nur Lesen | lesend | Prüft, ob die YMT lesbar ist und zu den Dateien im Projekt passt. | `path`* |
 | `list_textures` | Nur Lesen | lesend | Texturen aller YTDs mit Format, Größe, Mipmaps; filterbar nach Problemen. | `format`, `limit`, `minEdge`, `offset`, `problem`, `search` |
 | `get_texture` | Nur Lesen | lesend | Eine Texturdatei (YTD) mit allen enthaltenen Texturen. | `fileId`* |
-| `get_texture_preview` | Nur Lesen | lesend | PNG-Vorschau einer Textur (als Bild), z. B. um eine Variante anzusehen. | `fileId`, `maxEdge`, `path`, `textureIndex` |
+| `get_render_capabilities` | Nur Lesen | lesend | Verfügbare Formate, Renderer und Grenzen. | – |
+| `get_model_info` | Nur Lesen | lesend | Drawables, LODs, Geometriegrößen und Materialien eines YDD. | `fileId`, `itemId` |
+| `list_model_materials` | Nur Lesen | lesend | Materialien und Texturverweise pro Drawable. | `fileId`, `itemId` |
+| `list_model_lods` | Nur Lesen | lesend | Verfügbare LOD-Stufen pro Drawable. | `fileId`, `itemId` |
+| `get_model_preview`, `render_clothing` | Nur Lesen | lesend | Gerendertes PNG des ausgewählten YDD-Drawables. | `fileId`, `itemId`, `drawable`, `variantFileId`, `lod`, `view`, `maxEdge` |
+| `render_texture_variation` | Nur Lesen | lesend | PNG des Modells mit einer konkreten YTD-Variante. | `variantFileId`*, `fileId`, `itemId`, `drawable`, `lod`, `view`, `maxEdge` |
+| `get_clothing_thumbnail` | Nur Lesen | lesend | Zwischengespeichertes Vorschau-PNG. | `itemId`*, `variantFileId`, `mode` |
+| `compare_texture_variations` | Nur Lesen | lesend | Zwei YTD-Texturen als PNG zur visuellen Prüfung. | `leftFileId`*, `rightFileId`*, `leftTextureIndex`, `rightTextureIndex`, `mip`, `channel` |
+| `get_texture_preview` | Nur Lesen | lesend | PNG-Vorschau eines YTD-Eintrags. | `fileId`, `maxEdge`, `path`, `textureIndex`, `mip`, `channel` |
 | `export_texture` | Bearbeiten | ändernd | Eine Textur als PNG oder DDS speichern (überschreibt nichts). | `fileId`*, `outputPath`*, `textureIndex` |
 | `convert_image_to_ytd` | Bearbeiten | ändernd | Ein Bild in eine YTD umwandeln (Kompression nach Profil, Mipmaps). | `file`*, `maxEdge`, `outputDir`*, `profile`, `timeoutSeconds`, `wait` |
 | `batch_convert_textures` | Bearbeiten | ändernd | Mehrere Bilder in YTDs umwandeln. | `files`*, `maxEdge`, `outputDir`*, `profile`, `timeoutSeconds`, `wait` |
@@ -245,5 +253,5 @@ Diagnosewerkzeuge: `diagnose_connection`, `get_logs {contains: "ERROR"}`, in der
 - HTTP ohne TLS. Netzwerkzugriff nur in vertrauenswürdigen Netzen.
 - Keine OAuth-Autorisierung, nur ein statischer Bearer-Token.
 - Werkzeuge für Resource Explorer, Splitting, XML-YMT und den zentralen Export kommen hinzu, sobald die jeweilige Funktion in der App existiert. Es werden keine Platzhalter-Werkzeuge registriert.
-- 3D-Vorschau gibt es noch nicht. Die Bildschnittstelle (`image`-Inhalte) ist so angelegt, dass später Modellansichten ergänzt werden können.
+- Modellbilder kommen als PNG in MCP-`image`-Inhalten. Wähle mit `fileId` eine YDD-Datei oder verwende mit `itemId` das erste YDD des Kleidungsstücks. Ohne `variantFileId` wird die erste zugehörige YTD-Variante verwendet. `view` akzeptiert `front`, `back`, `left`, `right`, `top`, `iso` oder Gradangaben wie `30:15`. Rendering-Warnungen und die tatsächliche LOD stehen in `structuredContent`. Die [Rendering-Grenzen](LIMITATIONS.md#kleidungsvorschau) gelten auch für MCP.
 - Client-Konfigurationen für Claude Desktop, Codex, Cursor, VS Code und Gemini CLI sind nach deren Dokumentation erstellt, aber nicht mit den Clients selbst getestet.

@@ -28,6 +28,7 @@ export interface Settings {
   backupsToKeep: number;
   projectsDir: string | null;
   watchSources: boolean;
+  thumbnailCacheMib: number;
   mcp: McpSettings;
 }
 
@@ -251,6 +252,25 @@ export interface ItemDetail {
   physics: FileRow[];
   variations: { file: FileRow; textures: InnerTexture[] }[];
   issues: IssueRow[];
+}
+
+export type TextureChannel = "rgba" | "rgb" | "alpha" | "red" | "green" | "blue";
+export type ThumbnailMode = "auto" | "model" | "texture";
+export interface PreviewDrawable {
+  name: string;
+  hash: number;
+  lods: string[];
+  hasSkinWeights: boolean;
+}
+export interface PreviewGeometry {
+  lod: string;
+  meshes: { vertices: string; indices: string; shader: number; hasUv: boolean }[];
+  warnings: string[];
+}
+export interface PreviewMaterials {
+  materials: { name: string; diffuse: string | null; normal: string | null; specular: string | null; renderBucket: number }[];
+  images: Record<string, string>;
+  warnings: string[];
 }
 
 export interface TextureFilter {
@@ -526,6 +546,19 @@ export interface ChangeHistoryEntry {
 }
 
 export const api = {
+  clothingTextureView: (fileId: number, index: number, mip: number, channel: TextureChannel, edge?: number, output?: string) =>
+    invoke<string>("clothing_texture_view", { fileId, index, mip, channel, edge, output }),
+  clothingTextureMetadata: (fileId: number) => invoke<InnerTexture[]>("clothing_texture_metadata", { fileId }),
+  clothingModelInfo: (fileId: number) => invoke<PreviewDrawable[]>("clothing_model_info", { fileId }),
+  clothingModelGeometry: (fileId: number, drawable: number, lod: string) =>
+    invoke<PreviewGeometry>("clothing_model_geometry", { fileId, drawable, lod }),
+  clothingModelTextures: (fileId: number, drawable: number, variant?: number) =>
+    invoke<PreviewMaterials>("clothing_model_textures", { fileId, drawable, variant }),
+  clothingThumbnail: (itemId: number, mode: ThumbnailMode, variant?: number) =>
+    invoke<{ url: string; kind: "model" | "texture" }>("clothing_thumbnail", { itemId, mode, variant }),
+  regenerateThumbnails: () => invoke<void>("regenerate_thumbnails"),
+  openClothingPreview: (itemId: number) => invoke<void>("open_clothing_preview", { itemId }),
+  savePreviewPng: (path: string, png: number[]) => invoke<void>("save_preview_png", { path, png }),
   appInfo: () => invoke<AppInfo>("app_info"),
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),

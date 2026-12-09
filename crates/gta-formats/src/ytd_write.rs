@@ -240,6 +240,16 @@ fn slice(res: &Resource, ptr: u64, len: usize) -> Result<&[u8], YtdError> {
 impl Dictionary {
     /// Read a `.ytd` including pixel data.
     pub fn read(bytes: &[u8]) -> Result<Self, YtdError> {
+        Self::read_impl(bytes, false)
+    }
+
+    /// Keep unknown texture entries addressable by index in a read-only
+    /// preview. Editing still requires a fully readable dictionary.
+    pub fn read_preview(bytes: &[u8]) -> Result<Self, YtdError> {
+        Self::read_impl(bytes, true)
+    }
+
+    fn read_impl(bytes: &[u8], preview: bool) -> Result<Self, YtdError> {
         let res = Resource::from_bytes(bytes)?;
         if res.header.version != VERSION_YTD {
             return Err(YtdError::Version(res.header.version));
@@ -252,6 +262,7 @@ impl Dictionary {
             return Err(YtdError::TooManyTextures(count));
         }
         let mut textures = Vec::with_capacity(count);
+        let mut pixels_read = 0u64;
         if count > 0 {
             let ptrs = slice(&res, u64_at(dict, 0x30), count * 8)?;
             for i in 0..count {
@@ -280,10 +291,17 @@ impl Dictionary {
                 let (width, height) = (u16_at(t, 0x50), u16_at(t, 0x52));
                 let format = TextureFormat::from_raw(u32_at(t, 0x58));
                 let levels = t[0x5D];
-                let size = format
-                    .total_size(width as u32, height as u32, levels as u32)
-                    .ok_or(YtdError::OutOfBounds(tp))? as usize;
-                let data = slice(&res, u64_at(t, 0x70), size)?.to_vec();
+                let data = match format.total_size(width.into(), height.into(), levels.into()) {
+                    Some(size) => {
+                        pixels_read += size;
+                        if preview && pixels_read > 128 * 1024 * 1024 {
+                            return Err(YtdError::Invalid("Die Texturdaten überschreiten das Vorschau-Limit.".into()));
+                        }
+                        slice(&res, u64_at(t, 0x70), size as usize)?.to_vec()
+                    }
+                    None if preview && matches!(format, TextureFormat::Unknown(_)) => Vec::new(),
+                    None => return Err(YtdError::OutOfBounds(tp)),
+                };
                 textures.push(TextureData {
                     name,
                     name_bytes,

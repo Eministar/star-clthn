@@ -149,7 +149,32 @@ export function StudioPage() {
   const [convertJob, setConvertJob] = useState<number | null>(null);
 
   useEffect(() => {
-    api.studioInfo().then((i) => i && setInfo(i)).catch(() => {});
+    let active = true;
+    const path = app.pageParams.path;
+    if (typeof path === "string") setBusy("open");
+    const load = async () => {
+      try {
+        const current = await api.studioInfo();
+        if (!active) return;
+        if (typeof path !== "string" || current?.path === path) { setInfo(current); return; }
+        if (current?.dirty && !(await ask(t("studio.discard"), { title: t("nav.studio"), kind: "warning" }))) {
+          if (active) setInfo(current);
+          return;
+        }
+        if (active) {
+          const opened = await api.studioOpen(path);
+          if (active) setInfo(opened);
+        }
+      } catch (e) {
+        if (active) app.notify("error", errorMessage(e));
+      } finally {
+        if (active) setBusy(null);
+      }
+    };
+    void load();
+    return () => { active = false; };
+    // Load the navigation target when entering the studio.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const tex = info?.textures[sel];
@@ -287,6 +312,10 @@ export function StudioPage() {
       <PageTitle
         actions={
           <>
+            {typeof app.pageParams.returnItem === "number" && <Button
+              onClick={() => app.navigate("clothing", { itemId: app.pageParams.returnItem })}>
+              {t("preview.open")}
+            </Button>}
             <Button icon={<DocumentAdd20Regular />} onClick={newYtd} disabled={disabled}>
               {t("studio.new")}
             </Button>
