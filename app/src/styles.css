@@ -358,3 +358,116 @@ textarea,
   max-height: 320px;
   overflow: auto;
 }
+
+/* Compression options (Texture Studio, Builder) */
+.encode-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.encode-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.encode-field {
+  min-width: 200px;
+}
+.encode-field.encode-profile {
+  min-width: 340px;
+}
+.encode-field.encode-small {
+  min-width: 140px;
+}
+.encode-field .fui-Dropdown {
+  min-width: 0;
+  width: 100%;
+}
+.encode-advanced {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.07);
+  border: 1px solid rgba(127, 127, 127, 0.16);
+}
+.encode-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+}
+
+/* Detail panes: never scroll sideways */
+.split > .detail {
+  overflow-x: hidden;
+  padding-right: 8px;
+}
+.wrap {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.section-title.section-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.letter-badge {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  background: rgba(127, 127, 127, 0.16);
+}
+.issue-card {
+  align-items: flex-start;
+}
+.issue-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.issue-files {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.issue-files li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+.tech-accordion .fui-AccordionHeader__button {
+  padding-left: 0;
+}
+.tech-block {
+  padding: 10px 0;
+  border-top: 1px solid var(--stroke);
+}
+.tech-block:first-child {
+  border-top: none;
+}
+.tech-title {
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.tech-block .kv {
+  grid-template-columns: 130px minmax(0, 1fr);
+  font-size: 12px;
+}

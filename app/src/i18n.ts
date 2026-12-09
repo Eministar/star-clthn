@@ -243,6 +243,11 @@ const de = {
   "clothing.hash": "BLAKE3-Hash",
   "clothing.inStream": "Im stream-Ordner",
   "clothing.canonical": "Erwarteter Dateiname",
+  "clothing.variantsShort": "Var.",
+  "clothing.editVariants": "Bearbeiten",
+  "clothing.noCollection": "Nur für Teile in einer Sammlung mit YMT möglich.",
+  "clothing.affected": "{n} betroffen",
+  "clothing.otherFile": "Resource-weit",
   "clothing.editingSoon": "Varianten lassen sich in Packs mit binärer YMT verwalten: hinzufügen, ersetzen, duplizieren, löschen, umsortieren.",
   "variants.edit": "Varianten bearbeiten",
   "variants.title": "Varianten von {name}",
@@ -751,6 +756,11 @@ const en: Record<Key, string> = {
   "clothing.hash": "BLAKE3 hash",
   "clothing.inStream": "In stream folder",
   "clothing.canonical": "Expected file name",
+  "clothing.variantsShort": "Var.",
+  "clothing.editVariants": "Edit",
+  "clothing.noCollection": "Only available for items in a collection with a YMT.",
+  "clothing.affected": "{n} affected",
+  "clothing.otherFile": "Resource-wide",
   "clothing.editingSoon": "Variants can be managed in packs with a binary YMT: add, replace, duplicate, delete, reorder.",
   "variants.edit": "Edit variants",
   "variants.title": "Variants of {name}",
@@ -1083,6 +1093,38 @@ export function makeT(lang: Lang): T {
     if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
     return s;
   };
+}
+
+/** German solution texts; English uses the engine's suggestion text. */
+const issueHintsDe: Record<string, string> = {
+  DAMAGED_FILE: "Die Datei ist beschädigt. Aus der Originalquelle wiederherstellen oder mit CodeWalker/Sollumz neu exportieren.",
+  UNREADABLE_RESOURCE: "Keine gültige RSC7-Ressource. Aus der Originalquelle neu exportieren. Verschlüsselte (Escrow-)Dateien werden nicht unterstützt.",
+  INVALID_NAME: "Datei nach dem Muster <ped>_<sammlung>^<slot>_<000>_u.ydd bzw. <slot>_diff_<000>_<a>_uni.ytd umbenennen.",
+  NON_CANONICAL_NAME: "Auf den kanonischen Namen umbenennen (Kleinschreibung, dreistellige Nummer, _u/_r und Rassen-Suffix).",
+  MISSING_TEXTURES: "Mindestens eine Textur (Variante a) ergänzen, sonst wird das Modell ohne Textur angezeigt.",
+  MISSING_MODEL: "Passendes .ydd-Modell ergänzen oder die verwaisten Texturen entfernen.",
+  TEXTURE_GAP: "Texturvarianten müssen lückenlos ab „a“ laufen. Die folgenden Varianten umbenennen, um die Lücke zu schließen.",
+  DUPLICATE_DRAWABLE: "Pro Drawable-Nummer nur ein Modell behalten, die anderen auf freie Nummern umbenennen.",
+  RESOURCE_CONFLICT: "Duplikat entfernen oder das Teil in eine andere Sammlung bzw. auf eine andere Nummer verschieben.",
+  DUPLICATE_FILE: "Identische Texturen lassen sich meist teilen; identische Modelle in verschiedenen Slots sind oft versehentliche Kopien.",
+  UNEXPECTED_VERSION: "Die Datei stammt evtl. aus einer anderen Spielversion oder Plattform. Für GTA V PC (Legacy) neu exportieren.",
+  INVALID_DIMENSIONS: "Textur auf ein Vielfaches von 4 (ideal Zweierpotenz) skalieren und neu komprimieren.",
+  NPOT_TEXTURE: "Zweierpotenzen verwenden (z. B. 512, 1024, 2048), um Mip- und Streaming-Fehler zu vermeiden.",
+  MISSING_MIPMAPS: "Mipmaps erzeugen. Ohne sie flimmern Texturen auf Distanz und brauchen mehr Streaming-Speicher.",
+  OVERSIZED_TEXTURE: "Textur verkleinern; Kleidung profitiert selten von mehr als 2048 px, große Texturen führen auf Servern zu Texturverlust.",
+  UNCOMPRESSED_TEXTURE: "Komprimieren: DXT1 (ohne Alpha), DXT5 (mit Alpha) oder BC7. Normal Maps besser ATI2/BC5 oder DXT5.",
+  EMPTY_YTD: "Durch ein Textur-Dictionary ersetzen, das die Diffuse-Textur enthält.",
+  MISSING_YMT: "Addon-Kleidung braucht eine YMT (CPedVariationInfo). Mit dem Resource Builder ein Pack erstellen oder die YMT extern anlegen.",
+  NO_MANIFEST: "Zum Bearbeiten unkritisch. Der Resource Builder erzeugt ein Manifest.",
+  LEGACY_MANIFEST: "Durch fxmanifest.lua ersetzen (fx_version 'cerulean', game 'gta5').",
+  MISSING_DEPENDENCY: "Die referenzierte Datei zur Resource hinzufügen oder die data_file-Zeile aus fxmanifest.lua entfernen.",
+  MISSING_APPAREL_META: "Addon-Sammlungen brauchen eine Shop-Ped-Apparel-.meta, registriert über data_file 'SHOP_PED_APPAREL_META_FILE'.",
+  NOT_IN_STREAM: "Die Dateien in den stream/-Ordner der Resource verschieben.",
+  UNKNOWN_PED: "Kleidung für eigene Peds wird erfasst, geschlechtsspezifische Prüfungen werden aber übersprungen.",
+};
+
+export function issueHint(lang: Lang, code: string, fallback: string): string {
+  return lang === "de" ? (issueHintsDe[code] ?? fallback) : fallback;
 }
 
 export function issueTitle(lang: Lang, code: string): string {

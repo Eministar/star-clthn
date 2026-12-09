@@ -5,10 +5,12 @@ import {
   ArrowDownload20Regular,
   ArrowSwap20Regular,
   ArrowUndo20Regular,
+  ChevronUp20Regular,
   Delete20Regular,
   DocumentAdd20Regular,
   FolderOpen20Regular,
   Image20Regular,
+  Options20Regular,
   Rename20Regular,
   Save20Regular,
   Sparkle20Regular,
@@ -48,15 +50,14 @@ export function EncodeOptionsEditor({
   const formats: (TexFormat | "")[] = ["", "Bc7", "Dxt5", "Dxt1", "Ati2", "A8R8G8B8"];
   const fmtLabel = (f: string) => (f ? t(`studio.fmt.${f}` as never) : t("studio.fmtAuto"));
   return (
-    <div className="stack" style={{ alignItems: "flex-start", gap: 8 }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <Field label={t("studio.profile")} orientation="horizontal" style={{ flexShrink: 0 }}>
+    <div className="encode-options">
+      <div className="encode-row">
+        <Field label={t("studio.profile")} className="encode-field encode-profile">
           <Dropdown
             value={t(`studio.profile.${value.profile}` as never)}
             selectedOptions={[value.profile]}
             onOptionSelect={(_, d) => onChange({ ...value, profile: d.optionValue as Profile })}
             disabled={disabled}
-            style={{ minWidth: 320 }}
           >
             {profiles.map((p) => (
               <Option key={p} value={p} text={t(`studio.profile.${p}` as never)}>
@@ -65,55 +66,57 @@ export function EncodeOptionsEditor({
             ))}
           </Dropdown>
         </Field>
-        <Button appearance="transparent" size="small" onClick={() => setAdv((a) => !a)}>
+        <Button
+          appearance="subtle"
+          icon={adv ? <ChevronUp20Regular /> : <Options20Regular />}
+          onClick={() => setAdv((a) => !a)}
+          aria-expanded={adv}
+        >
           {adv ? t("builder.hideAdvanced") : t("builder.showAdvanced")}
         </Button>
       </div>
       {adv && (
-        <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
-          <Field label={t("studio.format")} orientation="horizontal">
-            <Dropdown
-              value={fmtLabel(value.format ?? "")}
-              selectedOptions={[value.format ?? ""]}
-              onOptionSelect={(_, d) => onChange({ ...value, format: (d.optionValue || null) as TexFormat | null })}
+        <div className="encode-advanced">
+          <div className="encode-row">
+            <Field label={t("studio.format")} className="encode-field">
+              <Dropdown
+                value={fmtLabel(value.format ?? "")}
+                selectedOptions={[value.format ?? ""]}
+                onOptionSelect={(_, d) => onChange({ ...value, format: (d.optionValue || null) as TexFormat | null })}
+                disabled={disabled}
+              >
+                {formats.map((f) => (
+                  <Option key={f} value={f} text={fmtLabel(f)}>
+                    {fmtLabel(f)}
+                  </Option>
+                ))}
+              </Dropdown>
+            </Field>
+            <Field label={t("studio.maxEdge")} className="encode-field encode-small">
+              <Dropdown
+                value={value.maxEdge ? `${value.maxEdge} px` : t("studio.fmtAuto")}
+                selectedOptions={[String(value.maxEdge ?? "")]}
+                onOptionSelect={(_, d) => onChange({ ...value, maxEdge: d.optionValue ? Number(d.optionValue) : null })}
+                disabled={disabled}
+              >
+                {["", "512", "1024", "2048", "4096"].map((m) => (
+                  <Option key={m} value={m} text={m ? `${m} px` : t("studio.fmtAuto")}>
+                    {m ? `${m} px` : t("studio.fmtAuto")}
+                  </Option>
+                ))}
+              </Dropdown>
+            </Field>
+          </div>
+          <div className="encode-switches">
+            <Switch checked={value.mipmaps} label={t("studio.mipmaps")} onChange={(_, d) => onChange({ ...value, mipmaps: d.checked })} disabled={disabled} />
+            <Switch checked={value.powerOfTwo} label={t("studio.pow2")} onChange={(_, d) => onChange({ ...value, powerOfTwo: d.checked })} disabled={disabled} />
+            <Switch
+              checked={value.recompressDds}
+              label={t("studio.recompressDds")}
+              onChange={(_, d) => onChange({ ...value, recompressDds: d.checked })}
               disabled={disabled}
-              style={{ minWidth: 180 }}
-            >
-              {formats.map((f) => (
-                <Option key={f} value={f} text={fmtLabel(f)}>
-                  {fmtLabel(f)}
-                </Option>
-              ))}
-            </Dropdown>
-          </Field>
-          <Field label={t("studio.maxEdge")} orientation="horizontal">
-            <Dropdown
-              value={value.maxEdge ? String(value.maxEdge) : t("studio.fmtAuto")}
-              selectedOptions={[String(value.maxEdge ?? "")]}
-              onOptionSelect={(_, d) => onChange({ ...value, maxEdge: d.optionValue ? Number(d.optionValue) : null })}
-              disabled={disabled}
-              style={{ minWidth: 100 }}
-            >
-              {["", "512", "1024", "2048", "4096"].map((m) => (
-                <Option key={m} value={m} text={m || t("studio.fmtAuto")}>
-                  {m || t("studio.fmtAuto")}
-                </Option>
-              ))}
-            </Dropdown>
-          </Field>
-          <Switch checked={value.mipmaps} label={t("studio.mipmaps")} onChange={(_, d) => onChange({ ...value, mipmaps: d.checked })} disabled={disabled} />
-          <Switch
-            checked={value.powerOfTwo}
-            label={t("studio.pow2")}
-            onChange={(_, d) => onChange({ ...value, powerOfTwo: d.checked })}
-            disabled={disabled}
-          />
-          <Switch
-            checked={value.recompressDds}
-            label={t("studio.recompressDds")}
-            onChange={(_, d) => onChange({ ...value, recompressDds: d.checked })}
-            disabled={disabled}
-          />
+            />
+          </div>
         </div>
       )}
     </div>

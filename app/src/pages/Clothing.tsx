@@ -14,11 +14,12 @@ import {
   Spinner,
   Switch,
   tokens,
+  Tooltip,
 } from "@fluentui/react-components";
-import { Cube20Regular, FolderOpen20Regular, Image20Regular, Info16Regular } from "@fluentui/react-icons";
+import { Cube20Regular, Edit16Regular, FolderOpen20Regular, Image20Regular } from "@fluentui/react-icons";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, errorMessage, FileRow, formatBytes, ItemDetail, ItemFilter, ItemRow, itemName } from "../api";
-import { issueTitle, useI18n } from "../i18n";
+import { api, errorMessage, FileRow, formatBytes, IssueRow, ItemDetail, ItemFilter, ItemRow, itemName } from "../api";
+import { issueHint, issueTitle, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { NoProject, PageTitle, SeverityIcon } from "../components/common";
 import { usePagedRows, VirtualList } from "../components/VirtualList";
@@ -27,7 +28,9 @@ import { VariantEditor } from "./Variants";
 
 const COMPONENT_SLOTS = ["head", "berd", "hair", "uppr", "lowr", "hand", "feet", "teef", "accs", "task", "decl", "jbib"];
 const PROP_SLOTS = ["p_head", "p_eyes", "p_ears", "p_mouth", "p_lhand", "p_rhand", "p_lwrist", "p_rwrist", "p_hip", "p_lfoot", "p_rfoot", "ph_lhand", "ph_rhand"];
-const COLS = "28px 120px minmax(80px, 1fr) 90px minmax(80px, 1fr) 70px";
+const COLS = "24px 92px minmax(90px, 1.3fr) minmax(90px, 1fr) 72px 40px";
+/** "mp_f_neroclothing_6" → "neroclothing_6" (the ped is shown separately). */
+const shortCollection = (c: string | null) => (c ? c.replace(/^mp_[mf]_/i, "") : "–");
 
 function useDebounced<T>(v: T, ms: number): T {
   const [d, setD] = useState(v);
@@ -123,9 +126,11 @@ export function ClothingPage() {
             <span />
             <span>{t("clothing.slot")}</span>
             <span>{t("clothing.label")}</span>
-            <span>{t("clothing.gender")}</span>
             <span>{t("clothing.collection")}</span>
-            <span style={{ textAlign: "right" }}>{t("clothing.textures")}</span>
+            <span>{t("clothing.gender")}</span>
+            <span style={{ textAlign: "right" }} title={t("clothing.textures")}>
+              {t("clothing.variantsShort")}
+            </span>
           </div>
           {rows.total === null ? (
             <div className="empty">
@@ -166,9 +171,13 @@ export function ClothingPage() {
                       )}
                     </span>
                     <span className="mono">{itemName(r)}</span>
-                    <span className="truncate">{r.label ?? <span className="tertiary">{r.sourceName}</span>}</span>
-                    <span className="muted">{genderLabel(r.gender)}</span>
-                    <span className="truncate muted">{r.collection || "–"}</span>
+                    <span className="truncate" title={r.label ?? undefined}>
+                      {r.label ?? <span className="tertiary">–</span>}
+                    </span>
+                    <span className="truncate muted" title={r.collection ?? undefined}>
+                      {shortCollection(r.collection)}
+                    </span>
+                    <span className="muted truncate">{genderLabel(r.gender)}</span>
                     <span style={{ textAlign: "right" }}>{r.textureCount}</span>
                   </div>
                 ) : (
@@ -190,7 +199,7 @@ export function ClothingPage() {
 }
 
 function ItemPanel({ id }: { id: number }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const app = useApp();
   const [d, setD] = useState<ItemDetail | null>(null);
   const [label, setLabel] = useState("");
@@ -257,18 +266,7 @@ function ItemPanel({ id }: { id: number }) {
           {t("clothing.noIssues")}
         </div>
       ) : (
-        d.issues.map((x) => (
-          <div key={x.id} className="card" style={{ alignItems: "flex-start" }}>
-            <SeverityIcon severity={x.severity} />
-            <div className="card-text">
-              <span>{issueTitle(lang, x.code)}</span>
-              <span className="card-desc selectable">{x.message}</span>
-              <span className="card-desc" style={{ marginTop: 4 }}>
-                <b>{t("validation.suggestion")}:</b> {x.suggestion}
-              </span>
-            </div>
-          </div>
-        ))
+        <IssueGroups d={d} />
       )}
 
       <div className="section-title">{t("clothing.model")}</div>
@@ -285,25 +283,27 @@ function ItemPanel({ id }: { id: number }) {
         </>
       )}
 
-      <div className="section-title">
-        {t("clothing.textures")} ({d.variations.length})
+      <div className="section-title section-row">
+        <span>
+          {t("clothing.textures")} ({d.variations.length})
+        </span>
+        <Tooltip content={i.collection ? t("variants.edit") : t("clothing.noCollection")} relationship="description">
+          <Button
+            size="small"
+            appearance="subtle"
+            icon={<Edit16Regular />}
+            disabled={!i.collection}
+            onClick={() => setVariantsOpen(true)}
+          >
+            {t("clothing.editVariants")}
+          </Button>
+        </Tooltip>
       </div>
       {d.variations.map((v) => {
         const tex = v.textures[0];
         return (
           <div key={v.file.id} className="card">
-            <span
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: 4,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                background: tokens.colorNeutralBackground3,
-                fontWeight: 600,
-              }}
-            >
+            <span className="letter-badge">
               {(v.file.textureLetter ?? "?").toUpperCase()}
             </span>
             <div className="card-text">
@@ -318,34 +318,30 @@ function ItemPanel({ id }: { id: number }) {
           </div>
         );
       })}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
-        <Button icon={<Image20Regular />} disabled={!i.collection} onClick={() => setVariantsOpen(true)}>
-          {t("variants.edit")}
-        </Button>
-        <span className="muted" style={{ fontSize: 12, display: "flex", gap: 6 }}>
-          <Info16Regular style={{ flexShrink: 0, marginTop: 2 }} />
-          {t("clothing.editingSoon")}
-        </span>
-      </div>
       {variantsOpen && <VariantEditor itemId={i.id} name={itemName(i)} open={variantsOpen} onClose={() => setVariantsOpen(false)} />}
 
-      <Accordion collapsible style={{ marginTop: 16 }}>
+      <Accordion collapsible style={{ marginTop: 16 }} className="tech-accordion">
         <AccordionItem value="adv">
           <AccordionHeader>{t("clothing.advanced")}</AccordionHeader>
           <AccordionPanel>
             {[...d.drawables, ...d.physics, ...d.variations.map((v) => v.file)].map((f) => (
-              <div key={f.id} className="card stack" style={{ fontSize: 12 }}>
-                <div className="kv selectable" style={{ fontSize: 12 }}>
+              <div key={f.id} className="tech-block">
+                <div className="tech-title selectable" title={f.absPath}>
+                  {f.fileName}
+                </div>
+                <div className="kv selectable">
                   <span>{t("textures.file")}</span>
-                  <span className="mono">{f.relPath}</span>
+                  <span className="mono wrap">{f.relPath}</span>
                   <span>{t("clothing.version")}</span>
                   <span>{f.rscVersion ?? "–"}</span>
                   <span>{t("clothing.inStream")}</span>
                   <span>{f.inStream ? t("common.yes") : t("common.no")}</span>
                   <span>{t("clothing.canonical")}</span>
-                  <span className="mono">{f.canonicalName ?? "–"}</span>
+                  <span className="mono wrap">{f.canonicalName ?? "–"}</span>
                   <span>{t("clothing.hash")}</span>
-                  <span className="mono truncate">{f.hash ?? "–"}</span>
+                  <span className="mono" title={f.hash ?? undefined}>
+                    {f.hash ? `${f.hash.slice(0, 16)}…` : "–"}
+                  </span>
                 </div>
               </div>
             ))}
@@ -353,6 +349,52 @@ function ItemPanel({ id }: { id: number }) {
         </AccordionItem>
       </Accordion>
     </div>
+  );
+}
+
+/** Issues of one item grouped by code: one card per problem type with the affected files. */
+function IssueGroups({ d }: { d: ItemDetail }) {
+  const { t, lang } = useI18n();
+  const files = new Map<number, FileRow>();
+  [...d.drawables, ...d.physics, ...d.variations.map((v) => v.file)].forEach((f) => files.set(f.id, f));
+  const groups = new Map<string, IssueRow[]>();
+  for (const x of d.issues) groups.set(x.code, [...(groups.get(x.code) ?? []), x]);
+  const sorted = [...groups.values()].sort((a, b) => a[0].severity - b[0].severity);
+  return (
+    <>
+      {sorted.map((g) => {
+        const x = g[0];
+        const names = g.flatMap((i) => (i.fileIds.length ? i.fileIds.map((id) => files.get(id)?.fileName ?? null) : [null]));
+        const shown = [...new Set(names.filter((n): n is string => !!n))];
+        return (
+          <div key={x.code} className="card issue-card">
+            <SeverityIcon severity={x.severity} />
+            <div className="card-text" style={{ gap: 4 }}>
+              <span className="issue-head">
+                <b>{issueTitle(lang, x.code)}</b>
+                {g.length > 1 && (
+                  <Badge appearance="tint" shape="rounded" size="small">
+                    {t("clothing.affected", { n: g.length })}
+                  </Badge>
+                )}
+              </span>
+              <span className="card-desc">{issueHint(lang, x.code, x.suggestion)}</span>
+              {shown.length > 0 ? (
+                <ul className="issue-files selectable">
+                  {shown.map((n) => (
+                    <li key={n} title={n}>
+                      {n}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="card-desc selectable wrap">{x.message}</span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </>
   );
 }
 
