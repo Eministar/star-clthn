@@ -2,6 +2,13 @@
 
 Alle Funktionen sind technisch implementiert und automatisiert getestet. **Nicht im Spiel (FiveM) getestet.** Vor dem Einsatz auf einem Server bitte mit Kopien testen (siehe `docs/FIVEM_TESTPLAN.md`).
 
+## v0.2.5
+
+### Verbessert
+- **Konflikte gesammelt auflösen:** „Alle: lokale Version“, „Alle: Laufwerk-Version“ und „Jeweils die neuere“ entscheiden alle Konflikte mit einem Klick – danach z. B. „Push (450)“.
+- Pro Datei steht, welche Seite neuer ist („lokal neuer“ / „Laufwerk neuer“), dazu eine Zusammenfassung.
+- Kompakte Konfliktliste: eine Zeile pro Datei, lange Pfade zeigen das Dateiende, bei vielen Konflikten erst 50 mit „Alle anzeigen“.
+
 ## v0.2.4
 
 ### Verbessert
