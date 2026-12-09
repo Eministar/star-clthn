@@ -568,7 +568,7 @@ pub fn execute(
         };
     if let Err(e) = run() {
         tracing::warn!(%e, "change failed, rolling back");
-        let r = revert_state(&m, &dir);
+        let r = revert_state(&m, &dir, &|done, total| ctx.progress("rollback", done, total));
         m.undone_at = Some(chrono::Utc::now().to_rfc3339());
         let _ = fsutil::write_json_atomic(&mpath, &m);
         if !r.skipped.is_empty() {
@@ -611,13 +611,26 @@ fn write_new(p: &Path, data: &[u8]) -> Result<()> {
 
 /// Bring the files back to the state before the change, using only the
 /// manifest and what is on disk. Files that were changed afterwards are skipped.
-fn revert_state(m: &TxnManifest, dir: &Path) -> RevertResult {
+fn revert_state(m: &TxnManifest, dir: &Path, progress: &dyn Fn(u64, u64)) -> RevertResult {
     let mut r = RevertResult {
         roots: m.roots.clone(),
         ..Default::default()
     };
+    // files this change deletes (or replaces): path -> hash of the original
+    let originals: HashMap<String, &str> = m
+        .ops
+        .iter()
+        .filter_map(|o| match o {
+            FileOp::Delete { path, hash, .. } => Some((key(path), hash.as_str())),
+            _ => None,
+        })
+        .collect();
+    let total = (m.ops.len() * 2) as u64;
+    let mut step = 0u64;
     // Phase 1: remove what this change created, move moved files to their temp names.
     for (i, op) in m.ops.iter().enumerate().rev() {
+        step += 1;
+        progress(step, total);
         let tmp = m.temps[i].as_deref();
         match op {
             FileOp::Copy { to, hash, .. } | FileOp::Create { path: to, hash, .. } => {
@@ -625,10 +638,14 @@ fn revert_state(m: &TxnManifest, dir: &Path) -> RevertResult {
                     let _ = std::fs::remove_file(t);
                 }
                 if exists(to) {
-                    if file_hash_is(to, hash) {
+                    let now = hash_file(Path::new(to)).unwrap_or_default();
+                    if &now == hash {
                         if std::fs::remove_file(to).is_ok() {
                             r.restored += 1;
                         }
+                    } else if originals.get(&key(to)) == Some(&now.as_str()) {
+                        // the replaced original is still in place (cancelled
+                        // before it was swapped): nothing to undo
                     } else {
                         r.skipped.push(to.clone());
                     }
@@ -656,6 +673,8 @@ fn revert_state(m: &TxnManifest, dir: &Path) -> RevertResult {
     }
     // Phase 2: moved files back, deleted and modified files from the backup.
     for (i, op) in m.ops.iter().enumerate() {
+        step += 1;
+        progress(step, total);
         match op {
             FileOp::Move { from, to, .. } => {
                 let t = m.temps[i].as_deref().unwrap_or_default();
@@ -731,7 +750,7 @@ pub fn undo(dir: &Path) -> Result<RevertResult> {
             "Diese Änderung wurde bereits rückgängig gemacht.".into(),
         ));
     }
-    let r = revert_state(&m, dir);
+    let r = revert_state(&m, dir, &|_, _| {});
     m.undone_at = Some(chrono::Utc::now().to_rfc3339());
     fsutil::write_json_atomic(&mpath, &m)?;
     Ok(r)

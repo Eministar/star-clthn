@@ -2,6 +2,14 @@
 
 Alle Funktionen sind technisch implementiert und automatisiert getestet. **Nicht im Spiel (FiveM) getestet.** Vor dem Einsatz auf einem Server bitte mit Kopien testen (siehe `docs/FIVEM_TESTPLAN.md`).
 
+## v0.2.7
+
+### Behoben
+- **Abbrechen meldete fälschlich „Rückabwicklung unvollständig“:** Wurde ein Push oder Pull beim Kopieren abgebrochen, lagen die Originale noch unverändert am Ziel – die Rückabwicklung hielt das für einen Fehler. Das ist jetzt korrekt erkannt; der Abbruch endet ohne Fehlermeldung.
+
+### Verbessert
+- **Abbrechen ist sichtbar:** Nach dem Klick auf ✕ zeigt die Aufgabenleiste sofort „Wird abgebrochen …“ und danach den Fortschritt der Rücknahme, statt scheinbar nichts zu tun.
+
 ## v0.2.6
 
 ### Verbessert
