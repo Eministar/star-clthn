@@ -10,9 +10,10 @@ Status: **technisch implementiert.** Getestet sind:
 
 ```
 git tag v0.2.1 → GitHub Actions (release.yml)
-    → Tests, Build, NSIS-Installer
-    → Update-Paket signieren (Tauri-Updater-Signatur, minisign)
-    → GitHub Release mit *-setup.exe, *-setup.exe.sig, latest.json, SHA256SUMS.txt
+    → parallel: Tests | Build + NSIS-Installer + Signatur (minisign) als Release-Entwurf
+    → beide grün → Entwurf wird veröffentlicht (*-setup.exe, .sig, latest.json, SHA256SUMS.txt)
+git push auf main → GitHub Actions (ci.yml)
+    → Typprüfung + Tests, hält die Build-Caches für das nächste Release warm
 App (Start oder "Nach Updates suchen")
     → https://github.com/<owner>/<repo>/releases/latest/download/latest.json
     → neuere Version? → herunterladen → Signatur prüfen → Installer (passiv) → Neustart
@@ -108,7 +109,11 @@ Der Workflow `Release` läuft automatisch und bricht ab, wenn:
 - die Signatur-Secrets fehlen,
 - ein Test oder die Typprüfung fehlschlägt.
 
-So wird nie ein unvollständiger Build veröffentlicht. Ein vorhandener Tag lässt sich unter Actions → Release → "Run workflow" erneut bauen.
+Bis dahin bleibt das Release ein Entwurf, den die App nicht sieht. So wird nie ein unvollständiger oder ungetesteter Build verteilt.
+
+**Dauer:** Tests und Build laufen gleichzeitig und nutzen die Caches, die `ci.yml` beim letzten Push auf `main` gespeichert hat. GitHub erlaubt einem Tag nur den Zugriff auf Caches von `main`, nicht auf die eines anderen Tags. Es reicht, dass `main` irgendwann vorher einmal durch CI gelaufen ist; geänderte Abhängigkeiten werden nachkompiliert. Ohne jeden Cache wird alles neu gebaut (≈ 15 min).
+
+Ein vorhandener Tag lässt sich unter Actions → Release → "Run workflow" erneut bauen.
 
 ## 5. Fehlerbehebung
 
