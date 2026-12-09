@@ -20,6 +20,7 @@ page.on("pageerror", (error) => errors.push(error.message));
 let project;
 try {
   await page.waitForFunction(() => !!document.querySelector(".shell"));
+  if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.emulateMedia({ colorScheme: "dark" });
   assert.equal(await invoke("project_info"), null, "Run this test in a fresh app instance.");
   await page.evaluate(() => {
     window.previewContexts = [];
@@ -38,6 +39,15 @@ try {
     assert(attempt < 150 && status !== "failed" && status !== "cancelled", "Sample pack import did not complete.");
     await delay(200);
   }
+  await btn(/^(Textures|Texturen)$/).click();
+  const sort = page.getByLabel(/^(Sort textures|Texturen sortieren)$/);
+  await sort.selectOption("resolutionDesc");
+  const largest = (await invoke("list_textures", { filter: { sort: "resolutionDesc" }, offset: 0, limit: 1 })).rows[0];
+  await page.waitForFunction(({ width, height }) => document.querySelector(".texture-dimensions")?.textContent === width + "×" + height, largest);
+  await sort.selectOption("memoryDesc");
+  const heaviest = (await invoke("list_textures", { filter: { sort: "memoryDesc" }, offset: 0, limit: 1 })).rows[0];
+  await page.waitForFunction((name) => document.querySelector(".list-row .mono")?.title === name, heaviest.fileName);
+  if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.screenshot({ path: join(process.env.STAR_PREVIEW_SCREENSHOTS, "texture-list.png") });
   await btn(/^(3D Preview|3D-Vorschau)$/).click();
   const tiles = page.locator(".gallery-open");
   await tiles.first().waitFor();
@@ -67,6 +77,8 @@ try {
   await page.locator(".preview-status-corner").waitFor({ state: "hidden" });
   await btn(/^(Front|Vorne)$/).click();
   const front = await canvas.screenshot({ animations: "disabled" });
+  await btn(/^(Zoom in|Vergrößern)$/).click();
+  assert.notDeepEqual(await canvas.screenshot({ animations: "disabled" }), front, "Zoom must redraw the model.");
   await btn(/^(Back|Hinten)$/).click();
   assert.notDeepEqual(await canvas.screenshot({ animations: "disabled" }), front, "Camera controls must redraw the model.");
   await btn(/^(Front|Vorne)$/).click();
@@ -74,6 +86,12 @@ try {
   await page.locator(".preview-status-corner").waitFor({ state: "hidden" });
   assert.notDeepEqual(await canvas.screenshot({ animations: "disabled" }), front, "Variant switch must redraw the material.");
   if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.screenshot({ path: join(process.env.STAR_PREVIEW_SCREENSHOTS, "model.png") });
+  await page.setViewportSize({ width: 980, height: 680 });
+  await btn(/^(Back to selection|Zur Auswahl)$/).waitFor();
+  assert.equal(await tiles.first().isVisible(), false);
+  assert.equal(await page.evaluate(() => !!document.fullscreenElement), false);
+  if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.screenshot({ path: join(process.env.STAR_PREVIEW_SCREENSHOTS, "model-narrow.png") });
+  await page.setViewportSize({ width: 1280, height: 820 });
   // Switching away and back releases the retired canvas and creates one new context.
   for (let attempt = 0; attempt < 4; attempt++) {
     await page.getByRole("tab", { name: /^(Texture|Textur)$/ }).click();
@@ -110,6 +128,10 @@ try {
   await detached.waitForURL((url) => url.hash === "#clothing-preview/" + project.id + "/" + second.id);
   await detached.locator(".detached-preview .model-canvas canvas").waitFor();
   assert.equal(context.pages().filter((tab) => tab.url().includes("#clothing-preview/")).length, 1);
+  await page.locator(".preview-edit-actions").getByRole("button", { name: "Texture Studio", exact: true }).click();
+  await page.getByRole("heading", { name: "Texture Studio", exact: true }).waitFor();
+  await btn(/^(Open preview|Vorschau öffnen)$/).click();
+  await page.waitForFunction(() => document.querySelectorAll(".preview-variant")[1]?.getAttribute("aria-pressed") === "true");
   assert.deepEqual(errors, []);
   console.log("WebView2 gallery, YDD camera and variant switches, texture controls, viewer teardown and detached preview passed.");
 } finally {

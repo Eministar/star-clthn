@@ -273,7 +273,10 @@ export interface PreviewMaterials {
   warnings: string[];
 }
 
+export type TextureSort = "name" | "resolutionDesc" | "resolutionAsc" | "memoryDesc" | "memoryAsc" | "fileSizeDesc" | "fileSizeAsc";
+
 export interface TextureFilter {
+  sort?: TextureSort;
   search?: string;
   format?: string;
   problem?: string;
