@@ -100,6 +100,14 @@ impl JobCtx {
         c
     }
 
+    /// A context outside the job list that can be cancelled through `cancel`.
+    pub fn with_cancel(cancel: Arc<AtomicBool>) -> JobCtx {
+        JobCtx {
+            cancel,
+            ..Self::detached()
+        }
+    }
+
     /// A no-op context for synchronous use (tests, CLI).
     pub fn detached() -> JobCtx {
         let mgr = JobManager::new();

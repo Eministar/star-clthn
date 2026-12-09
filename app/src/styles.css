@@ -639,3 +639,7 @@ textarea,
 .sync-del { color: var(--colorPaletteRedForeground1); }
 .sync-path-row { display: flex; gap: 6px; }
 .sync-confirm-list { max-height: 220px; overflow: auto; font-family: var(--fontFamilyMonospace); font-size: 12px; padding: 8px; border-radius: 4px; background: var(--colorNeutralBackground3); }
+.sync-progress { display: flex; flex-direction: column; gap: 6px; }
+.sync-progress-line { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.sync-progress-detail { display: flex; gap: 12px; font-size: 12px; min-width: 0; }
+.sync-progress-detail .sync-file { flex: 1 1 auto; }
