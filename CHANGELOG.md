@@ -2,6 +2,13 @@
 
 Alle Funktionen sind technisch implementiert und automatisiert getestet. **Nicht im Spiel (FiveM) getestet.** Vor dem Einsatz auf einem Server bitte mit Kopien testen (siehe `docs/FIVEM_TESTPLAN.md`).
 
+## v0.2.3
+
+### Verbessert
+- **Netzlaufwerk-Sync zeigt den Fortschritt:** Beim Vergleichen siehst du, welcher Ordner gerade gelesen wird, wie viele Dateien schon verglichen sind (mit Balken und Prozent), wie viel gelesen wurde und welche Datei gerade dran ist.
+- Ein laufender Vergleich lässt sich mit **Abbrechen** stoppen.
+- Die automatische Prüfung im Hintergrund und ein Klick auf „Prüfen“ lesen das Laufwerk nicht mehr doppelt gleichzeitig.
+
 ## v0.2.2
 
 ### Neu

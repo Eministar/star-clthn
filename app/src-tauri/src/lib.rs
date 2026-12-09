@@ -128,16 +128,72 @@ fn sync_remove_link(s: State<AppState>, id: String) -> Res<()> {
     map(s.engine.sync_remove_link(&id))
 }
 
-/// Reads both folders; may take a moment on a slow network drive.
+type CancelFlags = std::sync::Mutex<
+    std::collections::HashMap<String, Arc<std::sync::atomic::AtomicBool>>,
+>;
+
+fn sync_cancel_flags() -> &'static CancelFlags {
+    static F: std::sync::OnceLock<CancelFlags> = std::sync::OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SyncProgressEvent<'a> {
+    link_id: &'a str,
+    #[serde(flatten)]
+    progress: &'a clothing_core::sync::SyncProgress,
+}
+
+/// Compare one link, emitting `sync-progress` events. `wait = false` skips
+/// links that are being compared already (background check).
+fn run_sync_check(
+    app: &tauri::AppHandle,
+    engine: &Engine,
+    id: &str,
+    wait: bool,
+) -> clothing_core::Result<Option<clothing_core::sync::SyncStatus>> {
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    sync_cancel_flags()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id.to_string(), cancel.clone());
+    let emit = |p: &clothing_core::sync::SyncProgress| {
+        let _ = app.emit("sync-progress", SyncProgressEvent { link_id: id, progress: p });
+    };
+    let r = engine.sync_status_with(id, cancel, &emit, wait);
+    sync_cancel_flags()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(id);
+    let _ = app.emit("sync-progress-end", id);
+    r
+}
+
+/// Reads both folders; may take a while on a slow network drive (progress
+/// arrives as `sync-progress` events, cancel with `sync_cancel`).
 #[tauri::command]
-async fn sync_status(s: State<'_, AppState>, id: String) -> Res<Value> {
+async fn sync_status(app: tauri::AppHandle, s: State<'_, AppState>, id: String) -> Res<Value> {
     let engine = s.engine.clone();
-    tauri::async_runtime::spawn_blocking(move || json(engine.sync_status(&id)))
-        .await
-        .map_err(|e| ErrorDto {
-            code: "internal".into(),
-            message: e.to_string(),
-        })?
+    tauri::async_runtime::spawn_blocking(move || {
+        json(run_sync_check(&app, &engine, &id, true).map(|s| s.expect("waited")))
+    })
+    .await
+    .map_err(|e| ErrorDto {
+        code: "internal".into(),
+        message: e.to_string(),
+    })?
+}
+
+#[tauri::command]
+fn sync_cancel(id: String) {
+    if let Some(c) = sync_cancel_flags()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&id)
+    {
+        c.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 #[tauri::command]
@@ -165,8 +221,9 @@ fn spawn_sync_watch(app: tauri::AppHandle, engine: Arc<Engine>) {
         if let Ok(links) = engine.sync_links() {
             let summary: Vec<SyncSummary> = links
                 .into_iter()
-                .map(|l| match engine.sync_status(&l.id) {
-                    Ok(st) => SyncSummary {
+                .filter_map(|l| match run_sync_check(&app, &engine, &l.id, false) {
+                    Ok(None) => None, // being compared right now
+                    Ok(Some(st)) => Some(SyncSummary {
                         link_id: l.id,
                         name: l.name,
                         pull: st.pull,
@@ -174,8 +231,9 @@ fn spawn_sync_watch(app: tauri::AppHandle, engine: Arc<Engine>) {
                         conflicts: st.conflicts,
                         fingerprint: st.fingerprint,
                         error: None,
-                    },
-                    Err(e) => SyncSummary {
+                    }),
+                    Err(clothing_core::error::CoreError::Cancelled) => None,
+                    Err(e) => Some(SyncSummary {
                         link_id: l.id,
                         name: l.name,
                         pull: 0,
@@ -183,7 +241,7 @@ fn spawn_sync_watch(app: tauri::AppHandle, engine: Arc<Engine>) {
                         conflicts: 0,
                         fingerprint: String::new(),
                         error: Some(e.to_string()),
-                    },
+                    }),
                 })
                 .collect();
             if !summary.is_empty() {
@@ -794,6 +852,7 @@ pub fn run() {
             sync_add_link,
             sync_remove_link,
             sync_status,
+            sync_cancel,
             start_sync,
             create_project,
             open_project,
