@@ -168,6 +168,49 @@ export interface JobInfo {
   finishedAt: string | null;
 }
 
+export interface SyncLinkInfo {
+  id: string;
+  name: string;
+  local: string;
+  remote: string;
+  lastSync: string | null;
+  trackedFiles: number;
+}
+
+export type SyncAction = "inSync" | "download" | "deleteLocal" | "upload" | "deleteRemote" | "conflict";
+
+export interface SyncEntry {
+  path: string;
+  action: SyncAction;
+  local: { size: number; mtime: number } | null;
+  remote: { size: number; mtime: number } | null;
+  tracked: boolean;
+}
+
+export interface SyncStatus {
+  link: SyncLinkInfo;
+  checkedAt: string;
+  fingerprint: string;
+  inSync: number;
+  pull: number;
+  push: number;
+  conflicts: number;
+  pullBytes: number;
+  pushBytes: number;
+  remoteLockedBy: string | null;
+  entries: SyncEntry[];
+}
+
+export interface SyncSummary {
+  linkId: string;
+  name: string;
+  pull: number;
+  push: number;
+  conflicts: number;
+  fingerprint: string;
+  error: string | null;
+}
+
 export interface Page<T> {
   total: number;
   offset: number;
@@ -567,6 +610,15 @@ export const api = {
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
   recentProjects: () => invoke<RecentProject[]>("recent_projects"),
   forgetRecent: (path: string) => invoke<void>("forget_recent", { path }),
+  /** Opens an existing folder in Explorer (folders only, never files). */
+  openFolder: (path: string) => invoke<void>("open_folder", { path }),
+  syncLinks: () => invoke<SyncLinkInfo[]>("sync_links"),
+  syncAddLink: (name: string, local: string, remote: string) =>
+    invoke<SyncLinkInfo>("sync_add_link", { name, local, remote }),
+  syncRemoveLink: (id: string) => invoke<void>("sync_remove_link", { id }),
+  syncStatus: (id: string) => invoke<SyncStatus>("sync_status", { id }),
+  startSync: (request: { linkId: string; direction: "pull" | "push"; fingerprint: string; resolve: string[] }) =>
+    invoke<number>("start_sync", { request }),
   createProject: (name: string, parent?: string) =>
     invoke<ProjectInfo>("create_project", { name, parent: parent ?? null }),
   openProject: (path: string) => invoke<ProjectInfo>("open_project", { path }),
