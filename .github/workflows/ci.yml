@@ -1,0 +1,75 @@
+# Tests on every push and pull request. On main it also keeps the Rust build
+# caches warm: GitHub only lets a tag run read caches of the default branch, so
+# the release workflow restores what this workflow saved on main.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Type check
+        working-directory: app
+        run: npx tsc --noEmit -p .
+
+      - name: Tests
+        run: cargo test --workspace --locked
+
+  # Same compiler settings as the release build, so a tagged release only has to
+  # recompile what changed since the last push to main.
+  warm-release-cache:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    env:
+      STAR_UPDATE_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Release build (no installer)
+        working-directory: app
+        run: npx tauri build --no-bundle

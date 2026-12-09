@@ -8,6 +8,10 @@
 #   TAURI_SIGNING_PRIVATE_KEY           content of star-clothing-updater.key
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  password of that key
 # See docs/UPDATES.md.
+#
+# Speed: build and tests run in parallel. The release is created as a draft and
+# only published (and thereby offered as an update) when both succeeded. Both
+# jobs restore the Rust caches that ci.yml saves on main.
 
 name: Release
 
@@ -28,7 +32,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test
+          save-if: false
+
+      - name: Tests
+        run: cargo test --workspace --locked
+
+  build:
     runs-on: windows-latest
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -61,17 +82,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release
+          save-if: false
 
       - name: Install frontend dependencies
         working-directory: app
         run: npm ci
-
-      - name: Tests
-        run: cargo test --workspace --locked
-
-      - name: Type check
-        working-directory: app
-        run: npx tsc --noEmit -p .
 
       - name: Release notes
         id: notes
@@ -81,7 +98,8 @@ jobs:
           $delim = "EOF_$([guid]::NewGuid().ToString('N'))"
           "body<<$delim`n$body`n$delim" >> $env:GITHUB_OUTPUT
 
-      - name: Build and publish
+      # the frontend build (npm run build) includes the TypeScript check
+      - name: Build (draft release)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -92,9 +110,8 @@ jobs:
           tagName: ${{ env.TAG }}
           releaseName: STAR Clothing Manager ${{ env.TAG }}
           releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
-          # tags with a suffix (v0.2.0-rc.1) become pre-releases and are not offered as updates
-          prerelease: ${{ contains(env.TAG, '-') }}
+          # drafts are invisible to the updater until the publish job runs
+          releaseDraft: true
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
           args: '--config {"bundle":{"createUpdaterArtifacts":true}}'
@@ -109,3 +126,17 @@ jobs:
           $lines | Set-Content -Encoding utf8 SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
           gh release upload $env:TAG SHA256SUMS.txt --clobber
+
+  publish:
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Publish release
+        run: |
+          # tags with a suffix (v0.3.0-rc.1) become pre-releases and are not offered as updates
+          if [[ "$TAG" == *-* ]]; then pre=true; else pre=false; fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=$pre --latest=$([[ $pre == true ]] && echo false || echo true)
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease
