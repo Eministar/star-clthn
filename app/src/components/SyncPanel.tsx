@@ -86,6 +86,7 @@ const de = {
   confirmPush: "{n} Dateien werden auf dem Netzlaufwerk aktualisiert ({bytes}), {d} gelöscht. Dateien auf dem Laufwerk, die dabei überschrieben oder gelöscht werden, werden vorher lokal gesichert. Während des Push ist das Laufwerk für andere gesperrt.",
   undoHint: "Lässt sich unten unter „Letzte Synchronisierungen“ rückgängig machen.",
   history: "Letzte Synchronisierungen",
+  sides: "lokal {l} · Laufwerk {r}",
   undo: "Rückgängig",
   undoConfirm: "Diese Synchronisierung rückgängig machen? Die gesicherten Dateien werden wiederhergestellt – nur Dateien, die seitdem niemand verändert hat. Betroffene Dateien erscheinen danach als Konflikt, damit du neu entscheiden kannst.",
   started: "{dir} gestartet",
@@ -137,6 +138,7 @@ const en: typeof de = {
   confirmPush: "{n} files are updated on the network drive ({bytes}), {d} deleted. Files on the drive that get overwritten or deleted are backed up locally first. The drive is locked for others during the push.",
   undoHint: "Can be undone below under “Recent syncs”.",
   history: "Recent syncs",
+  sides: "local {l} · drive {r}",
   undo: "Undo",
   undoConfirm: "Undo this sync? The backed-up files are restored – only files nobody changed since. Affected files then show up as conflicts so you can decide again.",
   started: "{dir} started",
@@ -484,7 +486,10 @@ function SyncLinkCard({
                 {e.path}
               </span>
               <span className="muted sync-sides">
-                lokal {e.local ? formatBytes(e.local.size) : "–"} · Laufwerk {e.remote ? formatBytes(e.remote.size) : "–"}
+                {t("sides", {
+                  l: e.local ? formatBytes(e.local.size) : "–",
+                  r: e.remote ? formatBytes(e.remote.size) : "–",
+                })}
               </span>
               <Select
                 size="small"
@@ -541,7 +546,7 @@ function SyncHistory() {
       {items.map((h) => (
         <div key={h.backupDir} className="sync-row">
           <span className="sync-file">
-            {h.title} · {h.ops} · {formatDate(lang as Lang, h.createdAt)}
+            {h.title} · {formatDate(lang as Lang, h.createdAt)}
           </span>
           <Button size="small" appearance="subtle" onClick={() => undo(h)}>
             {t("undo")}
