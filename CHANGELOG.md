@@ -2,6 +2,12 @@
 
 Alle Funktionen sind technisch implementiert und automatisiert getestet. **Nicht im Spiel (FiveM) getestet.** Vor dem Einsatz auf einem Server bitte mit Kopien testen (siehe `docs/FIVEM_TESTPLAN.md`).
 
+## v0.2.6
+
+### Verbessert
+- **Fortschritt bei Push und Pull:** Die Aufgabenleiste zeigt jetzt jede Phase mit Dateizahlen – Ordner lesen, vergleichen, „Sicherung wird erstellt 120 / 450“, „Dateien werden kopiert 37 / 450“, übernehmen und Sync-Stand speichern. Vorher stand dort lange nur „Startet“ bzw. eine Schrittzahl (z. B. 8 / 1.800), die nicht der Dateizahl entsprach.
+- Gilt auch für alle anderen Dateiänderungen (Korrekturen, Umbenennen), die über das Änderungsprotokoll laufen.
+
 ## v0.2.5
 
 ### Verbessert
