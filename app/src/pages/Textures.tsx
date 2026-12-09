@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { Dropdown, Option, SearchBox, Spinner, tokens } from "@fluentui/react-components";
+import { Dropdown, Option, SearchBox, Select, Spinner, tokens } from "@fluentui/react-components";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, formatBytes, TextureFilter, TextureRow } from "../api";
+import { Warning16Regular } from "@fluentui/react-icons";
+import { api, errorMessage, formatBytes, TextureFilter, TextureRow, TextureSort } from "../api";
 import { Key, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { NoProject, PageTitle } from "../components/common";
 import { usePagedRows, VirtualList } from "../components/VirtualList";
 import { showNativeMenu } from "../components/contextMenu";
 
-const COLS = "minmax(200px, 2fr) minmax(120px, 1fr) 110px 120px 50px 90px";
+const COLS = "minmax(92px, 2fr) minmax(72px, 1fr) 99px 77px 40px 83px 78px";
+const SORTS: TextureSort[] = ["name", "resolutionDesc", "resolutionAsc", "memoryDesc", "memoryAsc", "fileSizeDesc", "fileSizeAsc"];
 const PROBLEMS = ["oversized", "uncompressed", "nomips", "npot"] as const;
 
 export function TexturesPage() {
@@ -18,6 +20,8 @@ export function TexturesPage() {
   const [q, setQ] = useState("");
   const [format, setFormat] = useState<string | undefined>();
   const [problem, setProblem] = useState<string | undefined>(app.pageParams.problem);
+  const [sort, setSort] = useState<TextureSort>("name");
+  const maxEdge = app.settings?.maxTextureSize ?? 2048;
   const [formats, setFormats] = useState<[string, number][]>([]);
 
   useEffect(() => {
@@ -29,8 +33,8 @@ export function TexturesPage() {
   }, [app.project?.id, app.dataVersion]);
 
   const filter: TextureFilter = useMemo(
-    () => ({ search: q || undefined, format, problem, maxSize: app.settings?.maxTextureSize }),
-    [q, format, problem, app.settings?.maxTextureSize],
+    () => ({ search: q || undefined, format, problem, sort, maxSize: maxEdge }),
+    [q, format, problem, sort, maxEdge],
   );
   const rows = usePagedRows<TextureRow>((o, l) => api.listTextures(filter, o, l), [filter, app.dataVersion, app.project?.id]);
 
@@ -38,6 +42,9 @@ export function TexturesPage() {
 
   const isPot = (v: number) => v > 0 && (v & (v - 1)) === 0;
   const warn = { color: tokens.colorPaletteMarigoldForeground1 };
+
+  const oversizedLabel = t("textures.overLimit", { n: maxEdge.toLocaleString() });
+  const problemLabel = (value: string) => value === "oversized" ? oversizedLabel : t(`textures.problem.${value}` as Key);
 
   return (
     <div className="page fill">
@@ -59,7 +66,7 @@ export function TexturesPage() {
           ))}
         </Dropdown>
         <Dropdown
-          value={problem ? t(`textures.problem.${problem}` as Key) : `${t("textures.problem")}: ${t("common.none")}`}
+          value={problem ? problemLabel(problem) : `${t("textures.problem")}: ${t("common.none")}`}
           selectedOptions={[problem ?? ""]}
           onOptionSelect={(_, d) => setProblem(d.optionValue || undefined)}
           style={{ minWidth: 170 }}
@@ -68,10 +75,13 @@ export function TexturesPage() {
           <Option value="">{t("common.none")}</Option>
           {PROBLEMS.map((p) => (
             <Option key={p} value={p}>
-              {t(`textures.problem.${p}` as Key)}
+              {problemLabel(p)}
             </Option>
           ))}
         </Dropdown>
+        <Select aria-label={t("textures.sort")} value={sort} onChange={(e) => setSort(e.target.value as TextureSort)}>
+          {SORTS.map((value) => <option key={value} value={value}>{t(`textures.sort.${value}`)}</option>)}
+        </Select>
         <span className="muted" style={{ marginLeft: "auto", fontSize: 12 }}>
           {rows.total !== null && t("common.results", { n: rows.total.toLocaleString() })}
         </span>
@@ -82,9 +92,10 @@ export function TexturesPage() {
         <span>{t("textures.size")}</span>
         <span>{t("textures.format")}</span>
         <span>{t("textures.mips")}</span>
-        <span style={{ textAlign: "right" }}>{t("textures.memory")}</span>
+        <span style={{ textAlign: "right" }} title={t("textures.memoryHint")}>{t("textures.memory")}</span>
+        <span style={{ textAlign: "right" }} title={t("textures.fileSizeHint")}>{t("textures.fileSize")}</span>
       </div>
-      {rows.total === null ? (
+      {rows.error ? <div className="empty" role="alert">{errorMessage(rows.error)}</div> : rows.total === null ? (
         <div className="empty">
           <Spinner size="small" />
         </div>
@@ -92,6 +103,7 @@ export function TexturesPage() {
         <div className="empty">{t("textures.empty")}</div>
       ) : (
         <VirtualList
+          key={JSON.stringify([app.project.id, filter])}
           count={rows.total}
           get={rows.get}
           version={rows.version}
@@ -118,14 +130,16 @@ export function TexturesPage() {
                   {r.fileName}
                 </span>
                 <span className="truncate muted">{r.name}</span>
-                <span style={!isPot(r.width) || !isPot(r.height) || Math.max(r.width, r.height) > (app.settings?.maxTextureSize ?? 2048) ? warn : undefined}>
+                <span className="texture-dimensions" style={!isPot(r.width) || !isPot(r.height) || Math.max(r.width, r.height) > maxEdge ? warn : undefined}>
                   {r.width}×{r.height}
+                  {Math.max(r.width, r.height) > maxEdge && <span title={oversizedLabel} role="img" aria-label={oversizedLabel}><Warning16Regular /></span>}
                 </span>
                 <span style={r.compressed ? undefined : warn}>{r.format}</span>
                 <span style={r.levels <= 1 && Math.max(r.width, r.height) > 4 ? warn : undefined}>{r.levels}</span>
                 <span style={{ textAlign: "right" }} className="muted">
                   {r.dataSize !== null ? formatBytes(r.dataSize) : "–"}
                 </span>
+                <span style={{ textAlign: "right" }} className="muted">{formatBytes(r.fileSize)}</span>
               </div>
             ) : (
               <div className="list-row" style={{ gridTemplateColumns: COLS }}>

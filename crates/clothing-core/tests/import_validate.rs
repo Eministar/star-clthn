@@ -1,6 +1,6 @@
 //! Integration tests: import a synthetic resource tree, check grouping and validation.
 
-use clothing_core::catalog::{self, ItemFilter, TextureFilter};
+use clothing_core::catalog::{self, ItemFilter, TextureFilter, TextureSort};
 use clothing_core::import;
 use clothing_core::jobs::JobCtx;
 use clothing_core::project::Project;
@@ -178,6 +178,33 @@ fn import_group_validate_reimport() {
     )
     .unwrap();
     assert_eq!(tex.total, 1);
+
+    for (sort, measure) in [
+        (
+            TextureSort::ResolutionDesc,
+            (|t: &catalog::TextureRow| t.width.max(t.height)) as fn(&catalog::TextureRow) -> i64,
+        ),
+        (TextureSort::MemoryDesc, |t| t.data_size.unwrap_or(-1)),
+        (TextureSort::FileSizeDesc, |t| t.file_size),
+    ] {
+        let filter = TextureFilter {
+            sort,
+            ..Default::default()
+        };
+        let head = catalog::list_textures(&conn, &filter, 0, 2).unwrap();
+        let tail = catalog::list_textures(&conn, &filter, 2, 20).unwrap();
+        let rows: Vec<_> = head.rows.into_iter().chain(tail.rows).collect();
+        assert_eq!(rows.len(), head.total as usize);
+        assert!(rows
+            .windows(2)
+            .all(|pair| measure(&pair[0]) >= measure(&pair[1])));
+        let ids: std::collections::HashSet<_> = rows.iter().map(|t| t.texture_id).collect();
+        assert_eq!(
+            ids.len(),
+            rows.len(),
+            "no duplicate rows across page boundaries"
+        );
+    }
 
     // Labels survive re-grouping
     catalog::set_item_label(&conn, jbib0.id, Some("Police vest")).unwrap();

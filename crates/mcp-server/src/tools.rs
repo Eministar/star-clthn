@@ -753,6 +753,7 @@ fn tex_filter(a: &Value) -> TextureFilter {
         format: a_str(a, "format").map(str::to_string),
         problem: a_str(a, "problem").map(str::to_string),
         max_size: a_i64(a, "minEdge"),
+        ..Default::default()
     }
 }
 

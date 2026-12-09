@@ -312,6 +312,20 @@ pub struct TextureFilter {
     /// `oversized`, `uncompressed`, `nomips`, `npot`
     pub problem: Option<String>,
     pub max_size: Option<i64>,
+    pub sort: TextureSort,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextureSort {
+    #[default]
+    Name,
+    ResolutionDesc,
+    ResolutionAsc,
+    MemoryDesc,
+    MemoryAsc,
+    FileSizeDesc,
+    FileSizeAsc,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -374,10 +388,19 @@ pub fn list_textures(
         params_from_iter(args.iter()),
         |r| r.get(0),
     )?;
+    let order = match f.sort {
+        TextureSort::Name => "",
+        TextureSort::ResolutionDesc => "MAX(t.width, t.height) DESC, t.width * t.height DESC, ",
+        TextureSort::ResolutionAsc => "MAX(t.width, t.height), t.width * t.height, ",
+        TextureSort::MemoryDesc => "t.data_size DESC NULLS LAST, ",
+        TextureSort::MemoryAsc => "t.data_size ASC NULLS LAST, ",
+        TextureSort::FileSizeDesc => "fl.size DESC, ",
+        TextureSort::FileSizeAsc => "fl.size, ",
+    };
     let sql = format!(
         "SELECT t.id, fl.id, fl.file_name, fl.abs_path, fl.item_id, fl.texture_letter, t.name, t.width, t.height, t.format,
                 t.compressed, t.levels, t.data_size, fl.size
-         {from}{where_sql} ORDER BY fl.file_name, t.idx LIMIT {limit} OFFSET {offset}"
+         {from}{where_sql} ORDER BY {order}fl.file_name, fl.id, t.idx LIMIT {limit} OFFSET {offset}"
     );
     let mut st = conn.prepare(&sql)?;
     let rows = st

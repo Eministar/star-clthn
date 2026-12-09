@@ -19,7 +19,8 @@ export function usePagedRows<T>(fetchPage: (offset: number, limit: number) => Pr
   const load = useCallback(
     (pageNo: number) => {
       if (pages.current.has(pageNo) || pending.current.has(pageNo)) return;
-      pending.current.add(pageNo);
+      const requestedPages = pending.current;
+      requestedPages.add(pageNo);
       const gen = generation.current;
       fetchPage(pageNo * PAGE, PAGE)
         .then((p) => {
@@ -29,7 +30,7 @@ export function usePagedRows<T>(fetchPage: (offset: number, limit: number) => Pr
           setVersion((v) => v + 1);
         })
         .catch((e) => gen === generation.current && setError(e))
-        .finally(() => pending.current.delete(pageNo));
+        .finally(() => requestedPages.delete(pageNo));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     deps,

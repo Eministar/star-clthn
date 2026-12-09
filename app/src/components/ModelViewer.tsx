@@ -1,5 +1,5 @@
-import { Button, Checkbox, Field, Select, Slider, Spinner } from "@fluentui/react-components";
-import { ArrowReset20Regular, Camera20Regular } from "@fluentui/react-icons";
+import { Button, Checkbox, Field, Popover, PopoverSurface, PopoverTrigger, Select, Slider, Spinner } from "@fluentui/react-components";
+import { ArrowReset20Regular, Camera20Regular, Settings20Regular, ZoomIn20Regular, ZoomOut20Regular } from "@fluentui/react-icons";
 import { save } from "@tauri-apps/plugin-dialog";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -64,7 +64,7 @@ function createViewer(host: HTMLDivElement, lost: () => void) {
   scene.add(fill, key);
   let frame = 0;
   let aspect = 1;
-  let radius = 1;
+  let halfSize = new THREE.Vector3(.5, .5, .5);
   const render = () => renderer.render(scene, controls.object);
   const refresh = () => {
     if (frame) return;
@@ -80,7 +80,7 @@ function createViewer(host: HTMLDivElement, lost: () => void) {
     aspect = width / height;
     perspective.aspect = aspect;
     perspective.updateProjectionMatrix();
-    const half = radius * 1.2 / Math.min(aspect, 1);
+    const half = halfSize.length() * 1.08 / Math.min(aspect, 1);
     orthographic.left = -half * aspect;
     orthographic.right = half * aspect;
     orthographic.top = half;
@@ -93,8 +93,21 @@ function createViewer(host: HTMLDivElement, lost: () => void) {
   observer.observe(host);
   const setView = (view: View) => {
     controls.target.set(0, 0, 0);
-    const distance = radius * 1.15 / Math.sin(Math.atan(Math.tan(THREE.MathUtils.degToRad(21)) * Math.min(aspect, 1)));
-    controls.object.position.copy(new THREE.Vector3(...VIEWS[view]).setLength(Math.min(25, distance)));
+    const direction = new THREE.Vector3(...VIEWS[view]).normalize();
+    const right = new THREE.Vector3(0, 1, 0).cross(direction).normalize();
+    const up = direction.clone().cross(right);
+    const vertical = Math.tan(THREE.MathUtils.degToRad(perspective.fov / 2));
+    let distance = 0;
+    for (const x of [-halfSize.x, halfSize.x]) {
+      for (const y of [-halfSize.y, halfSize.y]) {
+        for (const z of [-halfSize.z, halfSize.z]) {
+          const corner = new THREE.Vector3(x, y, z);
+          const projection = Math.max(Math.abs(corner.dot(up)) / vertical, Math.abs(corner.dot(right)) / (vertical * aspect));
+          distance = Math.max(distance, corner.dot(direction) + projection * 1.15);
+        }
+      }
+    }
+    controls.object.position.copy(direction.setLength(THREE.MathUtils.clamp(distance, .12, 25)));
     controls.object.zoom = 1;
     controls.object.updateProjectionMatrix();
     controls.update();
@@ -113,6 +126,19 @@ function createViewer(host: HTMLDivElement, lost: () => void) {
   setView("reset");
   return {
     canvas, group, refresh, setView, clear,
+    zoomBy(factor: number) {
+      const camera = controls.object;
+      if (camera instanceof THREE.OrthographicCamera) {
+        camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
+        camera.updateProjectionMatrix();
+      } else {
+        const offset = camera.position.clone().sub(controls.target);
+        const distance = THREE.MathUtils.clamp(offset.length() / factor, controls.minDistance, controls.maxDistance);
+        camera.position.copy(controls.target).add(offset.setLength(distance));
+      }
+      controls.update();
+      refresh();
+    },
     setGeometry(geometry: PreviewGeometry) {
       // GTA Z-up to Three Y-up, preserving handedness and the UV winding.
       for (const source of geometry.meshes) {
@@ -120,11 +146,12 @@ function createViewer(host: HTMLDivElement, lost: () => void) {
         mesh.rotation.x = -Math.PI / 2;
         group.add(mesh);
       }
-      const sphere = new THREE.Box3().setFromObject(group).getBoundingSphere(new THREE.Sphere());
+      const bounds = new THREE.Box3().setFromObject(group);
+      const sphere = bounds.getBoundingSphere(new THREE.Sphere());
       const scale = 1 / Math.max(1e-8, sphere.radius);
       group.scale.setScalar(scale);
       group.position.copy(sphere.center.multiplyScalar(-scale));
-      radius = Math.max(.01, sphere.radius * scale);
+      halfSize = bounds.getSize(new THREE.Vector3()).multiplyScalar(scale / 2);
       resize();
       setView("reset");
     },
@@ -197,8 +224,9 @@ function applyMaterials(runtime: ReturnType<typeof createViewer>, maps: PreviewM
   };
 }
 
-export default function ModelViewer({ files, variant, name, thumbnails }: {
+export default function ModelViewer({ files, variant, name, thumbnails, popoverMount }: {
   files: FileRow[]; variant?: number; name: string; thumbnails: ReactNode;
+  popoverMount?: HTMLElement | null;
 }) {
   const app = useApp();
   const { t } = useI18n();
@@ -274,8 +302,7 @@ export default function ModelViewer({ files, variant, name, thumbnails }: {
   const warnings = [...(geometry?.value?.warnings ?? []), ...(maps?.value?.warnings ?? [])];
   if (maps?.error || mapError) warnings.push(maps?.error ?? t("preview.loadError"));
 
-  return <>
-    <div className="preview-controls">
+  const modelOptions = <div className="preview-controls">
       {files.length > 1 && <Field label={t("preview.modelFile")}>
         <Select value={file.id} onChange={(e) => { setFileId(Number(e.target.value)); setDrawable(0); setLod(""); }}>
           {files.map((f) => <option key={f.id} value={f.id}>{f.fileName}</option>)}
@@ -286,21 +313,26 @@ export default function ModelViewer({ files, variant, name, thumbnails }: {
           {info?.value?.map((d, i) => <option key={i} value={i}>{d.name}</option>)}
         </Select>
       </Field>}
-      <Field label={t("preview.lod")}>
+      {(draw?.lods.length ?? 0) > 1 && <Field label={t("preview.lod")}>
         <Select value={lod ?? ""} disabled={!lod} onChange={(e) => setLod(e.target.value)}>
           {draw?.lods.map((l) => <option key={l}>{l}</option>)}
         </Select>
-      </Field>
+      </Field>}
       <Field label={t("preview.camera")}>
         <Select value={ortho ? "ortho" : "persp"} onChange={(e) => setOrtho(e.target.value === "ortho")}>
           <option value="persp">{t("preview.perspective")}</option>
           <option value="ortho">{t("preview.orthographic")}</option>
         </Select>
       </Field>
-    </div>
+    </div>;
+
+  const ready = !!geometry?.value && !failure;
+  return <>
     <div className="model-stage">
       <div className="model-canvas" ref={host} onKeyDown={(e) => {
         if (e.key === "0") viewer.current?.setView("reset");
+        if (e.key === "+" || e.key === "=") viewer.current?.zoomBy(1.2);
+        if (e.key === "-") viewer.current?.zoomBy(1 / 1.2);
       }} />
       {(failure || !geometry?.value) && <div className="preview-status" role="status">
         {failure ?? <Spinner size="small" label={t("preview.modelLoading")} />}
@@ -309,28 +341,42 @@ export default function ModelViewer({ files, variant, name, thumbnails }: {
         <Spinner size="tiny" label={t("preview.textureLoading")} />
       </div>}
     </div>
-    <div className="preview-controls">
+    <div className="model-toolbar">
+      <div className="model-tool-group" role="group" aria-label={t("preview.viewDirection")}>
       {(["front", "back", "left", "right"] as const).map((view) =>
-        <Button key={view} size="small" onClick={() => viewer.current?.setView(view)}>{t(`preview.${view}`)}</Button>)}
-      <Button size="small" icon={<ArrowReset20Regular />} onClick={() => viewer.current?.setView("reset")}
-        title={t("preview.reset")} aria-label={t("preview.reset")} />
-      <Button size="small" icon={<Camera20Regular />} disabled={!!failure || !geometry?.value} onClick={() => void screenshot()}>
-        {t("preview.screenshot")}
-      </Button>
+        <Button key={view} size="small" disabled={!ready} onClick={() => viewer.current?.setView(view)}>{t(`preview.${view}`)}</Button>)}
+      </div>
+      <div className="model-tool-group" role="group" aria-label={t("preview.zoom")}>
+        <Button size="small" icon={<ZoomOut20Regular />} disabled={!ready} onClick={() => viewer.current?.zoomBy(1 / 1.2)}
+          aria-label={t("preview.zoomOut")} title={t("preview.zoomOut")} />
+        <Button size="small" icon={<ZoomIn20Regular />} disabled={!ready} onClick={() => viewer.current?.zoomBy(1.2)}
+          aria-label={t("preview.zoomIn")} title={t("preview.zoomIn")} />
+        <Button size="small" icon={<ArrowReset20Regular />} disabled={!ready} onClick={() => viewer.current?.setView("reset")}
+          title={t("preview.reset")} aria-label={t("preview.reset")} />
+      </div>
+      <div className="model-tool-group model-secondary-actions">
+        <Button size="small" icon={<Camera20Regular />} disabled={!ready} onClick={() => void screenshot()}
+          aria-label={t("preview.screenshot")} title={t("preview.screenshot")} />
+        <Popover positioning="above-end" mountNode={popoverMount}>
+          <PopoverTrigger disableButtonEnhancement>
+            <Button size="small" icon={<Settings20Regular />} aria-label={t("preview.advanced")} title={t("preview.advanced")} />
+          </PopoverTrigger>
+          <PopoverSurface className="model-options">
+            {modelOptions}
+            <div className="preview-controls">
+              <Checkbox label={t("preview.textured")} checked={textured} onChange={(_, d) => setTextured(d.checked === true)} />
+              <Checkbox label={t("preview.wire")} checked={wireframe} onChange={(_, d) => setWireframe(d.checked === true)} />
+              <Checkbox label={t("preview.normal")} checked={normal} disabled={!textured} onChange={(_, d) => setNormal(d.checked === true)} />
+              <Checkbox label={t("preview.specular")} checked={specular} disabled={!textured} onChange={(_, d) => setSpecular(d.checked === true)} />
+              <Field label={t("preview.light")}><Slider min={0} max={175} value={light} onChange={(_, d) => setLight(d.value)} /></Field>
+              <Field label={t("preview.background")}><input type="color" value={background} onChange={(e) => setBackground(e.target.value)} /></Field>
+            </div>
+            <p className="preview-meta muted">{t("preview.renderHint")}</p>
+          </PopoverSurface>
+        </Popover>
+      </div>
     </div>
     {thumbnails}
-    <details className="preview-advanced">
-      <summary>{t("preview.advanced")}</summary>
-      <div className="preview-controls">
-        <Checkbox label={t("preview.textured")} checked={textured} onChange={(_, d) => setTextured(d.checked === true)} />
-        <Checkbox label={t("preview.wire")} checked={wireframe} onChange={(_, d) => setWireframe(d.checked === true)} />
-        <Checkbox label={t("preview.normal")} checked={normal} disabled={!textured} onChange={(_, d) => setNormal(d.checked === true)} />
-        <Checkbox label={t("preview.specular")} checked={specular} disabled={!textured} onChange={(_, d) => setSpecular(d.checked === true)} />
-        <Field label={t("preview.light")}><Slider min={0} max={175} value={light} onChange={(_, d) => setLight(d.value)} /></Field>
-        <Field label={t("preview.background")}><input type="color" value={background} onChange={(e) => setBackground(e.target.value)} /></Field>
-      </div>
-    </details>
-    <div className="preview-meta muted">{t("preview.renderHint")}</div>
     {warnings.length > 0 && <details className="preview-advanced">
       <summary>{t("clothing.issues")} ({warnings.length})</summary>
       <ul>{[...new Set(warnings)].map((warning) => <li key={warning}>{warning}</li>)}</ul>

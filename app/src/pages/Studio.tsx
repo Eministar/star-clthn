@@ -313,7 +313,9 @@ export function StudioPage() {
         actions={
           <>
             {typeof app.pageParams.returnItem === "number" && <Button
-              onClick={() => app.navigate("clothing", { itemId: app.pageParams.returnItem })}>
+              onClick={() => app.navigate(app.pageParams.returnPage === "preview" ? "preview" : "clothing", {
+                itemId: app.pageParams.returnItem, variantId: app.pageParams.returnVariant,
+              })}>
               {t("preview.open")}
             </Button>}
             <Button icon={<DocumentAdd20Regular />} onClick={newYtd} disabled={disabled}>

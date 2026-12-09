@@ -1,5 +1,5 @@
 import { Button, Field, Slider, Spinner, Tab, TabList } from "@fluentui/react-components";
-import { Open20Regular, FullScreenMaximize20Regular } from "@fluentui/react-icons";
+import { Edit16Regular, Open20Regular, FullScreenMaximize20Regular } from "@fluentui/react-icons";
 import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { api, errorMessage, ItemDetail, itemName, ThumbnailMode } from "../api";
 import { useI18n } from "../i18n";
@@ -44,19 +44,21 @@ function VariantButton({ variation, itemId, mode, isSelected, onSelect }: {
   </div>;
 }
 
-export function ClothingPreview({ detail, information, detached = false, focus = 0 }: {
+export function ClothingPreview({ detail, information, detached = false, focus = 0, editVariants, initialVariant }: {
   detail: ItemDetail;
   information?: ReactNode;
   detached?: boolean;
   focus?: number;
+  editVariants?: () => void;
+  initialVariant?: number;
 }) {
   const { t } = useI18n();
   const app = useApp();
   const preferred = detail.drawables.length ? "model" : detail.variations.length ? "texture" : "info";
   const [tab, setTab] = useState(preferred);
-  const [variant, setVariant] = useState<number>();
+  const [variant, setVariant] = useState(initialVariant);
   const [expanded, setExpanded] = useState(false);
-  const [height, setHeight] = useState(300);
+  const [height, setHeight] = useState<number>();
   const host = useRef<HTMLElement>(null);
   const active = detail.variations.find((v) => v.file.id === variant) ?? detail.variations[0];
   const shown = tab === "model" && !detail.drawables.length || tab === "texture" && !active ? preferred : tab;
@@ -83,7 +85,7 @@ export function ClothingPreview({ detail, information, detached = false, focus =
     } catch (e) { app.notify("error", errorMessage(e)); }
   };
   return <section className="clothing-preview" tabIndex={-1} ref={host} aria-label={t("preview.open")}
-    style={{ "--preview-height": height + "px" } as React.CSSProperties}
+    style={height ? { "--preview-height": height + "px" } as React.CSSProperties : undefined}
     onKeyDown={(e) => {
       if (e.key === "Enter" && e.altKey && shown !== "info") {
         e.preventDefault();
@@ -105,15 +107,27 @@ export function ClothingPreview({ detail, information, detached = false, focus =
           onClick={() => void api.openClothingPreview(detail.item.id).catch((e) => app.notify("error", errorMessage(e)))} />}
       </div>
     </div>
+    {!detached && (active || editVariants) && <div className="preview-edit-actions">
+      {active && <Button size="small" appearance="subtle" icon={<Open20Regular />}
+        onClick={() => app.navigate("studio", {
+          path: active.file.absPath, returnItem: detail.item.id, returnVariant: active.file.id, returnPage: app.page,
+        })}>
+        {t("nav.studio")}
+      </Button>}
+      {editVariants && <Button size="small" appearance="subtle" icon={<Edit16Regular />} onClick={async () => {
+        try {
+          if (document.fullscreenElement === host.current) await document.exitFullscreen();
+          editVariants();
+        } catch (e) { app.notify("error", errorMessage(e)); }
+      }}>
+        {t("clothing.editVariants")}
+      </Button>}
+    </div>}
     {shown === "model" && <Suspense fallback={<div className="preview-wait"><Spinner label={t("preview.modelLoading")} /></div>}>
-      <ModelViewer files={detail.drawables} variant={active?.file.id} name={itemName(detail.item)} thumbnails={thumbnails} />
+      <ModelViewer files={detail.drawables} variant={active?.file.id} name={itemName(detail.item)} thumbnails={thumbnails} popoverMount={expanded ? host.current : undefined} />
     </Suspense>}
     {shown === "texture" && active && <>
       <TextureViewer variations={detail.variations} active={active} />
-      {!detached && <div className="preview-controls">
-        <Button size="small" appearance="subtle" icon={<Open20Regular />}
-          onClick={() => app.navigate("studio", { path: active.file.absPath, returnItem: detail.item.id })}>{t("nav.studio")}</Button>
-      </div>}
       {thumbnails}
     </>}
     {shown === "info" && (information ?? <div className="kv">
@@ -124,7 +138,7 @@ export function ClothingPreview({ detail, information, detached = false, focus =
     </div>)}
     {!expanded && !detached && shown !== "info" && <details className="preview-advanced preview-size">
       <summary>{t("preview.resize")}</summary>
-      <Field label={t("preview.resize")}><Slider min={240} max={760} step={20} value={height} onChange={(_, d) => setHeight(d.value)} /></Field>
+      <Field label={t("preview.resize")}><Slider min={240} max={760} step={20} value={height ?? 300} onChange={(_, d) => setHeight(d.value)} /></Field>
     </details>}
   </section>;
 }

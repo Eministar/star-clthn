@@ -1,4 +1,4 @@
-import { MouseEvent, useEffect, useMemo, useState } from "react";
+import { MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Accordion,
   AccordionHeader,
@@ -12,13 +12,14 @@ import {
   Option,
   SearchBox,
   Select,
-  Slider,
+  Popover,
+  PopoverSurface,
+  PopoverTrigger,
   Spinner,
   Switch,
   tokens,
-  Tooltip,
 } from "@fluentui/react-components";
-import { Cube20Regular, Edit16Regular, FolderOpen20Regular, Image20Regular } from "@fluentui/react-icons";
+import { ArrowLeft20Regular, Filter20Regular, PanelLeft20Regular, Settings20Regular, Cube20Regular, FolderOpen20Regular, Image20Regular } from "@fluentui/react-icons";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, errorMessage, FileRow, formatBytes, IssueRow, ItemDetail, ItemFilter, ItemRow, itemName, ThumbnailMode } from "../api";
 import { issueHint, issueTitle, useI18n } from "../i18n";
@@ -49,6 +50,7 @@ function useDebounced<T>(v: T, ms: number): T {
 export function ClothingPage({ previews = false }: { previews?: boolean }) {
   const { t } = useI18n();
   const app = useApp();
+  const searchInput = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const [gender, setGender] = useState<string | undefined>();
   const [kind, setKind] = useState<string | undefined>();
@@ -57,7 +59,7 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
   const [selected, setSelected] = useState<number | null>(app.pageParams.itemId ?? null);
   const [focus, setFocus] = useState(0);
   const [layout, setLayout] = useState(previews ? "gallery" : "compact");
-  const [width, setWidth] = useState(49);
+  const [widePreview, setWidePreview] = useState(false);
   const [thumbMode, setThumbMode] = useState<ThumbnailMode>("auto");
   const [clearing, setClearing] = useState(false);
   const q = useDebounced(search, 200);
@@ -98,83 +100,95 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
   };
 
   return (
-    <div className="page fill">
+    <div className="page fill clothing-page">
       <PageTitle>{t(previews ? "nav.preview" : "clothing.title")}</PageTitle>
-      <div className="toolbar">
+      <div className="toolbar clothing-toolbar">
         <SearchBox
           placeholder={t("clothing.searchPlaceholder")}
           value={search}
           onChange={(_, d) => setSearch(d.value)}
-          style={{ width: 280 }}
+          className="clothing-search"
+          ref={searchInput}
         />
-        <Dropdown
-          placeholder={t("clothing.gender")}
-          value={gender ? genderLabel(gender) : t("common.all")}
-          selectedOptions={[gender ?? ""]}
-          onOptionSelect={(_, d) => setGender(d.optionValue || undefined)}
-          style={{ minWidth: 130 }}
-          aria-label={t("clothing.gender")}
-        >
-          <Option value="">{t("common.all")}</Option>
-          <Option value="male">{t("common.male")}</Option>
-          <Option value="female">{t("common.female")}</Option>
-          <Option value="unknown">{t("common.unknown")}</Option>
-        </Dropdown>
-        <Dropdown
-          value={kind === "component" ? t("common.component") : kind === "prop" ? t("common.prop") : t("common.all")}
-          selectedOptions={[kind ?? ""]}
-          onOptionSelect={(_, d) => {
-            setKind(d.optionValue || undefined);
-            setSlot(undefined);
-          }}
-          style={{ minWidth: 130 }}
-          aria-label={t("clothing.type")}
-        >
-          <Option value="">{t("common.all")}</Option>
-          <Option value="component">{t("common.component")}</Option>
-          <Option value="prop">{t("common.prop")}</Option>
-        </Dropdown>
-        <Dropdown
-          value={slot ?? `${t("clothing.slot")}: ${t("common.all")}`}
-          selectedOptions={[slot ?? ""]}
-          onOptionSelect={(_, d) => setSlot(d.optionValue || undefined)}
-          style={{ minWidth: 130 }}
-          aria-label={t("clothing.slot")}
-        >
-          <Option value="">{t("common.all")}</Option>
-          {slots.map((s) => (
-            <Option key={s} value={s}>
-              {s}
-            </Option>
-          ))}
-        </Dropdown>
-        <Switch label={t("clothing.onlyIssues")} checked={withIssues} onChange={(_, d) => setWithIssues(d.checked)} />
+        <Popover positioning="below-start">
+          <PopoverTrigger disableButtonEnhancement>
+            <Button icon={<Filter20Regular />} appearance={gender || kind || slot || withIssues ? "primary" : "secondary"}>{t("textures.problem")}</Button>
+          </PopoverTrigger>
+          <PopoverSurface className="clothing-popover">
+            <Dropdown
+              placeholder={t("clothing.gender")}
+              value={gender ? genderLabel(gender) : `${t("clothing.gender")} · ${t("common.all")}`}
+              selectedOptions={[gender ?? ""]}
+              onOptionSelect={(_, d) => setGender(d.optionValue || undefined)}
+              style={{ minWidth: 130 }}
+              aria-label={t("clothing.gender")}
+            >
+              <Option value="">{t("common.all")}</Option>
+              <Option value="male">{t("common.male")}</Option>
+              <Option value="female">{t("common.female")}</Option>
+              <Option value="unknown">{t("common.unknown")}</Option>
+            </Dropdown>
+            <Dropdown
+              value={kind === "component" ? t("common.component") : kind === "prop" ? t("common.prop") : `${t("clothing.type")} · ${t("common.all")}`}
+              selectedOptions={[kind ?? ""]}
+              onOptionSelect={(_, d) => {
+                setKind(d.optionValue || undefined);
+                setSlot(undefined);
+              }}
+              style={{ minWidth: 130 }}
+              aria-label={t("clothing.type")}
+            >
+              <Option value="">{t("common.all")}</Option>
+              <Option value="component">{t("common.component")}</Option>
+              <Option value="prop">{t("common.prop")}</Option>
+            </Dropdown>
+            <Dropdown
+              value={slot ?? `${t("clothing.slot")}: ${t("common.all")}`}
+              selectedOptions={[slot ?? ""]}
+              onOptionSelect={(_, d) => setSlot(d.optionValue || undefined)}
+              style={{ minWidth: 130 }}
+              aria-label={t("clothing.slot")}
+            >
+              <Option value="">{t("common.all")}</Option>
+              {slots.map((s) => (
+                <Option key={s} value={s}>
+                  {s}
+                </Option>
+              ))}
+            </Dropdown>
+            <Switch label={t("clothing.onlyIssues")} checked={withIssues} onChange={(_, d) => setWithIssues(d.checked)} />
+          </PopoverSurface>
+        </Popover>
         <Select value={layout} aria-label={t("preview.listMode")} onChange={(e) => setLayout(e.target.value)}>
           <option value="compact">{t("preview.compact")}</option>
           <option value="detail">{t("preview.detail")}</option>
           <option value="gallery">{t("preview.gallery")}</option>
         </Select>
-        <span className="muted" style={{ marginLeft: "auto", fontSize: 12 }}>
+        {layout === "gallery" && <Popover positioning="below-end">
+          <PopoverTrigger disableButtonEnhancement>
+            <Button icon={<Settings20Regular />} aria-label={t("preview.gallerySettings")} title={t("preview.gallerySettings")} />
+          </PopoverTrigger>
+          <PopoverSurface className="clothing-popover">
+            <Field label={t("preview.thumbMode")}><Select aria-label={t("preview.thumbMode")} value={thumbMode} onChange={(e) => setThumbMode(e.target.value as ThumbnailMode)}>
+              <option value="auto">{t("preview.auto")}</option>
+              <option value="model">{t("preview.model")}</option>
+              <option value="texture">{t("preview.texture")}</option>
+            </Select></Field>
+            <div className="preview-cache-limit">
+              <span>{t("preview.cache")}</span>
+              <Select aria-label={t("preview.cache")} value={app.settings?.thumbnailCacheMib ?? 128} disabled={!app.settings}
+                onChange={(e) => app.settings && void app.setSettings({ ...app.settings, thumbnailCacheMib: Number(e.target.value) })}>
+                {[0, 32, 64, 128, 256, 512].map((mib) => <option key={mib} value={mib}>{mib}</option>)}
+              </Select>
+            </div>
+            <Button size="small" disabled={clearing} onClick={() => void regenerate()}>{t("preview.regenerate")}</Button>
+          </PopoverSurface>
+        </Popover>}
+        <span className="muted clothing-result-count">
           {rows.total !== null && t("common.results", { n: rows.total.toLocaleString() })}
         </span>
       </div>
-
-      {layout === "gallery" && <div className="toolbar preview-gallery-toolbar">
-        <Select aria-label={t("preview.thumbMode")} value={thumbMode} onChange={(e) => setThumbMode(e.target.value as ThumbnailMode)}>
-          <option value="auto">{t("preview.auto")}</option>
-          <option value="model">{t("preview.model")}</option>
-          <option value="texture">{t("preview.texture")}</option>
-        </Select>
-        <div className="preview-cache-limit">
-          <span>{t("preview.cache")}</span>
-          <Select aria-label={t("preview.cache")} value={app.settings?.thumbnailCacheMib ?? 128} disabled={!app.settings}
-            onChange={(e) => app.settings && void app.setSettings({ ...app.settings, thumbnailCacheMib: Number(e.target.value) })}>
-            {[0, 32, 64, 128, 256, 512].map((mib) => <option key={mib} value={mib}>{mib}</option>)}
-          </Select>
-        </div>
-        <Button size="small" disabled={clearing} onClick={() => void regenerate()}>{t("preview.regenerate")}</Button>
-      </div>}
-      <div className="split clothing-split">
+      <div className={"split clothing-split" + (selected !== null ? " has-preview" : "") + (widePreview ? " wide-preview" : "") + (previews ? " preview-page-split" : "") + (layout === "gallery" ? " gallery-split" : "")}>
         <div className="master">
           {layout !== "gallery" && <div className="list-header" style={{ gridTemplateColumns: COLS }}>
             <span />
@@ -246,15 +260,19 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
             />
           )}
         </div>
-        <div className="detail" style={{ flexBasis: width + "%" }}>
+        {(selected !== null || !previews) && <div className="detail">
           {selected === null ? <div className="empty">{t("clothing.select")}</div> : <>
-            <div className="clothing-width">
-              <Slider aria-label={t("preview.split")} title={t("preview.split")} min={32} max={72} value={width}
-                onChange={(_, d) => setWidth(d.value)} />
+            <div className="clothing-preview-navigation">
+              <Button className="clothing-back" appearance="subtle" size="small" icon={<ArrowLeft20Regular />}
+                onClick={() => { setSelected(null); setWidePreview(false); searchInput.current?.focus(); }}>{t("preview.backToList")}</Button>
+              <Button className="clothing-toggle-list" appearance="subtle" size="small" icon={<PanelLeft20Regular />}
+                aria-expanded={!widePreview} onClick={() => setWidePreview((value) => !value)}>
+                {t(widePreview ? "preview.showList" : "preview.hideList")}
+              </Button>
             </div>
             <ItemPanel key={app.project.id + "/" + selected} id={selected} focus={focus} />
           </>}
-        </div>
+        </div>}
       </div>
     </div>
   );
@@ -265,6 +283,7 @@ function ItemPanel({ id, focus }: { id: number; focus: number }) {
   const { t } = useI18n();
   const result = usePreviewRequest(JSON.stringify([app.project?.id, id, app.dataVersion]), () => api.getItem(id));
   const [last, setLast] = useState<ItemDetail>();
+  const [variantsOpen, setVariantsOpen] = useState(false);
   useEffect(() => { if (result?.value) setLast(result.value); }, [result?.value]);
   const detail = result?.value ?? last;
   if (result?.error) return <div role="alert">{result.error}</div>;
@@ -273,7 +292,11 @@ function ItemPanel({ id, focus }: { id: number; focus: number }) {
     <h2 className="clothing-name">{itemName(detail.item)}{detail.item.variant && <span className="muted">_{detail.item.variant}</span>}
       <Badge appearance="tint" shape="rounded">{detail.item.kind === "prop" ? t("common.prop") : t("common.component")}</Badge>
     </h2>
-    <ClothingPreview detail={detail} focus={focus} information={<ItemInformation d={detail} />} />
+    <ClothingPreview detail={detail} focus={focus}
+      initialVariant={app.pageParams.itemId === id ? app.pageParams.variantId : undefined}
+      information={<ItemInformation d={detail} />}
+      editVariants={detail.item.collection ? () => setVariantsOpen(true) : undefined} />
+    {variantsOpen && <VariantEditor itemId={id} name={itemName(detail.item)} open onClose={() => setVariantsOpen(false)} />}
   </>;
 }
 
@@ -281,7 +304,6 @@ function ItemInformation({ d }: { d: ItemDetail }) {
   const { t } = useI18n();
   const app = useApp();
   const [label, setLabel] = useState(d.item.label ?? "");
-  const [variantsOpen, setVariantsOpen] = useState(false);
   const i = d.item;
   useEffect(() => { setLabel(i.label ?? ""); }, [i.label]);
   const saveLabel = async () => {
@@ -336,22 +358,7 @@ function ItemInformation({ d }: { d: ItemDetail }) {
         </>
       )}
 
-      <div className="section-title section-row">
-        <span>
-          {t("clothing.textures")} ({d.variations.length})
-        </span>
-        <Tooltip content={i.collection ? t("variants.edit") : t("clothing.noCollection")} relationship="description">
-          <Button
-            size="small"
-            appearance="subtle"
-            icon={<Edit16Regular />}
-            disabled={!i.collection}
-            onClick={() => setVariantsOpen(true)}
-          >
-            {t("clothing.editVariants")}
-          </Button>
-        </Tooltip>
-      </div>
+      <div className="section-title">{t("clothing.textures")} ({d.variations.length})</div>
       {d.variations.map((v) => {
         const tex = v.textures[0];
         return (
@@ -371,7 +378,6 @@ function ItemInformation({ d }: { d: ItemDetail }) {
           </div>
         );
       })}
-      {variantsOpen && <VariantEditor itemId={i.id} name={itemName(i)} open={variantsOpen} onClose={() => setVariantsOpen(false)} />}
 
       <Accordion collapsible style={{ marginTop: 16 }} className="tech-accordion">
         <AccordionItem value="adv">
