@@ -1,0 +1,1005 @@
+//! Folder sync between a local working copy of a clothing pack and a folder on
+//! a network drive (mapped drive or `\\server\share`).
+//!
+//! Model (like a minimal version control without history):
+//! - Every link remembers a *baseline*: the hash of each file at the last
+//!   successful sync. Comparing both sides against it tells who changed what.
+//! - Changed only on the drive   → offered as **pull**.
+//! - Changed only locally        → offered as **push**.
+//! - Changed on both sides       → **conflict**; never resolved automatically,
+//!   the user picks a side per file.
+//! - Nothing is ever applied without an explicit request. Pull and push run as
+//!   transactional changes (`txn`): overwritten and deleted files are backed up
+//!   locally first, the change is rolled back on error and can be undone.
+//! - Push holds a lock file on the drive so two people cannot write at once.
+//!
+//! Configuration lives in `<project>/sync.json`.
+
+use crate::error::{CoreError, Result};
+use crate::fsutil;
+use crate::jobs::JobCtx;
+use crate::txn::{self, Change};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub const CONFIG_FILE: &str = "sync.json";
+pub const LOCK_FILE: &str = ".star-sync.lock";
+/// A drive lock older than this is considered abandoned (crashed client).
+const LOCK_STALE: Duration = Duration::from_secs(15 * 60);
+
+// ------------------------------------------------------------------ config
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Stamp {
+    pub size: u64,
+    /// Modification time, milliseconds since the Unix epoch.
+    pub mtime: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseEntry {
+    /// Relative path as found on disk (original case).
+    pub path: String,
+    pub hash: String,
+    pub local: Stamp,
+    pub remote: Stamp,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncLink {
+    pub id: String,
+    pub name: String,
+    pub local: String,
+    pub remote: String,
+    #[serde(default)]
+    pub last_sync: Option<String>,
+    /// Keyed by `rel_key` (lower case, backslashes).
+    #[serde(default)]
+    pub baseline: BTreeMap<String, BaseEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncConfig {
+    #[serde(default)]
+    pub links: Vec<SyncLink>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncLinkInfo {
+    pub id: String,
+    pub name: String,
+    pub local: String,
+    pub remote: String,
+    pub last_sync: Option<String>,
+    pub tracked_files: usize,
+}
+
+impl From<&SyncLink> for SyncLinkInfo {
+    fn from(l: &SyncLink) -> Self {
+        SyncLinkInfo {
+            id: l.id.clone(),
+            name: l.name.clone(),
+            local: l.local.clone(),
+            remote: l.remote.clone(),
+            last_sync: l.last_sync.clone(),
+            tracked_files: l.baseline.len(),
+        }
+    }
+}
+
+/// Serialises read-modify-write of sync.json within this process.
+fn config_lock() -> &'static Mutex<()> {
+    static L: OnceLock<Mutex<()>> = OnceLock::new();
+    L.get_or_init(|| Mutex::new(()))
+}
+
+pub fn load(project_root: &Path) -> Result<SyncConfig> {
+    let p = project_root.join(CONFIG_FILE);
+    if !p.exists() {
+        return Ok(SyncConfig::default());
+    }
+    fsutil::read_json(&p)
+}
+
+fn save(project_root: &Path, cfg: &SyncConfig) -> Result<()> {
+    fsutil::write_json_atomic(&project_root.join(CONFIG_FILE), cfg)
+}
+
+fn update<T>(project_root: &Path, f: impl FnOnce(&mut SyncConfig) -> Result<T>) -> Result<T> {
+    let _g = config_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let mut cfg = load(project_root)?;
+    let out = f(&mut cfg)?;
+    save(project_root, &cfg)?;
+    Ok(out)
+}
+
+pub fn find(project_root: &Path, id: &str) -> Result<SyncLink> {
+    load(project_root)?
+        .links
+        .into_iter()
+        .find(|l| l.id == id)
+        .ok_or_else(|| CoreError::NotFound(format!("Sync-Verknüpfung {id}")))
+}
+
+fn norm(p: &str) -> String {
+    txn::key(p)
+}
+
+fn is_within(a: &str, b: &str) -> bool {
+    let (a, b) = (norm(a), norm(b));
+    a == b || a.starts_with(&format!("{b}\\"))
+}
+
+pub fn add_link(project_root: &Path, name: &str, local: &str, remote: &str) -> Result<SyncLinkInfo> {
+    let (local, remote) = (local.trim(), remote.trim());
+    if !Path::new(local).is_dir() {
+        return Err(CoreError::Invalid(format!("Lokaler Ordner nicht gefunden: {local}")));
+    }
+    if !Path::new(remote).is_dir() {
+        return Err(CoreError::Invalid(format!(
+            "Ordner auf dem Netzlaufwerk nicht erreichbar: {remote}"
+        )));
+    }
+    if is_within(local, remote) || is_within(remote, local) {
+        return Err(CoreError::Invalid(
+            "Lokaler Ordner und Netzlaufwerk-Ordner dürfen nicht ineinander liegen.".into(),
+        ));
+    }
+    if is_within(local, &project_root.display().to_string())
+        || is_within(remote, &project_root.display().to_string())
+    {
+        return Err(CoreError::Invalid(
+            "Der Projektordner selbst kann nicht synchronisiert werden – bitte den Pack-Ordner wählen.".into(),
+        ));
+    }
+    let name = if name.trim().is_empty() {
+        Path::new(local)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Pack".into())
+    } else {
+        name.trim().to_string()
+    };
+    update(project_root, |cfg| {
+        if cfg
+            .links
+            .iter()
+            .any(|l| is_within(local, &l.local) || is_within(&l.local, local))
+        {
+            return Err(CoreError::Invalid(format!(
+                "{local} wird bereits synchronisiert (oder liegt in einem synchronisierten Ordner)."
+            )));
+        }
+        let link = SyncLink {
+            id: uuid::Uuid::new_v4().simple().to_string()[..12].to_string(),
+            name,
+            local: local.to_string(),
+            remote: remote.to_string(),
+            last_sync: None,
+            baseline: BTreeMap::new(),
+        };
+        let info = SyncLinkInfo::from(&link);
+        cfg.links.push(link);
+        Ok(info)
+    })
+}
+
+/// Removes only the link; no file on either side is touched.
+pub fn remove_link(project_root: &Path, id: &str) -> Result<()> {
+    update(project_root, |cfg| {
+        let before = cfg.links.len();
+        cfg.links.retain(|l| l.id != id);
+        if cfg.links.len() == before {
+            return Err(CoreError::NotFound(format!("Sync-Verknüpfung {id}")));
+        }
+        Ok(())
+    })
+}
+
+/// Forget the baseline of some files (after undoing a sync), so the next
+/// status reports differences as conflicts instead of guessing a direction.
+pub fn forget(project_root: &Path, id: &str, rels: &[String]) -> Result<()> {
+    update(project_root, |cfg| {
+        if let Some(l) = cfg.links.iter_mut().find(|l| l.id == id) {
+            for r in rels {
+                l.baseline.remove(&rel_key(r));
+            }
+        }
+        Ok(())
+    })
+}
+
+// ------------------------------------------------------------------ scanning
+
+pub fn rel_key(rel: &str) -> String {
+    rel.replace('/', "\\").to_lowercase()
+}
+
+fn ignored(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.starts_with(".star-")
+        || n.starts_with("~$")
+        || n == "desktop.ini"
+        || n == "thumbs.db"
+        || n == ".ds_store"
+}
+
+fn stamp_of(md: &std::fs::Metadata) -> Stamp {
+    let mtime = md
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    Stamp {
+        size: md.len(),
+        mtime,
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Found {
+    rel: String,
+    stamp: Stamp,
+}
+
+fn scan(root: &Path, ctx: &JobCtx) -> Result<HashMap<String, Found>> {
+    let mut out = HashMap::new();
+    let walker = walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !ignored(&e.file_name().to_string_lossy()));
+    for e in walker {
+        let e = e.map_err(|e| {
+            let p = e.path().map(Path::to_path_buf).unwrap_or_else(|| root.to_path_buf());
+            CoreError::io(&p, std::io::Error::other(e.to_string()))
+        })?;
+        if !e.file_type().is_file() {
+            continue;
+        }
+        ctx.check()?;
+        let rel = e
+            .path()
+            .strip_prefix(root)
+            .unwrap_or(e.path())
+            .display()
+            .to_string();
+        let md = e.metadata().map_err(|err| {
+            CoreError::io(e.path(), std::io::Error::other(err.to_string()))
+        })?;
+        out.insert(
+            rel_key(&rel),
+            Found {
+                rel,
+                stamp: stamp_of(&md),
+            },
+        );
+    }
+    Ok(out)
+}
+
+/// Hashes are cached per absolute path + size + mtime, so periodic checks do
+/// not re-read unchanged files over the network.
+fn hash_cached(path: &Path, st: Stamp) -> Result<String> {
+    type Cache = Mutex<HashMap<String, (Stamp, String)>>;
+    static C: OnceLock<Cache> = OnceLock::new();
+    let cache = C.get_or_init(|| Mutex::new(HashMap::new()));
+    let k = norm(&path.display().to_string());
+    if let Some((s, h)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&k) {
+        if *s == st {
+            return Ok(h.clone());
+        }
+    }
+    let h = txn::hash_file(path).map_err(|e| CoreError::io(path, e))?;
+    cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(k, (st, h.clone()));
+    Ok(h)
+}
+
+// ------------------------------------------------------------------ status
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SyncAction {
+    /// Same on both sides.
+    InSync,
+    /// Changed or new on the drive → copy to local.
+    Download,
+    /// Deleted on the drive → delete locally.
+    DeleteLocal,
+    /// Changed or new locally → copy to the drive.
+    Upload,
+    /// Deleted locally → delete on the drive.
+    DeleteRemote,
+    /// Changed differently on both sides.
+    Conflict,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SideInfo {
+    pub size: u64,
+    pub mtime: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncEntry {
+    pub path: String,
+    pub action: SyncAction,
+    pub local: Option<SideInfo>,
+    pub remote: Option<SideInfo>,
+    /// File existed at the last sync.
+    pub tracked: bool,
+    #[serde(skip)]
+    hash: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncStatus {
+    pub link: SyncLinkInfo,
+    pub checked_at: String,
+    /// Identifies exactly this state; a sync request must quote it.
+    pub fingerprint: String,
+    pub in_sync: usize,
+    pub pull: usize,
+    pub push: usize,
+    pub conflicts: usize,
+    pub pull_bytes: u64,
+    pub push_bytes: u64,
+    /// Someone else is currently pushing to the drive.
+    pub remote_locked_by: Option<String>,
+    /// Entries that are not in sync.
+    pub entries: Vec<SyncEntry>,
+}
+
+fn side_changed(
+    path: &Path,
+    found: Option<&Found>,
+    base: Option<&BaseEntry>,
+    base_stamp: impl Fn(&BaseEntry) -> Stamp,
+) -> Result<(bool, Option<String>)> {
+    match (found, base) {
+        (None, None) => Ok((false, None)),
+        (Some(_), None) => Ok((true, None)),
+        (None, Some(_)) => Ok((true, None)),
+        (Some(f), Some(b)) => {
+            if f.stamp == base_stamp(b) {
+                return Ok((false, Some(b.hash.clone())));
+            }
+            if f.stamp.size != base_stamp(b).size {
+                // different size than the synced file: certainly changed
+                return Ok((true, None));
+            }
+            let h = hash_cached(path, f.stamp)?;
+            Ok((h != b.hash, Some(h)))
+        }
+    }
+}
+
+pub fn status(link: &SyncLink, ctx: &JobCtx) -> Result<SyncStatus> {
+    let (lroot, rroot) = (PathBuf::from(&link.local), PathBuf::from(&link.remote));
+    if !rroot.is_dir() {
+        return Err(CoreError::Invalid(format!(
+            "Netzlaufwerk nicht erreichbar: {} – ist das Laufwerk verbunden?",
+            link.remote
+        )));
+    }
+    if !lroot.is_dir() {
+        return Err(CoreError::Invalid(format!(
+            "Lokaler Ordner nicht gefunden: {}",
+            link.local
+        )));
+    }
+    let remote_locked_by = read_lock(&rroot).map(|l| l.describe());
+    let local = scan(&lroot, ctx)?;
+    let remote = scan(&rroot, ctx)?;
+    let mut keys: BTreeSet<&String> = local.keys().collect();
+    keys.extend(remote.keys());
+    keys.extend(link.baseline.keys());
+
+    let mut entries = Vec::new();
+    let (mut in_sync, mut pull, mut push, mut conflicts) = (0, 0, 0, 0);
+    let (mut pull_bytes, mut push_bytes) = (0u64, 0u64);
+    let mut fp = blake3::Hasher::new();
+    let total = keys.len() as u64;
+    for (i, k) in keys.into_iter().enumerate() {
+        ctx.check()?;
+        ctx.progress("compare", i as u64, total);
+        let (l, r, b) = (local.get(k), remote.get(k), link.baseline.get(k));
+        let rel = l
+            .map(|f| f.rel.clone())
+            .or_else(|| r.map(|f| f.rel.clone()))
+            .or_else(|| b.map(|b| b.path.clone()))
+            .unwrap_or_else(|| k.clone());
+        let (lc, lh) = side_changed(&lroot.join(&rel), l, b, |b| b.local)?;
+        let (rc, rh) = side_changed(&rroot.join(&rel), r, b, |b| b.remote)?;
+        let action = match (lc, rc) {
+            (false, false) => SyncAction::InSync,
+            (true, false) => {
+                if l.is_some() {
+                    SyncAction::Upload
+                } else {
+                    SyncAction::DeleteRemote
+                }
+            }
+            (false, true) => {
+                if r.is_some() {
+                    SyncAction::Download
+                } else {
+                    SyncAction::DeleteLocal
+                }
+            }
+            (true, true) => match (l, r) {
+                (None, None) => SyncAction::InSync,
+                (Some(lf), Some(rf)) if lf.stamp.size == rf.stamp.size => {
+                    let lh = match lh.clone() {
+                        Some(h) => h,
+                        None => hash_cached(&lroot.join(&rel), lf.stamp)?,
+                    };
+                    let rh = match rh.clone() {
+                        Some(h) => h,
+                        None => hash_cached(&rroot.join(&rel), rf.stamp)?,
+                    };
+                    if lh == rh {
+                        SyncAction::InSync
+                    } else {
+                        SyncAction::Conflict
+                    }
+                }
+                _ => SyncAction::Conflict,
+            },
+        };
+        let hash = if action == SyncAction::InSync {
+            // known hash of an identical file on both sides (for the baseline)
+            match (l, r) {
+                (Some(lf), Some(_)) => Some(match lh.or(rh) {
+                    Some(h) => h,
+                    None => hash_cached(&lroot.join(&rel), lf.stamp)?,
+                }),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        fp.update(k.as_bytes());
+        for f in [l, r] {
+            match f {
+                Some(f) => fp.update(format!("|{}:{}", f.stamp.size, f.stamp.mtime).as_bytes()),
+                None => fp.update(b"|-"),
+            };
+        }
+        fp.update(format!("|{action:?}\n").as_bytes());
+        match action {
+            SyncAction::InSync => in_sync += 1,
+            SyncAction::Download | SyncAction::DeleteLocal => {
+                pull += 1;
+                pull_bytes += r.map(|f| f.stamp.size).unwrap_or(0);
+            }
+            SyncAction::Upload | SyncAction::DeleteRemote => {
+                push += 1;
+                push_bytes += l.map(|f| f.stamp.size).unwrap_or(0);
+            }
+            SyncAction::Conflict => conflicts += 1,
+        }
+        let side = |f: Option<&Found>| {
+            f.map(|f| SideInfo {
+                size: f.stamp.size,
+                mtime: f.stamp.mtime,
+            })
+        };
+        entries.push(SyncEntry {
+            path: rel,
+            action,
+            local: side(l),
+            remote: side(r),
+            tracked: b.is_some(),
+            hash,
+        });
+    }
+    ctx.progress("compare", total, total);
+    Ok(SyncStatus {
+        link: SyncLinkInfo::from(link),
+        checked_at: chrono::Utc::now().to_rfc3339(),
+        fingerprint: fp.finalize().to_hex()[..16].to_string(),
+        in_sync,
+        pull,
+        push,
+        conflicts,
+        pull_bytes,
+        push_bytes,
+        remote_locked_by,
+        entries,
+    })
+}
+
+impl SyncStatus {
+    /// Entries for the UI (everything not in sync).
+    pub fn pending(mut self) -> Self {
+        self.entries.retain(|e| e.action != SyncAction::InSync);
+        self
+    }
+}
+
+// ------------------------------------------------------------------ drive lock
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LockInfo {
+    host: String,
+    user: String,
+    since: String,
+}
+
+impl LockInfo {
+    fn describe(&self) -> String {
+        format!("{} ({}) seit {}", self.user, self.host, self.since)
+    }
+}
+
+fn me() -> (String, String) {
+    (
+        std::env::var("COMPUTERNAME").unwrap_or_else(|_| "?".into()),
+        std::env::var("USERNAME").unwrap_or_else(|_| "?".into()),
+    )
+}
+
+/// A fresh lock held by someone else (own locks and stale locks are ignored).
+fn read_lock(remote: &Path) -> Option<LockInfo> {
+    let p = remote.join(LOCK_FILE);
+    let md = std::fs::metadata(&p).ok()?;
+    let age = md
+        .modified()
+        .ok()
+        .and_then(|t| SystemTime::now().duration_since(t).ok())
+        .unwrap_or_default();
+    if age > LOCK_STALE {
+        return None;
+    }
+    let info: LockInfo = fsutil::read_json(&p).unwrap_or(LockInfo {
+        host: "?".into(),
+        user: "?".into(),
+        since: "?".into(),
+    });
+    let (host, user) = me();
+    if info.host == host && info.user == user {
+        return None;
+    }
+    Some(info)
+}
+
+struct DriveLock(PathBuf);
+
+impl Drop for DriveLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn lock_drive(remote: &Path) -> Result<DriveLock> {
+    if let Some(other) = read_lock(remote) {
+        return Err(CoreError::Invalid(format!(
+            "Das Netzlaufwerk wird gerade von {} aktualisiert. Bitte gleich erneut versuchen.",
+            other.describe()
+        )));
+    }
+    let p = remote.join(LOCK_FILE);
+    let _ = std::fs::remove_file(&p); // own or stale lock
+    let (host, user) = me();
+    let info = LockInfo {
+        host,
+        user,
+        since: chrono::Local::now().format("%H:%M").to_string(),
+    };
+    let data = serde_json::to_vec(&info).unwrap_or_default();
+    let res = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&p)?;
+        f.write_all(&data)?;
+        f.sync_all()
+    })();
+    res.map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            CoreError::Invalid(
+                "Das Netzlaufwerk wird gerade von jemand anderem aktualisiert. Bitte gleich erneut versuchen.".into(),
+            )
+        } else {
+            CoreError::io(&p, e)
+        }
+    })?;
+    Ok(DriveLock(p))
+}
+
+// ------------------------------------------------------------------ apply
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Direction {
+    Pull,
+    Push,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncRequest {
+    pub link_id: String,
+    pub direction: Direction,
+    /// Fingerprint of the status the user confirmed.
+    pub fingerprint: String,
+    /// Conflicts resolved in favour of the side this direction copies from
+    /// (pull: drive version wins, push: local version wins).
+    #[serde(default)]
+    pub resolve: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncOutcome {
+    pub direction: Direction,
+    pub files: Vec<String>,
+    pub change: txn::TxnResult,
+}
+
+/// Execute a pull or push. Re-checks the state first: if anything changed
+/// since the user looked at it, nothing is written.
+pub fn apply(
+    project_root: &Path,
+    req: &SyncRequest,
+    backup_root: &Path,
+    ctx: &JobCtx,
+) -> Result<SyncOutcome> {
+    let link = find(project_root, &req.link_id)?;
+    let (lroot, rroot) = (PathBuf::from(&link.local), PathBuf::from(&link.remote));
+    let _drive_lock = match req.direction {
+        Direction::Push => Some(lock_drive(&rroot)?),
+        Direction::Pull => {
+            if let Some(other) = read_lock(&rroot) {
+                return Err(CoreError::Invalid(format!(
+                    "Das Netzlaufwerk wird gerade von {} aktualisiert. Bitte gleich erneut versuchen.",
+                    other.describe()
+                )));
+            }
+            None
+        }
+    };
+    let st = status(&link, ctx)?;
+    if st.fingerprint != req.fingerprint {
+        return Err(CoreError::Invalid(
+            "Der Stand hat sich seit der Anzeige geändert. Bitte die Liste aktualisieren und erneut prüfen.".into(),
+        ));
+    }
+    let resolve: BTreeSet<String> = req.resolve.iter().map(|r| rel_key(r)).collect();
+    let (from_root, to_root) = match req.direction {
+        Direction::Pull => (&rroot, &lroot),
+        Direction::Push => (&lroot, &rroot),
+    };
+    let mut change = Change::default();
+    let mut files = Vec::new();
+    for e in &st.entries {
+        let wanted = match (req.direction, e.action) {
+            (Direction::Pull, SyncAction::Download | SyncAction::DeleteLocal) => true,
+            (Direction::Push, SyncAction::Upload | SyncAction::DeleteRemote) => true,
+            (_, SyncAction::Conflict) => resolve.contains(&rel_key(&e.path)),
+            _ => false,
+        };
+        if !wanted {
+            continue;
+        }
+        let (src, dst) = (from_root.join(&e.path), to_root.join(&e.path));
+        let src_exists = match req.direction {
+            Direction::Pull => e.remote.is_some(),
+            Direction::Push => e.local.is_some(),
+        };
+        let dst_exists = match req.direction {
+            Direction::Pull => e.local.is_some(),
+            Direction::Push => e.remote.is_some(),
+        };
+        if dst_exists {
+            change.delete(&dst)?; // backed up by txn before anything changes
+        }
+        if src_exists {
+            change.copy(&src, &dst)?;
+        }
+        files.push(e.path.clone());
+    }
+    if change.is_empty() {
+        return Err(CoreError::Invalid("Nichts zu synchronisieren.".into()));
+    }
+    let (kind, title) = match req.direction {
+        Direction::Pull => ("sync-pull", format!("Pull vom Netzlaufwerk: {}", link.name)),
+        Direction::Push => ("sync-push", format!("Push zum Netzlaufwerk: {}", link.name)),
+    };
+    let result = txn::execute(
+        &change,
+        &title,
+        kind,
+        &[to_root.display().to_string()],
+        serde_json::json!({
+            "sync": { "projectRoot": project_root, "linkId": link.id, "files": files }
+        }),
+        backup_root,
+        ctx,
+    )?;
+
+    // New baseline: every applied file plus everything that is identical.
+    let applied: BTreeSet<String> = files.iter().map(|f| rel_key(f)).collect();
+    update(project_root, |cfg| {
+        let Some(l) = cfg.links.iter_mut().find(|l| l.id == link.id) else {
+            return Ok(());
+        };
+        for e in &st.entries {
+            let k = rel_key(&e.path);
+            let (lp, rp) = (lroot.join(&e.path), rroot.join(&e.path));
+            let hash = if applied.contains(&k) {
+                let src = if req.direction == Direction::Pull { &rp } else { &lp };
+                match std::fs::metadata(src) {
+                    Ok(md) => Some(hash_cached(src, stamp_of(&md))?),
+                    Err(_) => None,
+                }
+            } else if e.action == SyncAction::InSync {
+                e.hash.clone()
+            } else {
+                continue; // still pending: keep the old baseline
+            };
+            match (hash, std::fs::metadata(&lp), std::fs::metadata(&rp)) {
+                (Some(hash), Ok(lm), Ok(rm)) => {
+                    l.baseline.insert(
+                        k,
+                        BaseEntry {
+                            path: e.path.clone(),
+                            hash,
+                            local: stamp_of(&lm),
+                            remote: stamp_of(&rm),
+                        },
+                    );
+                }
+                _ => {
+                    l.baseline.remove(&k);
+                }
+            }
+        }
+        l.last_sync = Some(chrono::Utc::now().to_rfc3339());
+        Ok(())
+    })?;
+    Ok(SyncOutcome {
+        direction: req.direction,
+        files,
+        change: result,
+    })
+}
+
+// ------------------------------------------------------------------ tests
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    struct Env {
+        _tmp: tempfile::TempDir,
+        project: PathBuf,
+        local: PathBuf,
+        remote: PathBuf,
+        backups: PathBuf,
+        id: String,
+    }
+
+    fn env() -> Env {
+        let tmp = tempfile::tempdir().unwrap();
+        let (project, local, remote, backups) = (
+            tmp.path().join("project"),
+            tmp.path().join("local"),
+            tmp.path().join("share"),
+            tmp.path().join("changes"),
+        );
+        for d in [&project, &local, &remote, &backups] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let id = add_link(
+            &project,
+            "Pack",
+            &local.display().to_string(),
+            &remote.display().to_string(),
+        )
+        .unwrap()
+        .id;
+        Env {
+            _tmp: tmp,
+            project,
+            local,
+            remote,
+            backups,
+            id,
+        }
+    }
+
+    fn write(p: &Path, s: &str) {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, s).unwrap();
+    }
+
+    fn st(e: &Env) -> SyncStatus {
+        status(&find(&e.project, &e.id).unwrap(), &JobCtx::detached()).unwrap()
+    }
+
+    fn run(e: &Env, dir: Direction, resolve: &[&str]) -> Result<SyncOutcome> {
+        let s = st(e);
+        apply(
+            &e.project,
+            &SyncRequest {
+                link_id: e.id.clone(),
+                direction: dir,
+                fingerprint: s.fingerprint,
+                resolve: resolve.iter().map(|s| s.to_string()).collect(),
+            },
+            &e.backups,
+            &JobCtx::detached(),
+        )
+    }
+
+    fn action(s: &SyncStatus, rel: &str) -> SyncAction {
+        s.entries
+            .iter()
+            .find(|e| rel_key(&e.path) == rel_key(rel))
+            .map(|e| e.action)
+            .unwrap()
+    }
+
+    #[test]
+    fn first_sync_then_both_directions() {
+        let e = env();
+        write(&e.remote.join("stream/a.ydd"), "A1");
+        write(&e.remote.join("stream/same.ytd"), "S");
+        write(&e.local.join("stream/same.ytd"), "S");
+        write(&e.local.join("fxmanifest.lua"), "local only");
+        let s = st(&e);
+        assert_eq!((s.pull, s.push, s.conflicts, s.in_sync), (1, 1, 0, 1));
+
+        run(&e, Direction::Pull, &[]).unwrap();
+        assert_eq!(fs::read_to_string(e.local.join("stream/a.ydd")).unwrap(), "A1");
+        let s = st(&e);
+        assert_eq!((s.pull, s.push, s.conflicts), (0, 1, 0), "push stays pending");
+
+        run(&e, Direction::Push, &[]).unwrap();
+        assert!(e.remote.join("fxmanifest.lua").is_file());
+        assert!(!e.remote.join(LOCK_FILE).exists(), "drive lock released");
+        let s = st(&e);
+        assert_eq!((s.pull, s.push, s.conflicts, s.in_sync), (0, 0, 0, 3));
+
+        // a later change on the drive is offered as pull, with a backup
+        std::thread::sleep(Duration::from_millis(20));
+        write(&e.remote.join("stream/a.ydd"), "A2-longer");
+        let s = st(&e);
+        assert_eq!(action(&s, "stream/a.ydd"), SyncAction::Download);
+        let out = run(&e, Direction::Pull, &[]).unwrap();
+        assert_eq!(fs::read_to_string(e.local.join("stream/a.ydd")).unwrap(), "A2-longer");
+        let backup = PathBuf::from(&out.change.backup_dir);
+        let saved: Vec<_> = fs::read_dir(&backup).unwrap().flatten().collect();
+        assert!(saved
+            .iter()
+            .any(|f| fs::read_to_string(f.path()).map(|s| s == "A1").unwrap_or(false)));
+
+        // deletion locally → offered as push delete
+        fs::remove_file(e.local.join("fxmanifest.lua")).unwrap();
+        assert_eq!(action(&st(&e), "fxmanifest.lua"), SyncAction::DeleteRemote);
+        run(&e, Direction::Push, &[]).unwrap();
+        assert!(!e.remote.join("fxmanifest.lua").exists());
+    }
+
+    #[test]
+    fn conflicts_are_never_applied_without_choice() {
+        let e = env();
+        write(&e.local.join("a.ytd"), "base");
+        write(&e.remote.join("a.ytd"), "base");
+        run(&e, Direction::Pull, &[]).unwrap_err(); // nothing to do
+        // establish baseline by syncing an extra file
+        write(&e.remote.join("b.ytd"), "b");
+        run(&e, Direction::Pull, &[]).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        write(&e.local.join("a.ytd"), "local edit");
+        write(&e.remote.join("a.ytd"), "drive edit!");
+        let s = st(&e);
+        assert_eq!(action(&s, "a.ytd"), SyncAction::Conflict);
+        assert!(run(&e, Direction::Pull, &[]).is_err());
+        assert_eq!(fs::read_to_string(e.local.join("a.ytd")).unwrap(), "local edit");
+        run(&e, Direction::Push, &["a.ytd"]).unwrap();
+        assert_eq!(fs::read_to_string(e.remote.join("a.ytd")).unwrap(), "local edit");
+        assert_eq!(st(&e).conflicts, 0);
+    }
+
+    #[test]
+    fn stale_view_and_foreign_lock_block_writes() {
+        let e = env();
+        write(&e.remote.join("a.ytd"), "1");
+        let s = st(&e);
+        write(&e.remote.join("c.ytd"), "new after view");
+        let err = apply(
+            &e.project,
+            &SyncRequest {
+                link_id: e.id.clone(),
+                direction: Direction::Pull,
+                fingerprint: s.fingerprint,
+                resolve: vec![],
+            },
+            &e.backups,
+            &JobCtx::detached(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("geändert"));
+        assert!(!e.local.join("a.ytd").exists());
+
+        let foreign = LockInfo {
+            host: "OTHER-PC".into(),
+            user: "kollege".into(),
+            since: "12:00".into(),
+        };
+        fs::write(e.remote.join(LOCK_FILE), serde_json::to_vec(&foreign).unwrap()).unwrap();
+        assert!(st(&e).remote_locked_by.is_some());
+        assert!(run(&e, Direction::Pull, &[]).unwrap_err().to_string().contains("kollege"));
+        write(&e.local.join("x.ytd"), "x");
+        assert!(run(&e, Direction::Push, &[]).is_err());
+        assert!(!e.remote.join("x.ytd").exists());
+        // the lock file itself is never synced
+        assert!(st(&e).entries.iter().all(|x| !x.path.contains(LOCK_FILE)));
+    }
+
+    #[test]
+    fn link_validation() {
+        let e = env();
+        let l = e.local.display().to_string();
+        assert!(add_link(&e.project, "", &l, &e.local.join("sub").display().to_string()).is_err());
+        assert!(add_link(&e.project, "", &l, &e.remote.display().to_string()).is_err(), "duplicate");
+        assert!(add_link(&e.project, "", &l, "Z:\\does\\not\\exist").is_err());
+        remove_link(&e.project, &e.id).unwrap();
+        assert!(load(&e.project).unwrap().links.is_empty());
+    }
+
+    /// Same cycle against a real SMB path. Run manually:
+    /// `STAR_SYNC_TEST_UNC=\\127.0.0.1\C$\...\empty-dir cargo test -p clothing-core sync -- --ignored`
+    #[test]
+    #[ignore]
+    fn unc_share_roundtrip() {
+        let Ok(share) = std::env::var("STAR_SYNC_TEST_UNC") else {
+            return;
+        };
+        let remote = PathBuf::from(&share).join(format!("sync-{}", std::process::id()));
+        fs::create_dir_all(&remote).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let (project, local, backups) = (tmp.path().join("p"), tmp.path().join("l"), tmp.path().join("b"));
+        for d in [&project, &local, &backups] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let id = add_link(&project, "", &local.display().to_string(), &remote.display().to_string())
+            .unwrap()
+            .id;
+        let e = Env { _tmp: tmp, project, local, remote: remote.clone(), backups, id };
+        write(&e.remote.join("stream/jbib_000_u.ydd"), "drive");
+        write(&e.local.join("stream/jbib_000_diff_000_a_uni.ytd"), "local");
+        run(&e, Direction::Pull, &[]).unwrap();
+        run(&e, Direction::Push, &[]).unwrap();
+        let s = st(&e);
+        assert_eq!((s.pull, s.push, s.conflicts, s.in_sync), (0, 0, 0, 2));
+        std::thread::sleep(Duration::from_millis(50));
+        write(&e.remote.join("stream/jbib_000_u.ydd"), "drive v2");
+        write(&e.local.join("stream/jbib_000_u.ydd"), "local v2!");
+        assert_eq!(st(&e).conflicts, 1);
+        run(&e, Direction::Pull, &["stream/jbib_000_u.ydd"]).unwrap();
+        assert_eq!(fs::read_to_string(e.local.join("stream/jbib_000_u.ydd")).unwrap(), "drive v2");
+        assert!(!e.remote.join(LOCK_FILE).exists());
+        fs::remove_dir_all(&remote).unwrap();
+    }
+}

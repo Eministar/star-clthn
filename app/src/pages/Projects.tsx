@@ -23,12 +23,12 @@ import {
   Save24Regular,
 } from "@fluentui/react-icons";
 import { ask, open } from "@tauri-apps/plugin-dialog";
-import { openPath } from "@tauri-apps/plugin-opener";
 import { api, BackupInfo, errorMessage, formatBytes, SourceRow } from "../api";
 import { formatDate, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { Card, PageTitle } from "../components/common";
 import { IssueSummary } from "./Home";
+import { SyncPanel } from "../components/SyncPanel";
 
 export function ProjectsPage() {
   const { t, lang } = useI18n();
@@ -77,7 +77,7 @@ export function ProjectsPage() {
             <Button icon={<ArrowImport24Regular />} onClick={() => app.pickAndImport(true)}>
               {t("home.importFolder")}
             </Button>
-            <Button icon={<FolderOpen24Regular />} onClick={() => guard(() => openPath(p.path))}>
+            <Button icon={<FolderOpen24Regular />} onClick={() => guard(() => api.openFolder(p.path))}>
               {t("common.showInExplorer")}
             </Button>
             <Button icon={<Rename24Regular />} onClick={() => setRenameOpen(true)}>
@@ -178,6 +178,8 @@ export function ProjectsPage() {
               />
             </Card>
           ))}
+
+          <SyncPanel sources={sources} />
 
           <div className="section-title">{t("projects.backups")}</div>
           <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>

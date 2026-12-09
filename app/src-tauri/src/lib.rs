@@ -94,6 +94,106 @@ fn recent_projects(s: State<AppState>) -> Res<Value> {
     json(Ok(s.engine.recent_projects()))
 }
 
+/// Opens a folder in Explorer. Only existing directories are accepted, so the UI
+/// can never launch a program or document through this command. (The opener
+/// plugin's own `open_path` permission needs a path scope, which cannot cover
+/// project folders the user picks at runtime – that caused "Not allowed to open path".)
+#[tauri::command]
+fn open_folder(app: tauri::AppHandle, path: String) -> Res<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let err = |code: &str, message: String| ErrorDto { code: code.into(), message };
+    let dir = std::path::Path::new(&path);
+    if !dir.is_dir() {
+        return Err(err("notFound", format!("Ordner nicht gefunden: {path}")));
+    }
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| err("open", format!("Ordner konnte nicht geöffnet werden: {e}")))
+}
+
+// ---- network drive sync
+
+#[tauri::command]
+fn sync_links(s: State<AppState>) -> Res<Value> {
+    json(s.engine.sync_links())
+}
+
+#[tauri::command]
+fn sync_add_link(s: State<AppState>, name: String, local: String, remote: String) -> Res<Value> {
+    json(s.engine.sync_add_link(&name, &local, &remote))
+}
+
+#[tauri::command]
+fn sync_remove_link(s: State<AppState>, id: String) -> Res<()> {
+    map(s.engine.sync_remove_link(&id))
+}
+
+/// Reads both folders; may take a moment on a slow network drive.
+#[tauri::command]
+async fn sync_status(s: State<'_, AppState>, id: String) -> Res<Value> {
+    let engine = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || json(engine.sync_status(&id)))
+        .await
+        .map_err(|e| ErrorDto {
+            code: "internal".into(),
+            message: e.to_string(),
+        })?
+}
+
+#[tauri::command]
+fn start_sync(s: State<AppState>, request: clothing_core::sync::SyncRequest) -> Res<u64> {
+    map(s.engine.start_sync(request))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncSummary {
+    link_id: String,
+    name: String,
+    pull: usize,
+    push: usize,
+    conflicts: usize,
+    fingerprint: String,
+    error: Option<String>,
+}
+
+/// Checks all sync links of the open project every two minutes and tells the
+/// UI (event `sync-status`). Read only – pulling always needs a click.
+fn spawn_sync_watch(app: tauri::AppHandle, engine: Arc<Engine>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        if let Ok(links) = engine.sync_links() {
+            let summary: Vec<SyncSummary> = links
+                .into_iter()
+                .map(|l| match engine.sync_status(&l.id) {
+                    Ok(st) => SyncSummary {
+                        link_id: l.id,
+                        name: l.name,
+                        pull: st.pull,
+                        push: st.push,
+                        conflicts: st.conflicts,
+                        fingerprint: st.fingerprint,
+                        error: None,
+                    },
+                    Err(e) => SyncSummary {
+                        link_id: l.id,
+                        name: l.name,
+                        pull: 0,
+                        push: 0,
+                        conflicts: 0,
+                        fingerprint: String::new(),
+                        error: Some(e.to_string()),
+                    },
+                })
+                .collect();
+            if !summary.is_empty() {
+                let _ = app.emit("sync-status", &summary);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(100));
+    });
+}
+
 #[tauri::command]
 fn forget_recent(s: State<AppState>, path: String) -> Res<()> {
     map(s.engine.forget_recent(&path))
@@ -654,6 +754,7 @@ pub fn run() {
                     let _ = h2.emit("mcp-activity", tool);
                 }));
             mcp_host.apply_settings();
+            spawn_sync_watch(app.handle().clone(), engine.clone());
             // Automatic update check shortly after start (not during startup work).
             let h3 = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -688,6 +789,12 @@ pub fn run() {
             save_settings,
             recent_projects,
             forget_recent,
+            open_folder,
+            sync_links,
+            sync_add_link,
+            sync_remove_link,
+            sync_status,
+            start_sync,
             create_project,
             open_project,
             close_project,

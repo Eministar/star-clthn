@@ -28,7 +28,6 @@ import {
   ArrowSync20Regular,
 } from "@fluentui/react-icons";
 import { ask, open } from "@tauri-apps/plugin-dialog";
-import { openPath } from "@tauri-apps/plugin-opener";
 import {
   api,
   errorMessage,
@@ -560,7 +559,7 @@ function Log({ status }: { status: McpStatus | null }) {
           {t("mcp.log.refresh")}
         </Button>
         {status && (
-          <Button icon={<Folder20Regular />} onClick={() => openPath(status.auditPath.replace(/[\\/][^\\/]+$/, ""))}>
+          <Button icon={<Folder20Regular />} onClick={() => api.openFolder(status.auditPath.replace(/[\\/][^\\/]+$/, ""))}>
             {t("mcp.log.open")}
           </Button>
         )}

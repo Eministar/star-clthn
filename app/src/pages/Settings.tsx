@@ -11,8 +11,7 @@ import {
   EyeTracking24Regular,
 } from "@fluentui/react-icons";
 import { open } from "@tauri-apps/plugin-dialog";
-import { openPath } from "@tauri-apps/plugin-opener";
-import { Settings } from "../api";
+import { api, Settings } from "../api";
 import { Key, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { Card, PageTitle } from "../components/common";
@@ -162,7 +161,7 @@ export function SettingsPage() {
               {t("settings.dataDir")}: {app.appInfo?.dataDir}
             </span>
           </div>
-          {app.appInfo && <Button onClick={() => openPath(app.appInfo!.logsDir)}>{t("settings.logs")}</Button>}
+          {app.appInfo && <Button onClick={() => api.openFolder(app.appInfo!.logsDir)}>{t("settings.logs")}</Button>}
         </div>
       </div>
     </div>
