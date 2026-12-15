@@ -401,7 +401,7 @@ export interface MergeItem {
   propMask: number;
   ownsCloth: boolean;
   textureMap: [string, string][];
-  files: { from: string; to: string; role: string; size: number }[];
+  files: { from: string; to: string; role: string; size: number; sourceHash: string }[];
 }
 
 export interface PackOptions {
@@ -740,6 +740,7 @@ export interface FixAction {
   sourceRoot: string;
   size: number;
   mtime: number;
+  sourceHash: string;
   textures: TextureFix[];
   renameTo: string | null;
   lossy: boolean;

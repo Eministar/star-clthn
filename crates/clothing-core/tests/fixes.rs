@@ -57,7 +57,7 @@ fn fixture() -> Fx {
     // a: no mips (safe), b: uncompressed 256 (standard), c: NPOT + no mips, d: oversized
     write(
         &s.join(format!("{P}^jbib_diff_000_a_uni.ytd")),
-        &ytd(128, 128, TextureFormat::Dxt1, false),
+        &ytd(128, 64, TextureFormat::Dxt1, false),
     );
     write(
         &s.join(format!("{P}^jbib_diff_000_b_uni.ytd")),
@@ -112,7 +112,7 @@ fn levels_select_different_fixes() {
     let safe = fixes::plan_fixes(&c, FixLevel::Safe, 512).unwrap();
     assert_eq!(safe.lossy_count, 0, "{safe:#?}");
     assert_eq!(safe.rename_count, 0);
-    // a only; c also needs NPOT which is Standard -> mips alone are fine at Safe
+    // a has room for mipmaps in the existing graphics page.
     let names: Vec<&str> = safe.actions.iter().map(|a| a.file_name.as_str()).collect();
     assert!(names.iter().any(|n| n.contains("_a_uni")), "{names:?}");
     assert!(safe
@@ -237,8 +237,152 @@ fn undo_leaves_later_changes_alone() {
     let plan = fixes::plan_fixes(&fx.proj.conn().unwrap(), FixLevel::Safe, 512).unwrap();
     let r = fixes::execute_fixes(&plan, &fx.backups, &JobCtx::detached()).unwrap();
     let f = &r.files[0];
+    let fixed = fs::read(&f.path).unwrap();
     fs::write(&f.path, b"changed later").unwrap();
     let u = fixes::undo_fixes(Path::new(r.backup_dir.as_ref().unwrap()), &[]).unwrap();
     assert_eq!(u.skipped, vec![f.path.clone()]);
     assert_eq!(fs::read(&f.path).unwrap(), b"changed later");
+    assert_eq!(fixes::fix_history(&fx.backups)[0].files, 1);
+    fs::write(&f.path, fixed).unwrap();
+    let retry = fixes::undo_fixes(Path::new(r.backup_dir.as_ref().unwrap()), &[]).unwrap();
+    assert_eq!(retry.restored, 1);
+    assert!(fixes::fix_history(&fx.backups).is_empty());
+}
+
+#[test]
+fn same_size_same_timestamp_change_is_not_overwritten() {
+    let fx = fixture();
+    let mut plan = fixes::plan_fixes(&fx.proj.conn().unwrap(), FixLevel::Safe, 512).unwrap();
+    plan.actions.truncate(1);
+    let path = Path::new(&plan.actions[0].path);
+    let time = fs::metadata(path).unwrap().modified().unwrap();
+    let mut bytes = fs::read(path).unwrap();
+    bytes[0] ^= 1;
+    fs::write(path, &bytes).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+    let result = fixes::execute_fixes(&plan, &fx.backups, &JobCtx::detached()).unwrap();
+    assert!(result.files.is_empty());
+    assert!(result.failed[0].error.contains("Dateiinhalt"));
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn invalid_backup_does_not_rename_on_undo() {
+    let fx = fixture();
+    let mut plan = fixes::plan_fixes(&fx.proj.conn().unwrap(), FixLevel::Standard, 512).unwrap();
+    plan.actions.retain(|a| a.rename_to.is_some());
+    let result = fixes::execute_fixes(&plan, &fx.backups, &JobCtx::detached()).unwrap();
+    let f = &result.files[0];
+    fs::write(f.backup_file.as_ref().unwrap(), b"damaged").unwrap();
+    let undo = fixes::undo_fixes(Path::new(result.backup_dir.as_ref().unwrap()), &[]).unwrap();
+    assert_eq!(undo.skipped, [f.path.clone()]);
+    assert!(Path::new(&f.path).exists());
+    assert!(!Path::new(&f.original_path).exists());
+}
+
+#[test]
+fn safe_skips_graphics_page_growth_and_cancel_keeps_originals() {
+    let fx = fixture();
+    let file = fx.stream.join(format!("{P}^feet_diff_002_a_uni.ytd"));
+    let bytes = ytd(256, 256, TextureFormat::Dxt1, false);
+    write(&file, &bytes);
+    let ctx = JobCtx::detached();
+    import::import_paths(&fx.proj, std::slice::from_ref(&fx.root), 2, &ctx).unwrap();
+    validate::validate_project(
+        &fx.proj,
+        &ValidationOptions {
+            max_texture_size: 512,
+        },
+        &ctx,
+    )
+    .unwrap();
+    let plan = fixes::plan_fixes(&fx.proj.conn().unwrap(), FixLevel::Safe, 512).unwrap();
+    assert!(!plan.actions.is_empty());
+    assert!(plan.actions.iter().all(|a| Path::new(&a.path) != file));
+    let r = fixes::execute_fixes(&plan, &fx.backups, &JobCtx::cancelled()).unwrap();
+    assert!(r.files.is_empty() && r.backup_dir.is_none());
+    assert_eq!(fs::read(file).unwrap(), bytes);
+}
+
+/// Optional real-data regression. Only copies in a temporary pack are edited.
+#[test]
+fn safe_sample_roundtrip() {
+    let Some(dir) = std::env::var_os("FIX_YTD_SAMPLES") else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = tmp.path().join("pack");
+    write(
+        &pack.join("fxmanifest.lua"),
+        b"fx_version 'cerulean'\ngame 'gta5'\n",
+    );
+    let mut originals = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("ytd"))
+        {
+            let copy = pack.join("stream").join(path.file_name().unwrap());
+            fs::create_dir_all(copy.parent().unwrap()).unwrap();
+            fs::copy(&path, &copy).unwrap();
+            originals.push((path, copy));
+        }
+    }
+    let project = Project::create(&tmp.path().join("projects"), "Samples").unwrap();
+    let ctx = JobCtx::detached();
+    import::import_paths(&project, &[pack], 2, &ctx).unwrap();
+    validate::validate_project(
+        &project,
+        &ValidationOptions {
+            max_texture_size: 4096,
+        },
+        &ctx,
+    )
+    .unwrap();
+    let plan = fixes::plan_fixes(&project.conn().unwrap(), FixLevel::Safe, 4096).unwrap();
+    let result = fixes::execute_fixes(&plan, &tmp.path().join("backups"), &ctx).unwrap();
+    eprintln!(
+        "{} samples, {} planned, {} changed, skipped: {:?}",
+        originals.len(),
+        plan.actions.len(),
+        result.files.len(),
+        result.failed
+    );
+    assert!(!result.files.is_empty());
+    for (source, copy) in &originals {
+        let a = fs::read(source).unwrap();
+        let b = fs::read(copy).unwrap();
+        if a == b {
+            continue;
+        }
+        let graphics = |bytes: &[u8]| {
+            gta_formats::rsc7::Rsc7Header::parse(bytes)
+                .unwrap()
+                .graphics_size()
+        };
+        assert!(graphics(&b) <= graphics(&a));
+        let before = Dictionary::read(&a).unwrap();
+        let after = Dictionary::read(&b).unwrap();
+        assert_eq!(before.textures.len(), after.textures.len());
+        for t in &before.textures {
+            let out = &after.textures[after.find(&t.name).unwrap()];
+            assert_eq!(t.name_bytes, out.name_bytes);
+            assert_eq!(
+                (t.width, t.height, t.format),
+                (out.width, out.height, out.format)
+            );
+            assert!(out.data.starts_with(&t.data));
+        }
+    }
+    let undo = fixes::undo_fixes(Path::new(result.backup_dir.as_ref().unwrap()), &[]).unwrap();
+    assert_eq!(undo.restored, result.files.len());
+    for (source, copy) in originals {
+        assert_eq!(fs::read(source).unwrap(), fs::read(copy).unwrap());
+    }
 }

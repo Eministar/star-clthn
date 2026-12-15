@@ -51,6 +51,7 @@ pub struct TargetCollection {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlannedFile {
+    pub source_hash: String,
     pub from: String,
     pub to: String,
     pub role: String,
@@ -1171,6 +1172,10 @@ fn plan_pack(
                     let Some(pos) = letters.iter().position(|l| l == letter) else {
                         continue;
                     };
+                    if let Err(err) = crate::texstudio::check_texture_file(p, slot) {
+                        cx.errors.push(format!("{label}: {err}"));
+                        continue;
+                    }
                     let nl = (b'a' + pos as u8) as char;
                     texture_map.push((*letter, nl));
                     let race = if e.kind == SlotKind::Component {
@@ -1195,6 +1200,7 @@ fn plan_pack(
             let to = dir.join(to);
             cx.reserve(&to);
             files.push(PlannedFile {
+                source_hash: crate::txn::hash_file(p).map_err(|e| CoreError::io(p, e))?,
                 from: p.display().to_string(),
                 to: to.display().to_string(),
                 role: role.into(),
@@ -1289,18 +1295,9 @@ fn plan_textures(
             cx.errors.push(format!("{}: keine .ytd-Datei", p.display()));
             continue;
         }
-        match std::fs::read(p) {
-            Ok(b) => {
-                if let Err(e) = gta_formats::ytd::parse(&b) {
-                    cx.errors
-                        .push(format!("{}: keine gültige Texturdatei ({e})", p.display()));
-                    continue;
-                }
-            }
-            Err(e) => {
-                cx.errors.push(format!("{}: {e}", p.display()));
-                continue;
-            }
+        if let Err(e) = crate::texstudio::check_texture_file(p, slot) {
+            cx.errors.push(e.to_string());
+            continue;
         }
         if p.starts_with(target) {
             cx.errors
@@ -1311,6 +1308,16 @@ fn plan_textures(
     }
     if files.is_empty() {
         cx.errors.push("Keine Texturdateien ausgewählt.".into());
+    }
+    if cx
+        .targets
+        .iter()
+        .filter(|t| t.info.gender == gender)
+        .count()
+        > 1
+    {
+        cx.errors.push(format!("{label}: mehrere Kollektionen. Bitte die konkrete YMT in der Variantenverwaltung auswählen."));
+        return Ok(cx);
     }
     let Some(ti) = cx.targets.iter().position(|t| t.info.gender == gender) else {
         cx.errors.push(format!(
@@ -1357,8 +1364,26 @@ fn plan_textures(
         })
         .cloned()
         .collect();
-    if on_disk.len() != first {
-        cx.warnings.push(format!(
+    let mut existing_letters: Vec<_> = on_disk
+        .iter()
+        .filter_map(|p| {
+            match naming::parse_file_name(p.file_name()?.to_str()?, None)
+                .ok()?
+                .role
+            {
+                AssetRole::Texture { letter, .. } => Some(letter),
+                _ => None,
+            }
+        })
+        .collect();
+    existing_letters.sort_unstable();
+    if on_disk.len() != first
+        || existing_letters
+            .iter()
+            .enumerate()
+            .any(|(i, &l)| l as usize != 'a' as usize + i)
+    {
+        cx.errors.push(format!(
             "{label}: YMT kennt {first} Texturen, auf der Platte liegen {} Dateien",
             on_disk.len()
         ));
@@ -1423,6 +1448,7 @@ fn plan_textures(
         cx.reserve(&to);
         let size = std::fs::metadata(src).map(|m| m.len()).unwrap_or(0);
         planned.push(PlannedFile {
+            source_hash: crate::txn::hash_file(src).map_err(|e| CoreError::io(src, e))?,
             from: src.display().to_string(),
             to: to.display().to_string(),
             role: "texture".into(),
@@ -1773,7 +1799,7 @@ pub fn export_mapping(plan: &MergePlan, path: &Path) -> Result<usize> {
 
 // ---------------------------------------------------------------- execution
 
-fn copy_new(from: &Path, to: &Path) -> Result<()> {
+fn copy_new(from: &Path, to: &Path, expected: &str) -> Result<()> {
     if to.exists() {
         return Err(CoreError::AlreadyExists(to.display().to_string()));
     }
@@ -1783,6 +1809,13 @@ fn copy_new(from: &Path, to: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).map_err(|e| CoreError::io(dir, e))?;
     let tmp = dir.join(format!(".{}.merge.tmp", uuid::Uuid::new_v4().simple()));
     std::fs::copy(from, &tmp).map_err(|e| CoreError::io(from, e))?;
+    if crate::txn::hash_file(&tmp).ok().as_deref() != Some(expected) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(CoreError::Invalid(format!(
+            "Kopie weicht von Vorschau ab: {}",
+            from.display()
+        )));
+    }
     if to.exists() {
         let _ = std::fs::remove_file(&tmp);
         return Err(CoreError::AlreadyExists(to.display().to_string()));
@@ -1887,7 +1920,11 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
             .map(|f| f.to.clone())
             .chain(creates.iter().map(|(_, w)| w.path.clone()))
             .collect(),
-        created_hashes: Vec::new(),
+        created_hashes: copies
+            .iter()
+            .map(|f| f.source_hash.clone())
+            .chain(creates.iter().map(|(i, _)| hash(&mat.data[*i])))
+            .collect(),
         modified: Vec::new(),
         created_dirs: missing_dirs(target, all_new),
         undone_at: None,
@@ -1919,15 +1956,26 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
         id_mapping_csv(&rows).as_bytes(),
     )?;
 
-    let rollback = |created: &[String], restore: bool| {
-        for f in created.iter().rev() {
-            let _ = std::fs::remove_file(f);
+    let rollback = |created: &[String], updated: usize| {
+        // Keep the journal and all backups if another process changed a file
+        // or an original could not be restored.
+        for m in manifest.modified.iter().take(updated).rev() {
+            let path = Path::new(&m.path);
+            let Ok(data) = std::fs::read(bdir.join(&m.backup)) else {
+                return;
+            };
+            if hash(&data) != m.before
+                || blake3_file(path).as_ref() != Some(&m.after)
+                || fsutil::write_atomic(path, &data).is_err()
+            {
+                return;
+            }
         }
-        if restore {
-            for m in &manifest.modified {
-                if let Ok(data) = std::fs::read(bdir.join(&m.backup)) {
-                    let _ = fsutil::write_atomic(Path::new(&m.path), &data);
-                }
+        for (i, f) in created.iter().enumerate().rev() {
+            if blake3_file(Path::new(f)).as_ref() != manifest.created_hashes.get(i)
+                || std::fs::remove_file(f).is_err()
+            {
+                return;
             }
         }
         remove_empty_dirs(&manifest.created_dirs);
@@ -1941,15 +1989,12 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
     for f in &copies {
         if let Err(e) = ctx
             .check()
-            .and_then(|_| copy_new(Path::new(&f.from), Path::new(&f.to)))
+            .and_then(|_| copy_new(Path::new(&f.from), Path::new(&f.to), &f.source_hash))
         {
-            rollback(&created, false);
+            rollback(&created, 0);
             return Err(e);
         }
         created.push(f.to.clone());
-        manifest
-            .created_hashes
-            .push(blake3_file(Path::new(&f.to)).unwrap_or_default());
         done += 1;
         ctx.progress("copy", done, total);
     }
@@ -1958,26 +2003,29 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
             .check()
             .and_then(|_| create_new(Path::new(&w.path), &mat.data[*i]))
         {
-            rollback(&created, false);
+            rollback(&created, 0);
             return Err(e);
         }
         created.push(w.path.clone());
-        manifest.created_hashes.push(hash(&mat.data[*i]));
         done += 1;
         ctx.progress("write", done, total);
     }
-    if let Err(e) = fsutil::write_json_atomic(&mpath, &manifest) {
-        rollback(&created, false);
-        return Err(e);
-    }
     // 3. modify existing files last (atomic each)
-    let mut updated = Vec::new();
-    for (i, w) in &modifies {
-        if let Err(e) = fsutil::write_atomic(Path::new(&w.path), &mat.data[*i]) {
-            rollback(&created, true);
+    for (updated, (i, w)) in modifies.iter().enumerate() {
+        let path = Path::new(&w.path);
+        let write = ctx.check().and_then(|_| {
+            if blake3_file(path).as_ref() != Some(&manifest.modified[updated].before) {
+                return Err(CoreError::Invalid(format!(
+                    "Datei während der Übernahme verändert: {}",
+                    w.path
+                )));
+            }
+            fsutil::write_atomic(path, &mat.data[*i])
+        });
+        if let Err(e) = write {
+            rollback(&created, updated);
             return Err(e);
         }
-        updated.push(w.path.clone());
         done += 1;
         ctx.progress("write", done, total);
     }
@@ -2024,6 +2072,15 @@ pub fn undo_merge(backup_dir: &Path) -> Result<UndoResult> {
             return Err(CoreError::Invalid(format!(
                 "{} wurde nach dieser Zusammenführung verändert. Bitte zuerst die neueren Zusammenführungen rückgängig machen.",
                 Path::new(&m.path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+            )));
+        }
+    }
+    for m in &manifest.modified {
+        let b = backup_dir.join(&m.backup);
+        if blake3_file(&b).as_ref() != Some(&m.before) {
+            return Err(CoreError::Invalid(format!(
+                "Ungültige Sicherung: {}",
+                b.display()
             )));
         }
     }

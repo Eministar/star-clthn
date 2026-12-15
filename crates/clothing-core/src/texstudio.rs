@@ -10,7 +10,9 @@
 use crate::error::{CoreError, Result};
 use crate::fsutil;
 use crate::jobs::JobCtx;
+use gta_formats::naming::{self, Slot};
 use gta_formats::texture_format::TextureFormat;
+
 use gta_formats::ytd_write::{Dictionary, TextureData};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -19,6 +21,45 @@ use texture_tools::{EncodeOptions, EncodeReport};
 /// Largest `.ytd` the studio opens.
 pub const MAX_YTD_BYTES: u64 = 512 * 1024 * 1024;
 const UNDO_STEPS: usize = 10;
+
+pub(crate) fn file_slot(path: &Path) -> Option<Slot> {
+    naming::parse_file_name(path.file_name()?.to_str()?, None)
+        .ok()
+        .map(|n| n.slot)
+}
+
+/// Drawable numbers can change on import. Recognisable diffuse slots must agree.
+pub(crate) fn check_slot<'a>(
+    slot: Slot,
+    path: &Path,
+    names: impl Iterator<Item = &'a str>,
+) -> Result<()> {
+    for source in file_slot(path).into_iter().chain(names.filter_map(|name| {
+        let lower = name.to_ascii_lowercase();
+        let body = lower.rsplit('^').next()?;
+        let (prefix, _) = body.split_once("_diff_")?;
+        Slot::from_code(prefix)
+    })) {
+        if source != slot {
+            return Err(CoreError::Invalid(format!(
+                "{}: Textur für {} passt nicht zu {}",
+                path.display(),
+                source.code(),
+                slot.code()
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_texture_file(path: &Path, slot: Slot) -> Result<()> {
+    let bytes = fsutil::read_limited(path, MAX_YTD_BYTES).map_err(|e| CoreError::io(path, e))?;
+    let dict = gta_formats::ytd::parse(&bytes).map_err(ytd_err)?;
+    if dict.textures.is_empty() {
+        return Err(CoreError::Invalid(format!("{}: leere YTD", path.display())));
+    }
+    check_slot(slot, path, dict.textures.iter().map(|t| t.name.as_str()))
+}
 
 fn tex_err(e: texture_tools::TexError) -> CoreError {
     CoreError::Invalid(e.to_string())
@@ -124,6 +165,7 @@ pub struct Studio {
     path: Option<PathBuf>,
     dict: Dictionary,
     dirty: bool,
+    opened_hash: Option<blake3::Hash>,
     undo: Vec<Dictionary>,
 }
 
@@ -140,6 +182,7 @@ impl Studio {
             path: Some(path.to_path_buf()),
             dict,
             dirty: false,
+            opened_hash: Some(blake3::hash(&bytes)),
             undo: Vec::new(),
         })
     }
@@ -332,7 +375,7 @@ impl Studio {
                     textures: vec![t.clone()],
                     ..Default::default()
                 };
-                d.write().map_err(ytd_err)?
+                d.write_verified().map_err(ytd_err)?
             }
             _ => return Err(CoreError::Invalid("Export als .png, .dds oder .ytd".into())),
         };
@@ -351,13 +394,20 @@ impl Studio {
                 "Eine YTD ohne Texturen wird nicht gespeichert".into(),
             ));
         }
-        let bytes = self.dict.write().map_err(ytd_err)?;
-        // verify before touching the disk
-        let check = Dictionary::read(&bytes).map_err(ytd_err)?;
-        if check.textures.len() != self.dict.textures.len() {
-            return Err(CoreError::Invalid(
-                "Selbsttest der YTD fehlgeschlagen".into(),
-            ));
+        if let Some(slot) = file_slot(&target) {
+            check_slot(
+                slot,
+                &target,
+                self.dict.textures.iter().map(|t| t.name.as_str()),
+            )?;
+        }
+        let bytes = self.dict.write_verified().map_err(ytd_err)?;
+        if self.path.as_ref() == Some(&target) {
+            let current = fsutil::read_limited(&target, MAX_YTD_BYTES)
+                .map_err(|e| CoreError::io(&target, e))?;
+            if self.opened_hash != Some(blake3::hash(&current)) {
+                return Err(CoreError::Invalid("YTD wurde extern geändert. Bitte neu öffnen oder unter anderem Namen speichern.".into()));
+            }
         }
         let backup = if target.exists() {
             let dir = backup_root.join(format!(
@@ -382,6 +432,7 @@ impl Studio {
                 target.display()
             )));
         }
+        self.opened_hash = Some(blake3::hash(&bytes));
         self.path = Some(target.clone());
         self.dirty = false;
         Ok(SaveResult {
@@ -440,8 +491,7 @@ pub fn convert_images(
                     textures: vec![t],
                     ..Default::default()
                 };
-                let bytes = d.write().map_err(ytd_err)?;
-                Dictionary::read(&bytes).map_err(ytd_err)?;
+                let bytes = d.write_verified().map_err(ytd_err)?;
                 if dest.exists() {
                     return Err(CoreError::AlreadyExists(dest.display().to_string()));
                 }
@@ -521,6 +571,10 @@ mod tests {
         assert_eq!(s2.info().textures[0].format, TextureFormat::Bc7);
         let r2 = s2.save(None, &d.join("bk")).unwrap();
         assert_eq!(std::fs::read(r2.backup.unwrap()).unwrap(), before);
+        assert!(
+            s.save(None, &d.join("bk")).is_err(),
+            "stale editor must not overwrite s2"
+        );
         // export never overwrites by default
         s2.export(0, &d.join("t.png"), false).unwrap();
         assert!(s2.export(0, &d.join("t.png"), false).is_err());

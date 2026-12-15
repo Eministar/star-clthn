@@ -304,3 +304,20 @@ fn stale_plan_is_refused() {
     .is_err());
     assert!(fx.dir.join(format!("{P}^jbib_diff_000_b_whi.ytd")).exists());
 }
+
+#[test]
+fn variant_with_foreign_diffuse_slot_is_blocked() {
+    let fx = fixture();
+    write(&fx.extra, &ytd("teef_diff_010_a_uni"));
+    let req = VariantRequest {
+        target: target(&fx, SlotKind::Component, 11),
+        items: vec![VariantSource::File {
+            path: fx.extra.display().to_string(),
+        }],
+    };
+    let (plan, _) = variants::plan(&req).unwrap();
+    assert!(plan
+        .errors
+        .iter()
+        .any(|e| e.contains("teef") && e.contains("jbib")));
+}
