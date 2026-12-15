@@ -261,6 +261,18 @@ impl Dictionary {
         if count > MAX_TEXTURES {
             return Err(YtdError::TooManyTextures(count));
         }
+        // The writer regenerates lookup keys and 2D strides. Refuse layouts
+        // that would silently change which texture a drawable references.
+        let keys = if !preview && count > 0 {
+            if u16_at(dict, 0x28) as usize != count {
+                return Err(YtdError::Invalid(
+                    "Abweichende Anzahl von Texturschlüsseln".into(),
+                ));
+            }
+            Some(slice(&res, u64_at(dict, 0x20), count * 4)?)
+        } else {
+            None
+        };
         let mut textures = Vec::with_capacity(count);
         let mut pixels_read = 0u64;
         if count > 0 {
@@ -295,14 +307,16 @@ impl Dictionary {
                     Some(size) => {
                         pixels_read += size;
                         if preview && pixels_read > 128 * 1024 * 1024 {
-                            return Err(YtdError::Invalid("Die Texturdaten überschreiten das Vorschau-Limit.".into()));
+                            return Err(YtdError::Invalid(
+                                "Die Texturdaten überschreiten das Vorschau-Limit.".into(),
+                            ));
                         }
                         slice(&res, u64_at(t, 0x70), size as usize)?.to_vec()
                     }
                     None if preview && matches!(format, TextureFormat::Unknown(_)) => Vec::new(),
                     None => return Err(YtdError::OutOfBounds(tp)),
                 };
-                textures.push(TextureData {
+                let texture = TextureData {
                     name,
                     name_bytes,
                     width,
@@ -311,17 +325,52 @@ impl Dictionary {
                     levels,
                     data,
                     raw: traw,
-                });
+                };
+                if let Some(keys) = keys {
+                    texture.validate().map_err(YtdError::Invalid)?;
+                    if u32_at(keys, i * 4) != joaat_bytes(&texture.name_bytes)
+                        || u16_at(t, 0x54) != 1
+                        || texture.stride() != Some(u16_at(t, 0x56))
+                    {
+                        return Err(YtdError::Invalid(format!("{}: Texturschlüssel, Tiefe oder Zeilenbreite kann nicht erhalten werden", texture.name)));
+                    }
+                }
+                textures.push(texture);
             }
         }
         Ok(Self { textures, raw })
     }
 
     pub fn find(&self, name: &str) -> Option<usize> {
+        if let Some(index) = self.textures.iter().position(|t| t.name == name) {
+            return Some(index);
+        }
         let h = joaat_bytes(name.as_bytes());
         self.textures
             .iter()
-            .position(|t| joaat_bytes(&t.name_bytes) == h)
+            .position(|t| t.name.eq_ignore_ascii_case(name) && joaat_bytes(&t.name_bytes) == h)
+    }
+
+    /// Compare all mip bytes and texture identities after layout and compression.
+    pub fn write_verified(&self) -> Result<Vec<u8>, YtdError> {
+        let bytes = self.write()?;
+        let check = Self::read(&bytes)?;
+        if check.textures.len() != self.textures.len()
+            || self.textures.iter().any(|a| {
+                !check.textures.iter().any(|b| {
+                    a.name_bytes == b.name_bytes
+                        && a.width == b.width
+                        && a.height == b.height
+                        && a.format == b.format
+                        && a.levels == b.levels
+                        && a.usage() == b.usage()
+                        && a.data == b.data
+                })
+            })
+        {
+            return Err(YtdError::Invalid("YTD-Selbsttest fehlgeschlagen".into()));
+        }
+        Ok(bytes)
     }
 
     /// Serialize to a `.ytd` file.
@@ -545,6 +594,25 @@ mod tests {
         );
         // rewriting what was read is byte-identical
         assert_eq!(r.write().unwrap(), bytes);
+    }
+
+    #[test]
+    fn inconsistent_lookup_is_preview_only() {
+        let mut d = Dictionary::default();
+        d.textures.push(tex(
+            "feet_diff_004_a_uni",
+            64,
+            64,
+            TextureFormat::Dxt1,
+            1,
+            7,
+        ));
+        let mut res = Resource::from_bytes(&d.write_verified().unwrap()).unwrap();
+        let off = (u64_at(&res.system, 0x20) - SYSTEM_BASE) as usize;
+        res.system[off] ^= 1;
+        let bytes = compress(res.header, &res.system, &res.graphics).unwrap();
+        assert!(Dictionary::read_preview(&bytes).is_ok());
+        assert!(Dictionary::read(&bytes).is_err());
     }
 
     #[test]

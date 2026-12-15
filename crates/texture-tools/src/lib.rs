@@ -129,9 +129,9 @@ fn is_supported_target(f: TextureFormat) -> bool {
     )
 }
 
-/// Whether any pixel is noticeably transparent.
+/// Whether any pixel is transparent.
 pub fn has_alpha(img: &RgbaImage) -> bool {
-    img.pixels().any(|p| p[3] < 250)
+    img.pixels().any(|p| p[3] != 255)
 }
 
 fn nearest_pow2(v: u32) -> u32 {
@@ -261,7 +261,9 @@ pub fn encode(
     }
     let mut notes = Vec::new();
     if alpha && format == TextureFormat::Dxt1 {
-        notes.push("Transparenz geht bei DXT1 verloren".into());
+        return Err(TexError::Invalid(
+            "DXT1 würde Transparenz entfernen. Bitte DXT5 oder BC7 wählen.".into(),
+        ));
     }
     let max_edge = opts
         .max_edge
@@ -337,6 +339,11 @@ pub fn add_mipmaps(t: &TextureData) -> Result<Option<TextureData>> {
         .level_range(0)
         .ok_or_else(|| TexError::Invalid("Level 0 fehlt".into()))?;
     let base = decode(t, 0)?;
+    if t.format == TextureFormat::Dxt1 && has_alpha(&base) {
+        return Err(TexError::Invalid(
+            "DXT1-Mipmaps würden Transparenz verlieren".into(),
+        ));
+    }
     use rayon::prelude::*;
     let lower: Vec<Vec<u8>> = (1..levels as u32)
         .into_par_iter()
@@ -730,6 +737,25 @@ mod tests {
     }
 
     #[test]
+    fn transparent_bc1_cannot_be_flattened_by_mips_or_recompression() {
+        // Equal endpoints, selector 3 is transparent in BC1.
+        let block = [0, 0, 0, 0, 255, 255, 255, 255];
+        let t = TextureData::new("cutout", 8, 8, TextureFormat::Dxt1, 1, block.repeat(4), 0);
+        let img = decode(&t, 0).unwrap();
+        assert_eq!(img.get_pixel(0, 0)[3], 0);
+        assert!(add_mipmaps(&t).is_err());
+        assert!(encode(
+            &img,
+            "cutout",
+            &EncodeOptions {
+                format: Some(TextureFormat::Dxt1),
+                ..Default::default()
+            }
+        )
+        .is_err());
+    }
+
+    #[test]
     fn add_mipmaps_keeps_level0() {
         let img = gradient(128, 64, false);
         for f in [
@@ -822,7 +848,6 @@ mod tests {
 
     #[test]
     fn dds_roundtrip() {
-        let img = gradient(64, 64, true);
         for f in [
             TextureFormat::Dxt1,
             TextureFormat::Dxt5,
@@ -830,6 +855,7 @@ mod tests {
             TextureFormat::Ati2,
             TextureFormat::A8R8G8B8,
         ] {
+            let img = gradient(64, 64, f != TextureFormat::Dxt1);
             let (t, _) = encode(
                 &img,
                 "d",

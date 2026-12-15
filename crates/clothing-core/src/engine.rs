@@ -599,7 +599,11 @@ impl Engine {
         let dd = self.paths.data_dir.clone();
         Ok(self.jobs.spawn("fix", "Korrekturen", move |ctx| {
             let _lock = crate::locks::try_lock(&dd, &project_key(&p), "Das Projekt")?;
-            let result = crate::fixes::execute_fixes(&plan, &root, ctx)?;
+            let fresh = crate::fixes::plan_fixes(&p.conn()?, plan.level, opts.max_texture_size)?;
+            if serde_json::to_value(&fresh)? != serde_json::to_value(&plan)? {
+                return Err(CoreError::Invalid("Vorschau veraltet. Bitte erneut erstellen.".into()));
+            }
+            let result = crate::fixes::execute_fixes(&fresh, &root, ctx)?;
             let roots: Vec<PathBuf> = result.source_roots.iter().map(PathBuf::from).collect();
             let summary = if roots.is_empty() {
                 None

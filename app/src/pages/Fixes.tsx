@@ -9,7 +9,7 @@ import { useApp } from "../state";
 const SHOWN = 150;
 
 /** Automatic fixes: choose level → preview → confirm → execute (backup + undo). */
-/** `optimizeSignal` > 0: one-click optimisation – plan the maximum level (still needs confirmation). */
+/** `optimizeSignal` > 0: one-click optimisation – plan safe changes only (still needs confirmation). */
 export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSignal: number }) {
   const { t, lang } = useI18n();
   const app = useApp();
@@ -26,6 +26,7 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
   }, [app.dataVersion]);
 
   const makePlan = async (l: FixLevel) => {
+    setPlan(null);
     setPlanning(true);
     setConfirm(false);
     try {
@@ -39,8 +40,8 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
 
   useEffect(() => {
     if (optimizeSignal > 0) {
-      setLevel("maximum");
-      makePlan("maximum");
+      setLevel("safe");
+      makePlan("safe");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [optimizeSignal]);
@@ -76,7 +77,7 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
           setLevel(d.value as FixLevel);
           setPlan(null);
         }}
-        disabled={busy}
+        disabled={busy || planning}
       >
         <Radio value="safe" label={t("fix.safe")} />
         <Radio value="standard" label={t("fix.standard")} />
@@ -124,7 +125,7 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
               </div>
               {!confirm ? (
                 <div style={{ marginTop: 4 }}>
-                  <Button appearance="primary" disabled={busy} onClick={() => setConfirm(true)}>
+                  <Button appearance="primary" disabled={busy || planning} onClick={() => setConfirm(true)}>
                     {t("fix.execute")}
                   </Button>
                 </div>
@@ -136,7 +137,7 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
                       {plan.lossyCount > 0 && ` ${t("fix.confirmLossy")}`}
                     </div>
                     <div style={{ display: "flex", gap: 8 }}>
-                      <Button appearance="primary" disabled={busy} onClick={execute}>
+                      <Button appearance="primary" disabled={busy || planning} onClick={execute}>
                         {t("fix.confirmYes")}
                       </Button>
                       <Button onClick={() => setConfirm(false)}>{t("common.cancel")}</Button>
@@ -168,7 +169,7 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
               <span>{formatDate(lang, h.createdAt)}</span>
               <Badge appearance="tint">{t(h.level === "safe" ? "fix.safe" : h.level === "standard" ? "fix.standard" : "fix.maximum")}</Badge>
               <span className="muted">{t("fix.historyFiles", { n: h.files })}</span>
-              <Button size="small" icon={<ArrowUndo20Regular />} disabled={busy} onClick={() => undo(h)} style={{ marginLeft: "auto" }}>
+              <Button size="small" icon={<ArrowUndo20Regular />} disabled={busy || planning} onClick={() => undo(h)} style={{ marginLeft: "auto" }}>
                 {t("fix.undo")}
               </Button>
             </div>

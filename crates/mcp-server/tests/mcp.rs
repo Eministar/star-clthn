@@ -2,7 +2,7 @@
 
 use clothing_core::gta_formats::naming::SlotKind;
 use clothing_core::gta_formats::ymt::PedVariationInfo;
-use clothing_core::gta_formats::ytd::synthetic::{build, Spec};
+use clothing_core::gta_formats::ytd_write::{Dictionary, TextureData, USAGE_DIFFUSE};
 use clothing_core::gta_formats::TextureFormat;
 use clothing_core::settings::{AppPaths, McpPermission};
 use clothing_core::Engine;
@@ -13,13 +13,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 fn ytd(name: &str) -> Vec<u8> {
-    build(&[Spec {
+    let mut dict = Dictionary::default();
+    dict.textures.push(TextureData::new(
         name,
-        width: 64,
-        height: 64,
-        format: TextureFormat::Dxt1,
-        levels: 1,
-    }])
+        64,
+        64,
+        TextureFormat::Dxt1,
+        1,
+        vec![0; 2048],
+        USAGE_DIFFUSE,
+    ));
+    dict.write_verified().unwrap()
 }
 fn write(p: &Path, d: &[u8]) {
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();

@@ -453,37 +453,22 @@ pub fn plan(req: &VariantRequest) -> Result<(VariantPlan, Change)> {
                 }
                 VariantSource::File { path } => {
                     let p = PathBuf::from(path);
-                    let ok = p
-                        .extension()
-                        .map(|e| e.eq_ignore_ascii_case("ytd"))
-                        .unwrap_or(false)
-                        && std::fs::read(&p)
-                            .ok()
-                            .map(|b| gta_formats::ytd::parse(&b).is_ok())
-                            .unwrap_or(false);
-                    if !ok {
-                        errors.push(format!("{}: keine gültige Texturdatei (.ytd)", p.display()));
+                    if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ytd")) {
+                        errors.push(format!("{}: keine .ytd-Datei", p.display()));
+                        continue;
+                    }
+                    let slot = Slot {
+                        kind: req.target.kind,
+                        index: req.target.slot_index,
+                    };
+                    if let Err(e) = crate::texstudio::check_texture_file(&p, slot) {
+                        errors.push(e.to_string());
                         continue;
                     }
                     let parsed = p
                         .file_name()
                         .and_then(|n| n.to_str())
                         .and_then(|n| naming::parse_file_name(n, None).ok());
-                    if let Some(pn) = &parsed {
-                        if pn.slot
-                            != (Slot {
-                                kind: req.target.kind,
-                                index: req.target.slot_index,
-                            })
-                        {
-                            warnings.push(format!(
-                                "{}: stammt von {} statt {} – die Textur passt möglicherweise nicht zum Modell.",
-                                p.file_name().unwrap_or_default().to_string_lossy(),
-                                pn.slot.code(),
-                                info.slot_code
-                            ));
-                        }
-                    }
                     let race = if is_comp {
                         parsed
                             .as_ref()

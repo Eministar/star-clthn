@@ -1274,7 +1274,7 @@ fn t_preview_fixes(ctx: &CallCtx, a: &Value) -> R {
     fix_preview(ctx, fix_level(a_str(a, "level")))
 }
 fn t_preview_optimization(ctx: &CallCtx, _a: &Value) -> R {
-    fix_preview(ctx, FixLevel::Maximum)
+    fix_preview(ctx, FixLevel::Safe)
 }
 
 fn t_compare_fix(ctx: &CallCtx, a: &Value) -> R {
@@ -1735,7 +1735,7 @@ pub fn all() -> Vec<ToolDef> {
         def("get_error_details", "Problemdetails", Read, true, false, "Ein Problem mit betroffenen Dateien und Kleidungsstück.", obj(props(vec![("issueId", int("id aus get_errors", 1, i64::MAX))]), &["issueId"]), t_error_details),
         def("find_duplicates", "Duplikate finden", Read, true, false, "Byte-identische Modelle/Texturen im Projekt.", obj(props(vec![("ext", en("Nur diese Dateiart", &["ydd", "ytd", "yld"]))].into_iter().chain(paging_props()).collect()), &[]), t_duplicates),
         def("preview_fixes", "Korrekturen planen", Read, true, false, "Plan der automatischen Korrekturen: safe = nur verlustfrei (Mipmaps), standard = + Kompression/Zweierpotenz/Umbenennen, maximum = + Verkleinern.", obj(props(vec![("level", en("Stufe", &["safe", "standard", "maximum"]))]), &[]), t_preview_fixes),
-        def("preview_optimization", "Optimierung planen", Read, true, false, "Wie preview_fixes mit Stufe maximum (alles, was sich automatisch optimieren lässt).", none(), t_preview_optimization),
+        def("preview_optimization", "Optimierung planen", Read, true, false, "Wie preview_fixes mit Stufe safe. Für weitere Änderungen die gewünschte Stufe bei preview_fixes angeben.", none(), t_preview_optimization),
         def("compare_fix_preview", "Vorher/Nachher", Read, true, false, "Bilder einer Textur vor und nach der geplanten Korrektur plus PSNR.", obj(props(vec![
             ("planId", s("planId aus preview_fixes")),
             ("fileId", int("Datei im Plan", 1, i64::MAX)),

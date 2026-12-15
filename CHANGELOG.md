@@ -2,6 +2,18 @@
 
 Alle Funktionen sind technisch implementiert und automatisiert getestet. **Nicht im Spiel (FiveM) getestet.** Vor dem Einsatz auf einem Server bitte mit Kopien testen (siehe `docs/FIVEM_TESTPLAN.md`).
 
+## v0.2.9
+
+### Schutz vor falschen Texturzuordnungen
+- Resource Builder und Variantenverwaltung prüfen die Kategorie im Dateinamen und in erkennbaren internen Texturnamen. Eine als Kette erkennbare Textur lässt sich so nicht versehentlich als Schuhtextur hinzufügen.
+- Bei mehreren passenden Kollektionen verlangt der Builder eine eindeutige Auswahl über die Variantenverwaltung.
+- Die Schnellaktion „Mipmaps prüfen“ verwendet die Stufe „Sicher“. Sie überspringt Dateien, deren Grafiksegment durch zusätzliche Mipmaps wachsen würde.
+- Die DXT1-Kodierung bricht ab, wenn Transparenz verloren ginge. Bei transparenten Bildern können DXT5 oder BC7 verwendet werden.
+- Auto-Fix prüft Dateiinhalt und Sicherung vor dem Schreiben. Übersprungene Dateien können erneut wiederhergestellt werden. Das Texture Studio erkennt externe Änderungen beim Speichern.
+
+### Hinweise
+- Frei benannte oder bewusst umgewidmete Texturen bitte am Modell prüfen. Die Ursache vertauschter Texturen in FiveM ist noch offen. Vor dem Servereinsatz an einer Pack-Kopie testen.
+
 ## v0.2.8
 
 ### Verbessert

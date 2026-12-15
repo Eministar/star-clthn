@@ -10,7 +10,7 @@
 //!
 //! Workflow: [`plan_fixes`] builds a preview that changes nothing.
 //! [`execute_fixes`] first checks that every file is unchanged since planning
-//! (size, mtime). It then copies the original into a backup folder, writes
+//! (size, mtime, BLAKE3). It then copies the original into a backup folder, writes
 //! atomically, and reads back and compares the result. [`undo_fixes`] restores
 //! the originals, but only if the files are still in the state the fix left them.
 
@@ -83,6 +83,7 @@ pub struct FixAction {
     pub source_root: String,
     pub size: i64,
     pub mtime: i64,
+    pub source_hash: String,
     pub textures: Vec<TextureFix>,
     /// New file name (same folder).
     pub rename_to: Option<String>,
@@ -199,6 +200,38 @@ fn result_text(t: &TexRow, change: &TextureChange) -> String {
     }
 }
 
+// Read just the RSC7 header during planning. The actual output is checked again
+// before committing, including for multi-texture dictionaries.
+fn safe_mips_fit(
+    path: &Path,
+    rows: &BTreeMap<String, TexRow>,
+    fixes: &[TextureFix],
+) -> Option<bool> {
+    use std::io::Read;
+    let mut header = [0; 16];
+    std::fs::File::open(path)
+        .ok()?
+        .read_exact(&mut header)
+        .ok()?;
+    let budget = gta_formats::rsc7::Rsc7Header::parse(&header)
+        .ok()?
+        .graphics_size();
+    let mut bytes = 0u64;
+    for (name, row) in rows {
+        let levels = if fixes.iter().any(|f| f.texture == *name) {
+            texture_tools::mip_levels(row.width, row.height, row.format, true) as u32
+        } else {
+            row.levels
+        };
+        bytes += row
+            .format
+            .total_size(row.width, row.height, levels)?
+            .div_ceil(16)
+            * 16;
+    }
+    Some(gta_formats::ytd_write::page_flags(bytes, 0).ok()?.1 <= budget)
+}
+
 /// Build a fix plan from the stored validation results. Changes nothing.
 pub fn plan_fixes(conn: &Connection, level: FixLevel, max_texture_size: u32) -> Result<FixPlan> {
     let mut st = conn.prepare("SELECT code, params, file_ids FROM issues")?;
@@ -244,18 +277,19 @@ pub fn plan_fixes(conn: &Connection, level: FixLevel, max_texture_size: u32) -> 
     file_ids.sort_unstable();
     file_ids.dedup();
     let mut fst = conn.prepare(
-        "SELECT f.abs_path, f.file_name, f.size, f.mtime, s.root_path FROM files f JOIN sources s ON s.id = f.source_id WHERE f.id = ?1",
+        "SELECT f.abs_path, f.file_name, f.size, f.mtime, s.root_path, f.hash FROM files f JOIN sources s ON s.id = f.source_id WHERE f.id = ?1",
     )?;
     let mut tst = conn.prepare("SELECT name, width, height, format, levels, format_raw FROM ytd_textures WHERE file_id = ?1")?;
     let mut actions = Vec::new();
     for id in file_ids {
-        let Ok((path, file_name, size, mtime, root)) = fst.query_row([id], |r| {
+        let Ok((path, file_name, size, mtime, root, source_hash)) = fst.query_row([id], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, i64>(2)?,
                 r.get::<_, i64>(3)?,
                 r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
             ))
         }) else {
             continue;
@@ -306,6 +340,18 @@ pub fn plan_fixes(conn: &Connection, level: FixLevel, max_texture_size: u32) -> 
                 }
             }
         }
+        if level == FixLevel::Safe
+            && !textures.is_empty()
+            && safe_mips_fit(Path::new(&path), &texrows, &textures) != Some(true)
+        {
+            *not_fixed
+                .entry((
+                    "MISSING_MIPMAPS".into(),
+                    "Grafikspeicherbedarf würde steigen oder ist unbekannt".into(),
+                ))
+                .or_default() += textures.len();
+            continue;
+        }
         let rename_to = renames.remove(&id).filter(|n| n != &file_name);
         if textures.is_empty() && rename_to.is_none() {
             continue;
@@ -318,6 +364,7 @@ pub fn plan_fixes(conn: &Connection, level: FixLevel, max_texture_size: u32) -> 
             source_root: root,
             size,
             mtime,
+            source_hash,
             textures,
             rename_to,
             lossy,
@@ -355,7 +402,7 @@ pub struct FixedFile {
     pub original_path: String,
     /// Path after the fix (differs on rename).
     pub path: String,
-    /// Copy of the original content (only when the content changed).
+    /// Older rename-only runs may have no backup.
     pub backup_file: Option<String>,
     pub before: String,
     pub after: String,
@@ -494,7 +541,7 @@ fn same_path_ignoring_case(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
 
-fn fix_one(a: &FixAction, backup_dir: &Path, n: usize) -> Result<FixedFile> {
+fn fix_one(a: &FixAction, backup_dir: &Path, n: usize, manifest: &mut FixManifest) -> Result<()> {
     let path = PathBuf::from(&a.path);
     let meta = std::fs::metadata(&path).map_err(|e| CoreError::io(&path, e))?;
     if meta.len() as i64 != a.size || mtime_ms(&meta) != a.mtime {
@@ -505,6 +552,11 @@ fn fix_one(a: &FixAction, backup_dir: &Path, n: usize) -> Result<FixedFile> {
     let original =
         fsutil::read_limited(&path, MAX_YTD_BYTES).map_err(|e| CoreError::io(&path, e))?;
     let before = hash(&original);
+    if before != a.source_hash {
+        return Err(CoreError::Invalid(
+            "Dateiinhalt seit Import verändert".into(),
+        ));
+    }
     let mut target = path.clone();
     if let Some(name) = &a.rename_to {
         if name.contains(['/', '\\']) || name.is_empty() {
@@ -516,34 +568,44 @@ fn fix_one(a: &FixAction, backup_dir: &Path, n: usize) -> Result<FixedFile> {
         }
     }
     let mut written = original.clone();
-    let mut backup_file = None;
     if !a.textures.is_empty() {
         let mut dict =
             Dictionary::read(&original).map_err(|e| CoreError::Invalid(e.to_string()))?;
+        if let Some(slot) = crate::texstudio::file_slot(&path) {
+            crate::texstudio::check_slot(
+                slot,
+                &path,
+                dict.textures.iter().map(|t| t.name.as_str()),
+            )?;
+        }
         apply_textures(&mut dict, &a.textures)?;
-        let bytes = dict
-            .write()
+        written = dict
+            .write_verified()
             .map_err(|e| CoreError::Invalid(e.to_string()))?;
-        let check = Dictionary::read(&bytes).map_err(|e| CoreError::Invalid(e.to_string()))?;
-        if check.textures.len() != dict.textures.len() {
+        let graphics = |bytes: &[u8]| {
+            gta_formats::rsc7::Rsc7Header::parse(bytes)
+                .map(|h| h.graphics_size())
+                .map_err(|e| CoreError::Invalid(e.to_string()))
+        };
+        let size = graphics(&written)?;
+        if size > graphics(&original)? && manifest.level == FixLevel::Safe {
             return Err(CoreError::Invalid(
-                "Selbsttest der YTD fehlgeschlagen".into(),
+                "Grafikspeicherbedarf würde steigen".into(),
             ));
         }
-        let b = backup_dir.join(format!("{n:05}_{}", a.file_name));
-        std::fs::copy(&path, &b).map_err(|e| CoreError::io(&b, e))?;
-        backup_file = Some(b.display().to_string());
-        fsutil::write_atomic(&path, &bytes)?;
-        let back = std::fs::read(&path).map_err(|e| CoreError::io(&path, e))?;
-        if back != bytes {
-            return Err(CoreError::Invalid("geschriebene Datei weicht ab".into()));
+        if size > 16 * 1024 * 1024 && size > graphics(&original)? {
+            return Err(CoreError::Invalid(
+                "Grafikspeicher würde auf über 16 MiB steigen".into(),
+            ));
         }
-        written = bytes;
     }
-    if target != path {
-        std::fs::rename(&path, &target).map_err(|e| CoreError::io(&target, e))?;
+    let b = backup_dir.join(format!("{n:05}_{}", a.file_name));
+    fsutil::write_atomic(&b, &original)?;
+    if std::fs::read(&b).map_err(|e| CoreError::io(&b, e))? != original {
+        return Err(CoreError::Invalid("Sicherung weicht ab".into()));
     }
-    Ok(FixedFile {
+    let backup_file = Some(b.display().to_string());
+    let record = FixedFile {
         original_path: a.path.clone(),
         path: target.display().to_string(),
         backup_file,
@@ -552,7 +614,38 @@ fn fix_one(a: &FixAction, backup_dir: &Path, n: usize) -> Result<FixedFile> {
         size_before: original.len() as u64,
         size_after: written.len() as u64,
         textures: a.textures.len(),
-    })
+    };
+    // Persist recovery information before replacing anything.
+    manifest.files.push(record);
+    fsutil::write_json_atomic(&backup_dir.join(MANIFEST), manifest)?;
+    if fsutil::read_limited(&path, MAX_YTD_BYTES).map_err(|e| CoreError::io(&path, e))? != original
+    {
+        return Err(CoreError::Invalid(
+            "Datei während der Korrektur verändert".into(),
+        ));
+    }
+    if target != path
+        && target.try_exists().map_err(|e| CoreError::io(&target, e))?
+        && !same_path_ignoring_case(&path, &target)
+    {
+        return Err(CoreError::AlreadyExists(target.display().to_string()));
+    }
+    // Rename first so a failed rename never leaves modified texture bytes behind.
+    if target != path {
+        std::fs::rename(&path, &target).map_err(|e| CoreError::io(&target, e))?;
+    }
+    if !a.textures.is_empty() {
+        if let Err(e) = fsutil::write_atomic(&target, &written) {
+            if target != path {
+                std::fs::rename(&target, &path).map_err(|e| CoreError::io(&path, e))?;
+            }
+            return Err(e);
+        }
+        if std::fs::read(&target).map_err(|e| CoreError::io(&target, e))? != written {
+            return Err(CoreError::Invalid("geschriebene Datei weicht ab".into()));
+        }
+    }
+    Ok(())
 }
 
 /// Execute a plan. Each file is handled on its own; a failure skips only that file.
@@ -578,17 +671,29 @@ pub fn execute_fixes(plan: &FixPlan, backup_root: &Path, ctx: &JobCtx) -> Result
             break;
         }
         ctx.progress("fix", n as u64, total);
-        match fix_one(a, &dir, n) {
-            Ok(f) => {
-                manifest.files.push(f);
+        let completed = manifest.files.len();
+        match fix_one(a, &dir, n, &mut manifest) {
+            Ok(()) => {
                 if !roots.contains(&a.source_root) {
                     roots.push(a.source_root.clone());
                 }
             }
-            Err(e) => manifest.failed.push(FixFailure {
-                path: a.path.clone(),
-                error: e.to_string(),
-            }),
+            Err(e) => {
+                if manifest.files.len() > completed {
+                    let record = manifest.files.pop().unwrap();
+                    if std::fs::read(&record.original_path)
+                        .ok()
+                        .is_none_or(|b| hash(&b) != record.before)
+                    {
+                        // Leave the journal and backup intact if rollback is uncertain.
+                        return Err(e);
+                    }
+                }
+                manifest.failed.push(FixFailure {
+                    path: a.path.clone(),
+                    error: e.to_string(),
+                });
+            }
         }
         // after every file so an interrupted run can still be undone
         fsutil::write_json_atomic(&dir.join(MANIFEST), &manifest)?;
@@ -635,7 +740,17 @@ pub fn undo_fixes(backup_dir: &Path, project_roots: &[String]) -> Result<FixUndo
         let now = Path::new(&f.path);
         let orig = Path::new(&f.original_path);
         let current = std::fs::read(now).ok().map(|b| hash(&b));
-        if current.as_deref() != Some(f.after.as_str()) {
+        if now == orig && current.as_deref() == Some(&f.before) {
+            continue;
+        }
+        if current.as_deref() != Some(&f.after)
+            && !(now != orig && current.as_deref() == Some(&f.before))
+        {
+            skipped.push(f.path.clone());
+            continue;
+        }
+        let backup = f.backup_file.as_ref().and_then(|b| std::fs::read(b).ok());
+        if f.backup_file.is_some() && backup.as_ref().is_none_or(|data| hash(data) != f.before) {
             skipped.push(f.path.clone());
             continue;
         }
@@ -646,13 +761,15 @@ pub fn undo_fixes(backup_dir: &Path, project_roots: &[String]) -> Result<FixUndo
             }
             std::fs::rename(now, orig).map_err(|e| CoreError::io(orig, e))?;
         }
-        if let Some(b) = &f.backup_file {
-            let data = std::fs::read(b).map_err(|e| CoreError::io(b, e))?;
-            if hash(&data) != f.before {
-                skipped.push(f.original_path.clone());
-                continue;
+        if let Some(data) = backup {
+            if current.as_deref() != Some(&f.before) {
+                if let Err(e) = fsutil::write_atomic(orig, &data) {
+                    if now != orig {
+                        std::fs::rename(orig, now).map_err(|e| CoreError::io(now, e))?;
+                    }
+                    return Err(e);
+                }
             }
-            fsutil::write_atomic(orig, &data)?;
         }
         restored += 1;
         if let Some(r) = project_roots.iter().find(|r| orig.starts_with(r)) {
@@ -661,7 +778,11 @@ pub fn undo_fixes(backup_dir: &Path, project_roots: &[String]) -> Result<FixUndo
             }
         }
     }
-    m.undone_at = Some(chrono::Local::now().to_rfc3339());
+    if skipped.is_empty() {
+        m.undone_at = Some(chrono::Local::now().to_rfc3339());
+    } else {
+        m.files.retain(|f| skipped.contains(&f.path));
+    }
     fsutil::write_json_atomic(&mpath, &m)?;
     Ok(FixUndoResult {
         restored,

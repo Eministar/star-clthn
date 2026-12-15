@@ -713,3 +713,53 @@ fn shop_meta_is_appended() {
     merge::undo_merge(Path::new(&h[0].backup_dir)).unwrap();
     assert_eq!(fs::read_to_string(&shop).unwrap(), original);
 }
+
+#[test]
+fn shoes_reject_chains_even_if_the_dictionary_was_renamed() {
+    let fx = fixture();
+    let before = snapshot(&fx.target);
+    for (file, inner) in [
+        ("teef_diff_000_a_uni.ytd", "custom"),
+        ("feet_diff_000_a_uni.ytd", "teef_diff_000_a_uni"),
+        ("renamed.ytd", "TEEF_DIFF_004_B_UNI"),
+    ] {
+        let path = fx.root.join(file);
+        write(&path, &ytd(inner));
+        let plan = merge::plan_add_textures(
+            &fx.target,
+            Gender::Female,
+            SlotKind::Component,
+            6,
+            0,
+            &[path],
+        )
+        .unwrap();
+        assert!(
+            plan.errors
+                .iter()
+                .any(|e| e.contains("teef") && e.contains("feet")),
+            "{:?}",
+            plan.errors
+        );
+        assert!(merge::execute_merge(&plan, &fx.backups, &JobCtx::detached()).is_err());
+    }
+    assert_eq!(snapshot(&fx.target), before);
+}
+
+#[test]
+fn same_length_source_change_invalidates_merge_preview() {
+    let fx = fixture();
+    let before = snapshot(&fx.target);
+    let plan = merge::plan_merge(&fx.source, &fx.target).unwrap();
+    let source = &plan.items[0]
+        .files
+        .iter()
+        .find(|f| f.role == "drawable")
+        .unwrap()
+        .from;
+    let mut data = fs::read(source).unwrap();
+    data[16] ^= 1;
+    fs::write(source, data).unwrap();
+    assert!(merge::execute_merge(&plan, &fx.backups, &JobCtx::detached()).is_err());
+    assert_eq!(snapshot(&fx.target), before);
+}

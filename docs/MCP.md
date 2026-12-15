@@ -206,7 +206,7 @@ Erzeugt mit `cargo run -p mcp-server --example tool_reference`. Die vollständig
 | `get_error_details` | Nur Lesen | lesend | Ein Problem mit betroffenen Dateien und Kleidungsstück. | `issueId`* |
 | `find_duplicates` | Nur Lesen | lesend | Byte-identische Modelle/Texturen im Projekt. | `ext`, `limit`, `offset` |
 | `preview_fixes` | Nur Lesen | lesend | Plan der automatischen Korrekturen: safe = nur verlustfrei (Mipmaps), standard = + Kompression/Zweierpotenz/Umbenennen, maximum = + Verkleinern. | `level` |
-| `preview_optimization` | Nur Lesen | lesend | Wie preview_fixes mit Stufe maximum (alles, was sich automatisch optimieren lässt). |  |
+| `preview_optimization` | Nur Lesen | lesend | Wie preview_fixes mit Stufe safe. Für weitere Änderungen die gewünschte Stufe bei preview_fixes angeben. |  |
 | `compare_fix_preview` | Nur Lesen | lesend | Bilder einer Textur vor und nach der geplanten Korrektur plus PSNR. | `actionIndex`, `fileId`, `maxEdge`, `planId`*, `textureIndex` |
 | `fix_errors` | Bearbeiten | destruktiv | Führt einen Korrekturplan aus (Sicherung, erneute Analyse, Rückgängig möglich). Verlustbehaftete Pläne brauchen Erweiterten Zugriff. | `confirmationToken`*, `planId`*, `timeoutSeconds`, `wait` |
 | `optimize_project` | Bearbeiten | destruktiv | Führt einen Plan aus preview_optimization aus. | `confirmationToken`*, `planId`*, `timeoutSeconds`, `wait` |
