@@ -293,7 +293,7 @@ textarea,
 }
 
 .nav-item.selected {
-  background: var(--subtle-hover);
+  background: color-mix(in srgb, var(--fallback-bg) 92%, currentColor);
 }
 
 .nav-item.selected::before {

@@ -134,13 +134,14 @@ impl Engine {
                 return Err(invalid("No variants"));
             }
             let mut errors = vec![];
+            let mut existing = 0;
             let mut done = 0;
             for (i, (item, variant, key)) in list.into_iter().enumerate() {
                 ctx.check()?;
                 if !Arc::ptr_eq(&p, &e.current()?) || organization::identity(&c, item)? != key {
                     return Err(invalid("Project or item changed"));
                 }
-                let result = (|| -> Result<()> {
+                let result = (|| -> Result<bool> {
                     let image = e.clothing_thumbnail(item, variant, &mode, false, limit)?;
                     if !Arc::ptr_eq(&p, &e.current()?) || organization::identity(&c, item)? != key {
                         return Err(invalid("Project or item changed"));
@@ -154,18 +155,27 @@ impl Engine {
                             .map_err(|x| CoreError::io(dir, x))?;
                         tmp.write_all(&image.png)
                             .map_err(|x| CoreError::io(&target, x))?;
-                        tmp.persist_noclobber(&target)
-                            .map_err(|x| CoreError::io(&target, x.error))?;
+                        if let Err(x) = tmp.persist_noclobber(&target) {
+                            if x.error.kind() == std::io::ErrorKind::AlreadyExists {
+                                existing += 1;
+                                return Ok(false);
+                            }
+                            return Err(CoreError::io(&target, x.error));
+                        }
                     }
-                    Ok(())
+                    Ok(true)
                 })();
                 match result {
-                    Ok(()) => done += 1,
+                    Ok(true) => done += 1,
+                    Ok(false) => (),
                     Err(x) if errors.len() < 10 => errors.push(format!("{item}: {x}")),
                     Err(_) => {}
                 }
                 ctx.progress("PNG", (i + 1) as u64, total as u64);
                 std::thread::yield_now();
+            }
+            if existing > 0 {
+                errors.insert(0, format!("{existing} PNG already exist"));
             }
             if done != total {
                 return Err(invalid(format!(
