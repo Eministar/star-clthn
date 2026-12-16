@@ -1,4 +1,4 @@
-//! Local read-only sources. Only explicitly open RPF7 containers are accepted.
+//! Read-only Legacy assets via a local CodeWalker index, open RPF7 or loose files.
 use super::*;
 use rage_rpf::{RpfArchive, RpfEntryKind as Kind};
 use std::io::{Read, Seek, SeekFrom};
@@ -70,13 +70,19 @@ impl Archive {
                                 file_offset,
                                 file_size,
                                 is_encrypted: false,
-                                ..
+                                system_flags,
+                                graphics_flags,
                             } = e.kind
                             {
                                 if files
                                     .insert(
                                         e.name_lower.clone(),
-                                        (u64::from(file_offset) * 512, u64::from(file_size)),
+                                        (
+                                            u64::from(file_offset) * 512,
+                                            u64::from(file_size),
+                                            system_flags,
+                                            graphics_flags,
+                                        ),
                                     )
                                     .is_some()
                                 {
@@ -126,12 +132,73 @@ impl Archive {
         Err(invalid("RPF nesting limit"))
     }
 }
+type Entry = (u64, u64, u32, u32);
+#[derive(Serialize, serde::Deserialize)]
+struct LegacyIndex {
+    stamp: Stamp,
+    entries: BTreeMap<String, Entry>,
+}
+impl Engine {
+    fn index_path(&self) -> PathBuf {
+        self.paths().data_dir.join("preview/legacy-v1.json")
+    }
+    pub fn register_legacy(&self, archive: &Path, data: &[u8]) -> Result<usize> {
+        if data.len() > 4 * 1024 * 1024 {
+            return Err(invalid("Index size"));
+        }
+        let entries: BTreeMap<String, Entry> = serde_json::from_slice(data)?;
+        let stamp = stamp(archive)?;
+        for (offset, len, _, _) in entries.values() {
+            if *len < 16 || *len > MAX_RESOURCE || offset.saturating_add(*len) > stamp.1 {
+                return Err(invalid("Archive index bounds"));
+            }
+        }
+        for gender in ["m", "f"] {
+            let ped = format!("mp_{gender}_freemode_01");
+            for file in [
+                ".yft",
+                ".ymt",
+                "/head_000_r.ydd",
+                "/uppr_000_r.ydd",
+                "/lowr_000_r.ydd",
+                "/feet_000_r.ydd",
+            ] {
+                if !entries.contains_key(&format!("{ped}{file}"))
+                    && !entries.contains_key(&format!("{ped}{}", file.replace("_r.ydd", "_u.ydd")))
+                {
+                    return Err(invalid(format!("Missing {ped}{file}")));
+                }
+            }
+        }
+        let count = entries.len();
+        fsutil::write_json_atomic(&self.index_path(), &LegacyIndex { stamp, entries })?;
+        Ok(count)
+    }
+    fn legacy_index(&self, path: &Path) -> Result<LegacyIndex> {
+        let index: LegacyIndex = serde_json::from_slice(
+            &fsutil::read_limited(&self.index_path(), 4 * 1024 * 1024)
+                .map_err(|e| CoreError::io(&self.index_path(), e))?,
+        )?;
+        if index.stamp != stamp(path)? {
+            return Err(invalid(
+                "GTA installation changed. Refresh CodeWalker index.",
+            ));
+        }
+        Ok(index)
+    }
+    pub fn legacy_count(&self) -> Result<usize> {
+        let root = crate::settings::gta_installation(self.settings().gta_dir.as_deref())
+            .ok_or_else(|| invalid("GTA V Legacy"))?;
+        Ok(self.legacy_index(&root.join("x64v.rpf"))?.entries.len())
+    }
+}
 enum Source {
     Loose(PathBuf),
-    Rpf(Archive, BTreeMap<String, (u64, u64)>),
+    Rpf(Archive, BTreeMap<String, Entry>),
 }
 impl Source {
-    fn from(settings: &crate::settings::Settings, ped: &str) -> Result<Self> {
+    fn from(engine: &Engine, ped: &str) -> Result<Self> {
+        let settings = engine.settings();
         let file = if let Some(root) = &settings.freemode_dir {
             let root = Path::new(root);
             if !root.is_absolute() || root.to_string_lossy().starts_with(r"\\") {
@@ -145,6 +212,19 @@ impl Source {
         } else {
             let root = crate::settings::gta_installation(settings.gta_dir.as_deref())
                 .ok_or_else(|| invalid("GTA V Legacy"))?;
+            let original = root.join("x64v.rpf");
+            if engine.index_path().is_file() {
+                let index = engine.legacy_index(&original)?;
+                let prefix = format!("{ped}/");
+                let entries = index
+                    .entries
+                    .into_iter()
+                    .filter_map(|(path, e)| {
+                        path.strip_prefix(&prefix).map(|name| (name.to_string(), e))
+                    })
+                    .collect();
+                return Ok(Self::Rpf(Archive::open(original)?, entries));
+            }
             let modified = root.join("mods/x64v.rpf");
             if modified.is_file() {
                 modified
@@ -164,11 +244,24 @@ impl Source {
         match self {
             Self::Loose(root) => resource_bytes(&root.join(name), version),
             Self::Rpf(a, map) => {
-                let &(off, len) = map.get(name).ok_or_else(|| invalid(name))?;
+                let &(off, len, sys, gfx) = map.get(name).ok_or_else(|| invalid(name))?;
                 if len == 0xffffff {
                     return Err(invalid("RPF extended resource size"));
                 }
-                validate_resource(a.bytes(off, len)?, version)
+                let mut bytes = a.bytes(off, len)?;
+                if bytes.len() < 16 {
+                    return Err(invalid("RPF resource truncated"));
+                }
+                // In-archive resources use directory flags in place of the loose RSC7 header.
+                for (chunk, word) in bytes[..16].chunks_exact_mut(4).zip([
+                    u32::from_le_bytes(*b"RSC7"),
+                    ((sys >> 28) << 4) | (gfx >> 28),
+                    sys,
+                    gfx,
+                ]) {
+                    chunk.copy_from_slice(&word.to_le_bytes());
+                }
+                validate_resource(bytes, version)
             }
         }
     }
@@ -244,14 +337,21 @@ impl Engine {
         if skin > 25 || torso > 999 {
             return Err(invalid("Freemode index"));
         }
-        let mut source = Source::from(&self.settings(), ped)?;
+        let mut source = Source::from(self, ped)?;
         let mut result = vec![];
 
-        for slot in ["head", "uppr", "lowr", "feet"] {
+        for slot in ["head", "hair", "uppr", "jbib", "lowr", "feet"] {
             if exclude.iter().any(|s| s == slot) {
                 continue;
             }
-            let index = if slot == "uppr" { torso } else { 0 };
+            let index = match slot {
+                "uppr" => torso,
+                "hair" => 1,
+                _ => 0,
+            };
+            if matches!(slot, "hair" | "jbib") && !source.has(&format!("{slot}_{index:03}_u.ydd")) {
+                continue;
+            }
             let model = ["r", "u"]
                 .map(|suffix| format!("{slot}_{index:03}_{suffix}.ydd"))
                 .into_iter()
@@ -263,6 +363,11 @@ impl Engine {
             }
 
             let letter = char::from(b'a' + skin);
+            let letter = if matches!(slot, "head" | "hair" | "uppr" | "jbib") {
+                'a'
+            } else {
+                letter
+            };
             let dictionary = ["whi", "uni"]
                 .map(|race| format!("{slot}_diff_{index:03}_{letter}_{race}.ytd"))
                 .into_iter()
@@ -281,6 +386,30 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "requires local Steam installation and private CodeWalker index"]
+    fn legacy_live() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = Engine::new(crate::settings::AppPaths::at(dir.path()));
+        let root = crate::settings::gta_installation(None).unwrap();
+        let data = std::fs::read(std::env::var_os("STAR_LEGACY_INDEX").unwrap()).unwrap();
+        e.register_legacy(&root.join("x64v.rpf"), &data).unwrap();
+        for gender in ["male", "female"] {
+            let parts = e.freemode(gender, 0, 0, &[]).unwrap();
+            assert_eq!(parts.len(), 6);
+            for p in parts {
+                println!(
+                    "{} {} meshes={} textures={} {:?}",
+                    gender,
+                    p.model,
+                    p.geometry.meshes.len(),
+                    p.maps.images.len(),
+                    p.maps.warnings
+                );
+                assert!(!p.geometry.meshes.is_empty());
+            }
+        }
+    }
     #[test]
     fn open_archive_limits_and_gender() {
         let tmp = tempfile::tempdir().unwrap();

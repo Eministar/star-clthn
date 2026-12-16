@@ -23,6 +23,9 @@ export function SettingsPage() {
   const de = lang === "de";
   const app = useApp();
   const s = app.settings;
+  const [index,setIndex]=useState<{available:boolean;count:number|null}>();
+  const [indexing,working]=useState(false);
+  useEffect(()=>{invoke<{available:boolean;count:number|null}>("legacy_status").then(setIndex).catch(()=>setIndex(undefined))},[s?.gtaDir]);
   const [draftDir, setDraftDir] = useState(s?.projectsDir ?? "");
   useEffect(() => setDraftDir(s?.projectsDir ?? ""), [s?.projectsDir]);
   if (!s) return null;
@@ -38,7 +41,13 @@ export function SettingsPage() {
       <Card icon={<DocumentFolder24Regular />} title="GTA V · PC Legacy">
         <div className="stack">
           <span>{s.gtaDir || (de ? "Kein Spielordner ausgewählt" : "No game folder selected")}</span>
-          <div className="muted">{de ? "Freemode benötigt offene RPF7-Archive oder einen Ordner mit mp_m_freemode_01 und mp_f_freemode_01." : "Freemode requires open RPF7 archives or a folder with mp_m_freemode_01 and mp_f_freemode_01."}</div>
+          {index?.available&&<><div className="muted">{de?"Freemode direkt aus GTA V lesen. Wähle nur eine vertrauenswürdige CodeWalker.Core.dll aus deiner CodeWalker-Installation. Benötigt .NET 8.":"Read Freemode directly from GTA V. Select only a trusted CodeWalker.Core.dll from your CodeWalker installation. Requires .NET 8."}</div>
+          <Button disabled={indexing} onClick={async()=>{working(true);try{
+            const count=await invoke<number|null>("index_game");
+            if(count){setIndex({available:true,count});if(s.freemodeDir)await update({freemodeDir:null});}
+          }catch(e){app.notify("error",String((e as Error).message??e))}finally{working(false)}}}>
+          {indexing?"…":index.count?"CodeWalker · "+index.count+" · "+(de?"Aktualisieren":"Refresh"):(de?"Mit CodeWalker einlesen":"Index with CodeWalker")}</Button></>}
+          <div className="muted">{de?"Optionaler Freemode-Ordner hat Vorrang.":"An optional Freemode folder overrides the game index."}</div>
           <div>
             {[true,false].map(auto=><Button key={String(auto)} onClick={async()=>{
               try {

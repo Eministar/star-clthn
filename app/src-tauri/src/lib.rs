@@ -12,6 +12,7 @@ use tauri::{Emitter, Manager, State};
 
 mod mcp;
 mod preview;
+mod legacy;
 mod updater;
 
 type Res<T> = Result<T, ErrorDto>;
@@ -904,7 +905,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
-            gta_installation,
+            gta_installation, legacy::index_game, legacy::legacy_status,
             get_settings,
             save_settings,
             recent_projects,

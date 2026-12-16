@@ -204,9 +204,9 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
     }
   };
   return (
-    <div className="stack" style={{ minHeight: 0 }}>
+    <div className="stack" style={{ minHeight: 0, minWidth:0 }}>
       <div
-        className="outfit-host"
+        className="outfit-host" aria-busy={!ready&&!!visible.length&&!error}
         ref={host}
         style={{
           position: "relative",
@@ -217,6 +217,7 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
           borderRadius: 6,
         }}
       />
+      {!ready&&!!visible.length&&!error&&<div role="status">{de?"Modelle werden geladen…":"Loading models…"}</div>}
       {analysis && (
         <div role="status" data-testid="crossings">
           {analysis.truncated ? (de ? "Teilergebnis · " : "Partial · ") : ""}
@@ -234,7 +235,7 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
                   selectHit((hit + 1) % analysis.hits.length);
                 }}
               >
-                ⌖ {hit + 1} · {analysis.hits[hit].parts.map((i) => analysis.models[i]).join(" / ")}
+                ⌖ {hit + 1} · {analysis.hits[hit].parts.map((i) => analysis.models[i].split("^").pop()).join(" / ")}
               </Button>
             </div>
           )}
@@ -252,9 +253,7 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
         </div>
       )}
       {error && (
-        <div role="alert" style={{ maxHeight: 80, overflow: "auto" }}>
-          {error}
-        </div>
+        <details open={!ready} style={{ maxHeight: 90, overflow: "auto" }}><summary>{de?"Modellhinweise":"Model notes"}</summary><div role="alert">{error}</div></details>
       )}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
         {(["front", "back", "left", "right", "reset"] as const).map((view, i) => (
