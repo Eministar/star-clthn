@@ -265,8 +265,8 @@ function Editor({ project }: { project: string }) {
           })}
           <p className="muted">
             {de
-              ? "Sichtbarkeit gilt nur für die Vorschau. Ohne Basiskörper und Prop-Verankerung."
-              : "Visibility affects preview only. No base body or prop anchors."}
+              ? "Sichtbarkeit gilt nur für die Vorschau. Freemode zeigt die Ruhepose ohne Prop-Verankerung."
+              : "Visibility affects preview only. Freemode shows the rest pose without prop anchors."}
           </p>
         </div>
       </div>

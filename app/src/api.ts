@@ -28,6 +28,7 @@ export interface Settings {
   backupsToKeep: number;
   projectsDir: string | null;
   gtaDir: string | null;
+  freemodeDir: string | null;
   watchSources: boolean;
   thumbnailCacheMib: number;
   mcp: McpSettings;

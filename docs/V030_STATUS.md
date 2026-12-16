@@ -1,0 +1,18 @@
+# Abnahme 0.3.0 · codex/v030
+
+Der stabile Kanal bleibt bei 0.2.9. RC1 enthält den ersten Stand von Outfits, Suche, Organisation und Ebenen. Spätere Änderungen stehen im Entwicklungsbranch.
+
+| Bereich | Bereits vorhanden | Offene Abnahme |
+|---|---|---|
+| 1, 3, 4 | Legacy-Pfadsuche, offene RPF7-Archive, lokale YDD-Basisteile, gemeinsame Szene, Outfit-Revisionen, JSON und PNG | Originalkörper beider Geschlechter in der Installation, Haut, Torso, Skelett, Prop-Anker, Gewichte, YCD und Posen |
+| 2 | Virtuelle Galerie, CPU-Renderer, persistenter Cache und Warteschlange | flexible Größen, Mehrfachauswahl, eigene Bilder und Export, Lasttest |
+| 5 | Statische Schnittlinien, Körperoption, Fokus und Bericht | echte Körper, animierte Geometrie und Einordnung |
+| 6 | Ebenen, Texte, Bilder, Formen, PNG, Live-Diffuse und Studio-Übernahme | Gruppen, Masken, Malwerkzeuge, Vorlagen, UV und Varianten |
+| 7–10 | Gruppierte Katalogansicht, Merge-Pläne, ZIP mit Hashprüfung | Verwaltung, eigenständige Splits, Konfliktvergleich, persistente Builds, XML-YMT und Undo |
+| 11–14 | Dateigrößen, Einzelmodellstatistik, grundlegender Sync | Streaming-Bericht, Profile, Fortsetzung, Git/LFS und autorisierter Inspector |
+| 15–16 | MCP-Tools, Fluent UI, Suchpalette | vollständige Aufgabenabdeckung, Panelsteuerung und Übersetzungen |
+| 17–20 | Rust-Tests, WebView2-Test, signierter RC1 und Datenübernahme aus 0.2.9 | 100-GB-Test, Laufzeitdaten, FiveM, Installer-Upgrade und Freigabe |
+
+## Archivprüfung
+
+Geprüft wurden [rage-rpf](https://crates.io/crates/rage-rpf/0.5.1), [rpf-archive](https://crates.io/crates/rpf-archive/0.10.0) und [rage-engine-formats](https://docs.rs/rage-engine-formats/latest/rage_engine_formats/). Für die Legacy-Pipeline wird der MIT-lizenzierte RPF7-Leser von rage-rpf verwendet. Die erkannte lokale x64v.rpf trägt die NG-Kennung. STAR extrahiert keine Schlüssel aus der ausführbaren Datei, umgeht keinen Schutz und liefert keine Spieldateien mit. Die Clip-Unterstützung der geprüften Enhanced-Bibliothek belegt keine Kompatibilität mit Legacy-YCD.

@@ -65,3 +65,5 @@ Keine neuen Laufzeitabhängigkeiten. Die Zeichenfläche nutzt Canvas 2D und loka
 ## Entwicklungsbranch nach RC1
 
 Der ZIP-Export verwendet zip 9.9.0 (MIT) und tempfile (MIT oder Apache-2.0) als Laufzeitabhängigkeiten.
+
+Der offene RPF7-Lesepfad nutzt [rage-rpf 0.5.1](https://crates.io/crates/rage-rpf/0.5.1) unter MIT. STAR liefert weder Schlüssel noch Spieldateien mit.

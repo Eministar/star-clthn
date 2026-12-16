@@ -31,6 +31,9 @@ fn invalid(e: impl std::fmt::Display) -> CoreError {
 
 fn resource_bytes(path: &Path, version: u32) -> Result<Vec<u8>> {
     let bytes = fsutil::read_limited(path, MAX_RESOURCE).map_err(|e| CoreError::io(path, e))?;
+    validate_resource(bytes,version)
+}
+fn validate_resource(bytes:Vec<u8>,version:u32)->Result<Vec<u8>>{
     let header = rsc7::Rsc7Header::parse(&bytes).map_err(invalid)?;
     if header.version != version {
         return Err(invalid(format!(
@@ -130,6 +133,9 @@ fn stamp(path: &Path) -> Result<Stamp> {
 
 pub fn read_ydd(path: &Path) -> Result<Vec<DrawableEntry>> {
     let bytes = resource_bytes(path, rsc7::VERSION_YDD)?;
+    parse_model(bytes)
+}
+fn parse_model(bytes:Vec<u8>)->Result<Vec<DrawableEntry>>{
     ydd_guard::check(&bytes)?;
     let entries = std::panic::catch_unwind(|| ydd::parse_ydd(&bytes))
         .map_err(|_| invalid("Beschädigte oder unbekannte YDD-Struktur."))?
@@ -797,7 +803,7 @@ impl Engine {
         let open = || -> Result<rusqlite::Connection> {
             std::fs::create_dir_all(&cache_dir).map_err(|e| CoreError::io(&cache_dir, e))?;
             let db = rusqlite::Connection::open(&db_path)?;
-            db.execute_batch("PRAGMA auto_vacuum=FULL; CREATE TABLE IF NOT EXISTS thumbs (key TEXT PRIMARY KEY, kind TEXT, png BLOB, used INTEGER); CREATE INDEX IF NOT EXISTS thumbs_used ON thumbs(used);")?;
+            db.execute_batch("PRAGMA auto_vacuum=FULL; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA wal_autocheckpoint=256; CREATE TABLE IF NOT EXISTS thumbs (key TEXT PRIMARY KEY, kind TEXT, png BLOB, used INTEGER); CREATE INDEX IF NOT EXISTS thumbs_used ON thumbs(used);")?;
             Ok(db)
         };
         let trim = |db: &rusqlite::Connection| -> Result<()> {
@@ -817,8 +823,10 @@ impl Engine {
             Ok(())
         };
         let _render = RENDER_GATE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut connection=self.thumbnail_db.lock().unwrap_or_else(|e|e.into_inner());
+        if connection.is_none(){*connection=open().ok()}
         if !regenerate {
-            if let Ok(db) = open() {
+            if let Some(db) = connection.as_ref() {
                 let found = if limit > 0 {
                     db.query_row("UPDATE thumbs SET used = unixepoch('subsec') * 1000 WHERE key = ?1 RETURNING kind, png", [&hash], |r| {
                         let kind: String = r.get(0)?;
@@ -827,7 +835,7 @@ impl Engine {
                 } else {
                     None
                 };
-                let _ = trim(&db);
+                let _ = trim(db);
                 if let Some(hit) = found {
                     return Ok(hit);
                 }
@@ -858,14 +866,14 @@ impl Engine {
             "model" => try_model(),
             _ => try_model().or_else(|_| try_texture()),
         }?;
-        if let Ok(db) = open() {
+        if let Some(db) = connection.as_ref() {
             if limit > 0 {
                 let _ = db.execute(
                     "INSERT OR REPLACE INTO thumbs VALUES (?1, ?2, ?3, unixepoch('subsec') * 1000)",
                     rusqlite::params![hash, thumbnail.kind, thumbnail.png],
                 );
             }
-            let _ = trim(&db);
+            let _ = trim(db);
         }
         Ok(thumbnail)
     }
@@ -1078,3 +1086,5 @@ mod tests {
 }
 
 pub mod clipping;
+pub mod freemode;
+mod scene;

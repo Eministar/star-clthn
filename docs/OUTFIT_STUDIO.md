@@ -27,3 +27,9 @@ In den Kleidungsdetails „☆ Tags“ öffnen. Tags durch Leerzeichen oder Komm
 „Clipping“ prüft 2 bis 16 sichtbare Modelle in der ersten LOD-Stufe. Rote Linien zeigen strikte Dreiecksschnitte in den ursprünglichen Modellkoordinaten, auch hinter sichtbaren Flächen. Berührungen, koplanare Bereiche, Selbstüberschneidungen, Animation, Körper und verdeckte Bereiche im Spiel werden nicht bewertet. 250.000 Dreiecke sind die Obergrenze. Nach 25 Millionen Paarprüfungen oder 4096 Treffern zeigt die App ein Teilergebnis. JSON berechnet den Bericht neu und schreibt eine neue Datei.
 
 Unter „Rendering und Materialien“ im Einzelmodell einen Shader auswählen. Ausblenden, Farbe, Glanz, Deckkraft und Alpha-Schwelle verändern die Phong-Vorschau. „Original“ deaktiviert die Testwerte. Der Wechsel der Variante oder LOD verwirft sie. Es wird keine YDD geschrieben.
+
+## Freemode in der Entwicklung nach RC1
+
+Unter Einstellungen einen lokalen Ordner mit streamedpeds_mp.rpf (offen) oder den Unterordnern mp_m_freemode_01 und mp_f_freemode_01 auswählen. Ohne separate Quelle wird mods/x64v.rpf oder x64v.rpf aus Legacy geprüft. Der Leser unterstützt offene RPF7-Verzeichnisse und unkomprimierte Unterarchive. Verschlüsselte Verzeichnisse werden abgelehnt.
+
+Im Outfit Studio „Freemode“ aktivieren. Der erste Artikel bestimmt das Geschlecht. head, uppr, lowr und feet werden ergänzt, sofern kein sichtbarer Artikel den Slot belegt. Beispiel für das erwartete Format ist head_000_r.ydd mit head_diff_000_a_whi.ytd. Torso wählt den lokalen uppr-Index, YTD den Variantenbuchstaben. Dies ersetzt keine Hauttönung. Die Ansicht zeigt die Ruhepose ohne Skelett- und Prop-Transformationen. Das Fadenkreuz zentriert jeweils den nächsten Schnitt. Körperoptionen gelten nur für die Vorschau. Die Darstellung mit echten Basiskörpern ist noch nicht bestätigt.
