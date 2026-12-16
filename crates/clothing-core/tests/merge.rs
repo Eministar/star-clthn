@@ -763,3 +763,52 @@ fn same_length_source_change_invalidates_merge_preview() {
     assert!(merge::execute_merge(&plan, &fx.backups, &JobCtx::detached()).is_err());
     assert_eq!(snapshot(&fx.target), before);
 }
+
+#[test]
+fn outfit_rejects_mixed_slots_stale_versions_and_replaced_textures() {
+    use clothing_core::{catalog, import, outfits::*, project::Project};
+    let fx = fixture();
+    let p = Project::create(&fx.root.join("projects"), "Outfit").unwrap();
+    let project = p.manifest().id;
+    let scan = || {
+        import::import_paths(&p, std::slice::from_ref(&fx.target), 2, &JobCtx::detached()).unwrap()
+    };
+    scan();
+    let c = p.conn().unwrap();
+    let id = c
+        .query_row(
+            "SELECT id FROM items WHERE slot_code='jbib' AND drawable=0",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let matches = catalog::list_items(
+        &c,
+        &catalog::ItemFilter {
+            search: Some("gender:male type:jbib resource:tgt jbib_diff_000_a_uni.ytd".into()),
+            ..Default::default()
+        },
+        0,
+        10,
+    )
+    .unwrap();
+    assert_eq!(matches.total, 1);
+    let d = catalog::get_item(&c, id).unwrap();
+    let file = &d.variations[0].file;
+    let pick = Pick {
+        item_id: id,
+        variant_id: Some(file.id),
+    };
+    assert!(preview(&p, "x", &[pick.clone(), pick.clone()]).is_err());
+    let o = preview(&p, "Uniform", &[pick]).unwrap();
+    let key = write(&p, &project, None, 0, Some(&o)).unwrap();
+    assert!(write(&p, &project, Some(&key), 0, None).is_err());
+    scan();
+    assert_eq!(list(&p).unwrap()[0]["picks"][0]["itemId"].is_number(), true);
+    fs::write(&file.abs_path, ytd("replacement_texture_name_longer")).unwrap();
+    scan();
+    assert!(list(&p).unwrap()[0]["picks"][0].is_null());
+    assert!(write(&p, &project, Some(&key), 1, Some(&o)).is_err());
+    write(&p, &project, Some(&key), 1, None).unwrap();
+    assert!(list(&p).unwrap().is_empty());
+}

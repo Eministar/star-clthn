@@ -9,6 +9,7 @@ export type PageId =
   | "clothing"
   | "textures"
   | "studio"
+  | "outfits"
   | "preview"
   | "validation"
   | "builder"

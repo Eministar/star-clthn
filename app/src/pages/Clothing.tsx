@@ -51,7 +51,8 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
   const { t } = useI18n();
   const app = useApp();
   const searchInput = useRef<HTMLInputElement>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState<string>(app.pageParams.search??"");
+  useEffect(()=>{setSelected(app.pageParams.itemId??null);setSearch(app.pageParams.search??"")},[app.pageParams]);
   const [gender, setGender] = useState<string | undefined>();
   const [kind, setKind] = useState<string | undefined>();
   const [slot, setSlot] = useState<string | undefined>();
@@ -292,6 +293,7 @@ function ItemPanel({ id, focus }: { id: number; focus: number }) {
     <h2 className="clothing-name">{itemName(detail.item)}{detail.item.variant && <span className="muted">_{detail.item.variant}</span>}
       <Badge appearance="tint" shape="rounded">{detail.item.kind === "prop" ? t("common.prop") : t("common.component")}</Badge>
     </h2>
+    <Button disabled={!detail.item.gender || detail.drawables.length!==1} onClick={()=>app.navigate("outfits",{itemId:detail.item.id})}>+ {t("nav.outfits")}</Button>
     <ClothingPreview detail={detail} focus={focus}
       initialVariant={app.pageParams.itemId === id ? app.pageParams.variantId : undefined}
       information={<ItemInformation d={detail} />}

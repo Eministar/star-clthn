@@ -72,6 +72,10 @@ fn app_info(s: State<AppState>) -> AppInfo {
 }
 
 #[tauri::command]
+fn gta_installation(path: Option<String>) -> Option<std::path::PathBuf> {
+    clothing_core::settings::gta_installation(path.as_deref())
+}
+#[tauri::command]
 fn get_settings(s: State<AppState>) -> Settings {
     s.engine.settings()
 }
@@ -593,6 +597,28 @@ async fn list_items(
 }
 
 #[tauri::command]
+async fn list_outfits(s:State<'_,AppState>)->Res<Value>{
+ let p=map(s.engine.current())?;
+ json(clothing_core::outfits::list(&p))
+}
+#[tauri::command]
+async fn write_outfit(s:State<'_,AppState>,project:String,id:Option<String>,revision:i64,name:Option<String>,picks:Vec<clothing_core::outfits::Pick>)->Res<String>{
+ let p=map(s.engine.current())?;
+ let doc=map(name.map(|n|clothing_core::outfits::preview(&p,&n,&picks)).transpose())?;
+ map(clothing_core::outfits::write(&p,&project,id.as_deref(),revision,doc.as_ref()))
+}
+#[tauri::command]
+async fn export_outfit(s:State<'_,AppState>,path:String,name:String,picks:Vec<clothing_core::outfits::Pick>)->Res<()>{
+ let p=map(s.engine.current())?;
+ let doc=map(clothing_core::outfits::preview(&p,&name,&picks))?;
+ let target=std::path::Path::new(&path);
+ if !target.extension().is_some_and(|x|x.eq_ignore_ascii_case("json")){return map(Err(clothing_core::CoreError::Invalid("JSON only".into())))}
+ use std::io::Write;
+ let bytes=map(serde_json::to_vec_pretty(&doc).map_err(Into::into))?;
+ let mut f=map(std::fs::File::create_new(target).map_err(|e|clothing_core::CoreError::io(target,e)))?;
+ map(f.write_all(&bytes).and_then(|_|f.sync_all()).map_err(|e|clothing_core::CoreError::io(target,e)))
+}
+#[tauri::command]
 async fn get_item(s: State<'_, AppState>, id: i64) -> Res<Value> {
     json(s.engine.get_item(id))
 }
@@ -843,6 +869,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            gta_installation,
             get_settings,
             save_settings,
             recent_projects,
@@ -868,6 +895,7 @@ pub fn run() {
             list_jobs,
             cancel_job,
             list_items,
+            list_outfits, write_outfit, export_outfit,
             get_item,
             set_item_label,
             list_textures,
