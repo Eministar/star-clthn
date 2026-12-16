@@ -279,6 +279,7 @@ pub struct Geometry {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MaterialMaps {
+    external_diffuse: Option<String>,
     name: String,
     diffuse: Option<String>,
     normal: Option<String>,
@@ -441,7 +442,16 @@ fn material_images(
             let diffuse = fetch(m.diffuse.as_deref(), true);
             let normal = fetch(m.normal.as_deref(), false);
             let specular = fetch(m.specular.as_deref(), false);
+            let external_diffuse = m.diffuse.as_deref().and_then(|name| {
+                let key=name.to_ascii_lowercase();
+                let allow=variant_pattern(&key).is_some_and(|(slot,_)|diffuse_slots.get(slot).is_some_and(|refs|refs.len()==1));
+                match resolve(name,variant,d,true,allow) {
+                    Some(Source::External(t))=>Some(t.name.clone()),
+                    _=>None,
+                }
+            });
             MaterialMaps {
+                external_diffuse,
                 name: format!("{:08X}", m.shader_hash),
                 diffuse,
                 normal,

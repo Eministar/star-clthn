@@ -1,0 +1,128 @@
+// Opt-in Windows/WebView2 smoke test using a running development app and local GTA fixtures.
+import { readFile, readdir } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright-core";
+
+const source = process.env.STAR_PREVIEW_SAMPLES;
+assert(source, "Set STAR_PREVIEW_SAMPLES to a small FiveM pack with female feet_000 and teef_000.");
+const browser = await chromium.connectOverCDP(process.env.STAR_PREVIEW_CDP ?? "http://localhost:9331");
+const context = browser.contexts()[0];
+const page = context.pages().find((tab) => !tab.url().includes("#clothing-preview/"));
+assert(page, "The main app WebView was not found.");
+const invoke = (command, args = {}) =>
+  page.evaluate(([cmd, payload]) => window.__TAURI_INTERNALS__.invoke(cmd, payload), [command, args]);
+const btn = (label) => page.getByRole("button", { name: label, exact: true });
+const dir = await mkdtemp(join(tmpdir(), "star-preview-e2e-"));
+const errors = [];
+page.on("pageerror", (error) => errors.push(error.message));
+let project;
+try {
+  await page.waitForFunction(() => !!document.querySelector(".shell"));
+  if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.emulateMedia({ colorScheme: "dark" });
+  assert.equal(await invoke("project_info"), null, "Run this test in a fresh app instance.");
+  project = await invoke("create_project", { parent: dir, name: "Preview Test" });
+  const job = await invoke("start_import", { paths: [resolve(source)] });
+  for (let attempt = 0; ; attempt++) {
+    const status = (await invoke("list_jobs")).find((item) => item.id === job)?.status;
+    if (status === "completed") break;
+    assert(
+      attempt < 150 && status !== "failed" && status !== "cancelled",
+      "Sample pack import did not complete.",
+    );
+    await delay(200);
+  }
+  page.setDefaultTimeout(7500);
+  const snapshot = async () =>
+    Promise.all(
+      (await readdir(join(source, "stream"))).sort().map((file) => readFile(join(source, "stream", file))),
+    );
+  const initial = await snapshot();
+  await page.reload();
+  await btn("Outfit Studio").click();
+  const items = page.locator(".page button").filter({ hasText: "neroclothing" });
+  await items.nth(0).click();
+  await items.nth(1).click();
+  await page.getByPlaceholder("Name", { exact: true }).fill("QA");
+  await btn(/^(Save|Speichern)$/).click();
+  await page.waitForFunction(
+    async () => (await window.__TAURI_INTERNALS__.invoke("list_outfits")).length === 1,
+  );
+  const [outfit] = await invoke("list_outfits");
+  assert.deepEqual(outfit.document.parts.map((p) => p.slot).sort(), ["feet", "teef"]);
+  for (const pick of outfit.picks) {
+    const detail = await invoke("get_item", { id: pick.itemId });
+    assert(
+      detail.variations.some(
+        (v) =>
+          v.file.id === pick.variantId && v.file.absPath.includes("^" + detail.item.slotCode + "_diff_000_"),
+      ),
+    );
+  }
+  await btn(/^(3D Preview|3D-Vorschau)$/).click();
+  await page.getByRole("searchbox").fill("feet_000");
+  await page.waitForFunction(() => document.querySelectorAll(".gallery-open").length === 1);
+  await page.locator(".gallery-open").dblclick();
+  await page.locator(".preview-edit-actions button").first().click();
+  await btn(/^(Layer editor|Ebeneneditor)$/).click();
+  await page.locator(".model-canvas canvas").waitFor();
+  await btn("+ Text").click();
+  await btn("+ ●").click();
+  await btn(/^(Save layers|Ebenen speichern)$/).click();
+  await btn("← Studio").click();
+  await btn(/^(Layer editor|Ebeneneditor)$/).click();
+  await page
+    .locator(".page")
+    .getByRole("button", { name: /^(Open|Öffnen)$/ })
+    .click();
+  await btn("ellipse 2").waitFor();
+  await btn("text 1").waitFor();
+  const before = await invoke("studio_info");
+  assert(before.path.includes("^feet_diff_000_"));
+  const t = before.textures[0];
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll("button")].some(
+      (b) => /Apply to Studio|Ins Studio/.test(b.innerText) && !b.disabled,
+    ),
+  );
+  await page.evaluate(async (t) => {
+    const canvas = document.querySelector("canvas[width='" + t.width + "'][height='" + t.height + "']");
+    const blob = await new Promise((r) => canvas.toBlob(r));
+    await window.__TAURI_INTERNALS__.invoke("studio_composite", {
+      index: t.index,
+      name: t.name,
+      original: t.contentHash,
+      png: Array.from(new Uint8Array(await blob.arrayBuffer())),
+      options: {
+        profile: "balanced",
+        format: null,
+        maxEdge: null,
+        powerOfTwo: true,
+        mipmaps: true,
+        recompressDds: false,
+        usage: 20,
+      },
+    });
+  }, t);
+  const after = await invoke("studio_info");
+  assert(after.dirty);
+  assert.notEqual(after.textures[0].contentHash, t.contentHash);
+  assert.equal(await invoke("studio_undo"), true);
+  assert.deepEqual((await invoke("studio_info")).textures, before.textures);
+  assert.deepEqual(await snapshot(), initial);
+  assert.deepEqual(errors, []);
+  console.log("Outfit and layer round-trip passed.");
+} catch (error) {
+  console.log(await page.locator("body").innerText(), errors);
+  throw error;
+} finally {
+  if (project) {
+    await invoke("close_project").catch(() => {});
+    await invoke("forget_recent", { path: project.path }).catch(() => {});
+  }
+  await browser.close();
+  await rm(dir, { recursive: true, force: true });
+}

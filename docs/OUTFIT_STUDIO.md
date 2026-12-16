@@ -7,3 +7,13 @@ Die Szene kombiniert die echten YDD-Geometrien in ihrem gemeinsamen Koordinatens
 Speichern legt projektlokale Daten in der zusätzlichen SQLite-Tabelle star_outfits ab. Nach einem Reimport prüft STAR die Zuordnung und die beim Import erfassten Inhalts-Hashes. Bei Änderungen muss das Teil erneut gewählt werden. JSON enthält Collection, lokalen Drawable-Index und den aus dem Buchstaben abgeleiteten Texturindex. Die tatsächliche Verfügbarkeit im Spiel ist ungeprüft. PNG exportiert die sichtbare Kombination. Beide Exporte erhalten keine globalen IDs.
 
 Strg+K öffnet die Seitenauswahl und Katalogsuche im aktuellen Projekt. Beispiel: gender:male type:jbib resource:pack size:>1MB format:bc7. Weitere Filter sind collection: und error:. size: prüft einzelne Dateien. Das Sternsymbol merkt sich Suchregeln lokal je Projekt.
+
+## Ebeneneditor (3C)
+
+In der 3D-Vorschau eine Variante wählen, Texture Studio öffnen und den Ebeneneditor starten. Unterstützt sind Texturen bis 4096 Pixel Kantenlänge. Die 3D-Ansicht setzt eine passende externe Diffuse-Textur voraus. Änderungen auf der Zeichenfläche wirken sich erst nach Bestätigung auf das offene Studio-Dokument aus. Dabei gilt das gewählte Kompressionsprofil. Erst das Speichern der YTD schreibt die Kleidung auf die Platte.
+
+Text, Rechteck, Ellipse und PNG-, JPEG- oder WebP-Bilder hinzufügen. Die gewählte Ebene durch Ziehen verschieben. Sperre, Sichtbarkeit, Reihenfolge, Größe, Drehung, Spiegelung, Deckkraft und Mischmodus je Ebene einstellen. PNG exportiert die aktuelle Ansicht ohne Hilfsraster. „Ebenen speichern“ legt den Entwurf lokal in WebView2 ab. „Öffnen“ benötigt denselben Pfad, Texturennamen, Inhalt und dieselben Maße. Nach dem Überschreiben der Basis ist der Entwurf nur mit dem wiederhergestellten Original erreichbar. Deshalb das Original aufbewahren.
+
+## Windows-Test
+
+Debug-Build mit eigenem STAR_TEST_DATA_DIR, WEBVIEW2_USER_DATA_FOLDER und WebView2-Debug-Port 9331 starten. STAR_PREVIEW_SAMPLES auf eine Kopie mit stream, genau einem weiblichen feet_000 und teef_000 derselben neroclothing-Collection samt YTDs setzen. In app den Befehl `node tests/outfit-layers.mjs` ausführen. Der Test prüft Auswahl und getrennte Varianten im gespeicherten Outfit, zwei Ebenen mit erneutem Laden, Übergabe des Canvas an das Studio über Tauri, Undo und unveränderte Quelldateien. Er prüft keine Ingame-Darstellung und keinen produktiven Schreibvorgang.

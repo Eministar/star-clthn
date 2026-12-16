@@ -1,6 +1,12 @@
 # Changelog
 
-Alle Funktionen sind technisch implementiert und automatisiert getestet. **Nicht im Spiel (FiveM) getestet.** Vor dem Einsatz auf einem Server bitte mit Kopien testen (siehe `docs/FIVEM_TESTPLAN.md`).
+## v0.3.0 in Entwicklung
+
+- GTA-V-Legacy-Pfad, Outfit Studio mit gemeinsamer 3D-Szene, JSON und PNG, projektlokale Outfits und MCP.
+- Strg+K, kombinierte Suchfilter, gespeicherte Abfragen und Ebeneneditor mit Modellvorschau.
+- Grenzen und Testumfang siehe [Entwicklungsstand](docs/OUTFIT_STUDIO.md).
+
+ **Nicht im Spiel (FiveM) getestet.** Vor dem Einsatz auf einem Server bitte mit Kopien testen (siehe `docs/FIVEM_TESTPLAN.md`).
 
 ## v0.2.9
 
