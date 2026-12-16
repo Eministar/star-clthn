@@ -161,7 +161,13 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
       if ((lastJob.kind === "variants" || lastJob.kind === "change") && lastJob.result) body = variantResultText(t, lastJob.result);
       app.notify("success", t("jobs.completed", { title }), body);
     } else if (lastJob.status === "failed") {
-      app.notify("error", t("jobs.failed", { title }), lastJob.error ?? undefined);
+      const conflict = lastJob.kind === "thumbnails" && lastJob.error?.match(/(\d+)\/(\d+) PNG · (\d+) PNG already exist$/);
+      if (conflict) {
+        const [, done, total, skipped] = conflict;
+        app.notify("warning", "PNG", lang === "de"
+          ? `${done} von ${total} erstellt. ${skipped} vorhandene Dateien übersprungen.`
+          : `${done} of ${total} created. Skipped ${skipped} existing files.`);
+      } else app.notify("error", t("jobs.failed", { title }), lastJob.error ?? undefined);
     } else if (lastJob.status === "cancelled") {
       app.notify("info", t("jobs.cancelled", { title }));
     }
