@@ -22,6 +22,8 @@ pub struct ItemFilter {
     pub kind: Option<String>,
     pub slot_code: Option<String>,
     pub source_id: Option<i64>,
+    pub collection: Option<String>,
+    pub order: Option<String>,
     pub with_issues: bool,
 }
 
@@ -185,19 +187,30 @@ pub fn list_items(
                 words.push(token);
                 continue;
             };
-            if matches!(key, "favorite"|"tag"|"edited") {
-                if !crate::organization::exists(conn)? {wh.push("0".into());continue}
-                let predicate=match key{
-                    "favorite" if matches!(value,"true"|"1")=>"json_extract(a.doc,'$.favorite')=1",
-                    "edited" if value=="7d"=>"a.edited>=unixepoch()-604800",
-                    "tag"=>{args.push(Value::Text(value.into()));"EXISTS(SELECT 1 FROM json_each(a.doc,'$.tags') j WHERE j.value=? COLLATE NOCASE)"},
-                    _=>"0"
+            if matches!(key, "favorite" | "tag" | "edited") {
+                if !crate::organization::exists(conn)? {
+                    wh.push("0".into());
+                    continue;
+                }
+                let predicate = match key {
+                    "favorite" if matches!(value, "true" | "1") => {
+                        "json_extract(a.doc,'$.favorite')=1"
+                    }
+                    "edited" if value == "7d" => "a.edited>=unixepoch()-604800",
+                    "tag" => {
+                        args.push(Value::Text(value.into()));
+                        "EXISTS(SELECT 1 FROM json_each(a.doc,'$.tags') j WHERE j.value=? COLLATE NOCASE)"
+                    }
+                    _ => "0",
                 };
-                wh.push(format!("EXISTS(SELECT 1 FROM star_annotations a WHERE a.identity={} AND {predicate})",crate::organization::KEY));
+                wh.push(format!(
+                    "EXISTS(SELECT 1 FROM star_annotations a WHERE a.identity={} AND {predicate})",
+                    crate::organization::KEY
+                ));
                 continue;
             }
-            if key=="resolution" && value.starts_with('>'){
-                let n=value[1..].parse::<u32>().unwrap_or(u32::MAX);
+            if key == "resolution" && value.starts_with('>') {
+                let n = value[1..].parse::<u32>().unwrap_or(u32::MAX);
                 wh.push("EXISTS(SELECT 1 FROM files f JOIN ytd_textures t ON t.file_id=f.id WHERE f.item_id=i.id AND max(t.width,t.height)>?)".into());
                 args.push(Value::Integer(n.into()));
                 continue;
@@ -250,6 +263,10 @@ pub fn list_items(
         wh.push("i.source_id = ?".into());
         args.push(Value::Integer(sid));
     }
+    if let Some(collection) = &f.collection {
+        wh.push("i.collection=?".into());
+        args.push(Value::Text(collection.clone()));
+    }
     if f.with_issues {
         wh.push("EXISTS (SELECT 1 FROM issues x WHERE x.item_id = i.id)".into());
     }
@@ -263,9 +280,14 @@ pub fn list_items(
         params_from_iter(args.iter()),
         |r| r.get(0),
     )?;
-    let sql = format!(
-        "{ITEM_SELECT}{where_sql} ORDER BY i.gender, i.kind, i.slot_index, i.collection, i.drawable, i.id LIMIT {limit} OFFSET {offset}"
-    );
+    let order = match f.order.as_deref() {
+        Some("textures") => "i.texture_count DESC",
+        Some("name") => "COALESCE(i.label,i.slot_code) COLLATE NOCASE,i.drawable",
+        Some("index") => "i.drawable",
+        _ => "i.gender, i.kind, i.slot_index, i.collection, i.drawable",
+    };
+    let sql =
+        format!("{ITEM_SELECT}{where_sql} ORDER BY {order}, i.id LIMIT {limit} OFFSET {offset}");
     let mut st = conn.prepare(&sql)?;
     let rows = st
         .query_map(params_from_iter(args.iter()), item_row)?
@@ -546,4 +568,45 @@ pub fn set_item_label(conn: &Connection, id: i64, label: Option<&str>) -> Result
         return Err(CoreError::NotFound(format!("item {id}")));
     }
     Ok(())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceGroup {
+    pub collection: String,
+    pub gender: String,
+    pub kind: String,
+    pub slot_code: String,
+    pub items: i64,
+    pub models: i64,
+    pub dictionaries: i64,
+    pub bytes: i64,
+    pub flagged: i64,
+}
+
+/// Aggregate once per item before grouping to avoid multiplying sizes by issue count.
+pub fn resource_groups(conn: &Connection, source: i64) -> Result<Vec<ResourceGroup>> {
+    let mut query=conn.prepare(
+        "WITH totals AS (
+          SELECT i.id,i.collection,COALESCE(i.gender,'unknown') gender,i.kind,i.slot_code,
+           SUM(CASE WHEN f.ext='ydd' THEN 1 ELSE 0 END) models,
+           SUM(CASE WHEN f.ext='ytd' THEN 1 ELSE 0 END) dictionaries,
+           COALESCE(SUM(f.size),0) bytes, EXISTS(SELECT 1 FROM issues x WHERE x.item_id=i.id) flagged
+          FROM items i LEFT JOIN files f ON f.item_id=i.id WHERE i.source_id=? GROUP BY i.id
+        ) SELECT collection,gender,kind,slot_code,COUNT(*),SUM(models),SUM(dictionaries),SUM(bytes),SUM(flagged)
+          FROM totals GROUP BY collection,gender,kind,slot_code ORDER BY collection,gender,kind,slot_code")?;
+    let rows = query.query_map([source], |r| {
+        Ok(ResourceGroup {
+            collection: r.get(0)?,
+            gender: r.get(1)?,
+            kind: r.get(2)?,
+            slot_code: r.get(3)?,
+            items: r.get(4)?,
+            models: r.get(5)?,
+            dictionaries: r.get(6)?,
+            bytes: r.get(7)?,
+            flagged: r.get(8)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }

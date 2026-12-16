@@ -604,10 +604,20 @@ fn item_filter(a: &Value) -> ItemFilter {
         kind: a_str(a, "kind").map(str::to_string),
         slot_code: a_str(a, "slot").map(str::to_string),
         source_id: a_i64(a, "resourceId"),
+        collection:a_str(a,"collection").map(str::to_string),
+        order:a_str(a,"order").map(str::to_string),
         with_issues: a_bool(a, "onlyWithIssues", false),
     }
 }
 
+fn t_groups(ctx:&CallCtx,a:&Value)->R{
+ let c=ctx.server.engine.current().map_err(err)?.conn().map_err(err)?;
+ let groups=clothing_core::catalog::resource_groups(&c,a_i64(a,"resourceId").ok_or("resourceId")?).map_err(err)?;
+ let (offset,limit)=page(a);
+ let total=groups.len();
+ let rows:Vec<_>=groups.into_iter().skip(offset as usize).take(limit as usize).collect();
+ ok(json!({"total":total,"offset":offset,"rows":rows}))
+}
 fn t_list_clothing(ctx: &CallCtx, a: &Value) -> R {
     let (o, l) = page(a);
     paged(
@@ -1665,6 +1675,8 @@ pub fn all() -> Vec<ToolDef> {
                 "resourceId",
                 int("Nur diese Resource (aus list_resources)", 1, i64::MAX),
             ),
+            ("collection",s("Exakte Collection")),
+            ("order",en("Sortierung",&["name","index","textures"])),
             ("onlyWithIssues", bool_("Nur Teile mit Problemen")),
         ];
         v.extend(paging_props());
@@ -1705,6 +1717,7 @@ pub fn all() -> Vec<ToolDef> {
         def("list_outfits","Outfits",Read,true,false,"Gespeicherte Kombinationen. Null markiert veränderte Teile.",none(),t_outfits),
         def("preview_outfit","Outfit prüfen",Read,true,false,"Kombination aus Item- und YTD-Datei-IDs prüfen.",obj(json!({"name":s("Name"),"picks":arr("Teile",obj(json!({"itemId":int("Item",1,i64::MAX),"variantId":int("YTD",1,i64::MAX)}),&["itemId"]),32)}),&["name","picks"]),t_plan_outfit),
         def("create_outfit","Outfit speichern",Edit,false,true,"Geprüftes Outfit speichern.",apply_props(),t_save_outfit),
+        def("resource_groups","Resource Explorer",Read,true,false,"Collections und Kategorien mit YDD/YTD-Zahlen, Größe und Problemfällen.",obj(props([("resourceId",int("Resource",1,i64::MAX))].into_iter().chain(paging_props()).collect()),&["resourceId"]),t_groups),
         def("list_clothing", "Kleidung auflisten", Read, true, false, "Kleidungsstücke mit Filtern und Seiten (höchstens 200 je Aufruf).", obj(props(item_filter_props()), &[]), t_list_clothing),
         def("search_clothing", "Kleidung suchen", Read, true, false, "Volltextsuche über Kleidungsstücke (Name, Nummer, Sammlung, Anzeigename).", obj(props(item_filter_props()), &["search"]), t_list_clothing),
         def("get_clothing", "Kleidungsstück", Read, true, false, "Details eines Kleidungsstücks: Modelle, Physik, Texturvarianten mit Formaten, Probleme, YMT-Varianten.", obj(props(vec![item()]), &["itemId"]), t_get_clothing),

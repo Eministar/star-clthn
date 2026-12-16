@@ -206,6 +206,12 @@ fn import_group_validate_reimport() {
         );
     }
 
+    let groups=catalog::resource_groups(&conn,jbib0.source_id).unwrap();
+    assert!(!groups.is_empty());
+    for g in groups {
+        let group=catalog::list_items(&conn,&ItemFilter{source_id:Some(jbib0.source_id),collection:Some(g.collection),gender:Some(g.gender),kind:Some(g.kind),slot_code:Some(g.slot_code),order:Some("textures".into()),..Default::default()},0,10).unwrap();
+        assert_eq!(group.total,g.items);
+    }
     // Labels survive re-grouping
     catalog::set_item_label(&conn, jbib0.id, Some("Police vest")).unwrap();
 

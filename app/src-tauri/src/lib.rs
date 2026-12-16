@@ -601,6 +601,11 @@ async fn list_items(
 }
 
 #[tauri::command]
+async fn resource_groups(s:State<'_,AppState>,source:i64)->Res<Value>{
+ let p=map(s.engine.current())?;
+ json(clothing_core::catalog::resource_groups(&map(p.conn())?,source))
+}
+#[tauri::command]
 async fn get_annotation(s:State<'_,AppState>,id:i64)->Res<Value>{
  let p=map(s.engine.current())?;
  json(clothing_core::organization::get(&map(p.conn())?,id))
@@ -917,7 +922,7 @@ pub fn run() {
             list_jobs,
             cancel_job,
             list_items,
-            get_annotation, save_annotations,
+            resource_groups, get_annotation, save_annotations,
             list_outfits, write_outfit, export_outfit,
             get_item,
             set_item_label,

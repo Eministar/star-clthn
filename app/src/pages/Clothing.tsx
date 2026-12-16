@@ -1,3 +1,4 @@
+import {Resources,type Path} from "../components/Resources";
 import {Organization} from "../components/Organization";
 import { MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -66,9 +67,15 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
   const [clearing, setClearing] = useState(false);
   const q = useDebounced(search, 200);
 
+  const [path,setPath]=useState<Path>();
+  const [order,sort]=useState("");
+  function pick(p?:Path){
+    setPath(p);setSelected(null);setGender(p?.group?.gender);setKind(p?.group?.kind);setSlot(p?.group?.slotCode);setWidePreview(false);
+  }
+  useEffect(()=>{setPath(undefined);setKind(undefined);setGender(undefined);setSlot(undefined);setWithIssues(false)},[app.project?.id,app.pageParams]);
   const filter: ItemFilter = useMemo(
-    () => ({ search: q || undefined, gender, kind, slotCode: slot, withIssues }),
-    [q, gender, kind, slot, withIssues],
+    () => ({ search: q || undefined, gender, kind, slotCode: slot, withIssues, sourceId:path?.source.id,collection:path?.collection,order }),
+    [q, gender, kind, slot, withIssues,path,order],
   );
   const [batch,choose]=useState<number[]>([]);
   useEffect(()=>choose([]),[filter,app.dataVersion,app.project?.id,layout]);
@@ -107,6 +114,7 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
     <div className="page fill clothing-page">
       <PageTitle>{t(previews ? "nav.preview" : "clothing.title")}</PageTitle>
       <div className="toolbar clothing-toolbar">
+        <Resources pick={pick}/>
         <SearchBox
           placeholder={t("clothing.searchPlaceholder")}
           value={search}
@@ -161,6 +169,10 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
                 </Option>
               ))}
             </Dropdown>
+            <Select aria-label="Sort" value={order} onChange={(_,d)=>sort(d.value)}>
+             <option value="">{t("clothing.slot")}</option><option value="name">{t("clothing.label")}</option>
+             <option value="textures">{t("clothing.textures")} ↓</option><option value="index">ID ↑</option>
+            </Select>
             <Switch label={t("clothing.onlyIssues")} checked={withIssues} onChange={(_, d) => setWithIssues(d.checked)} />
           </PopoverSurface>
         </Popover>
@@ -193,6 +205,12 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
           {rows.total !== null && t("common.results", { n: rows.total.toLocaleString() })}
         </span>
       </div>
+      {path&&<div style={{display:"flex",gap:4,alignItems:"center",flexWrap:"wrap"}}>
+        <Button size="small" appearance="subtle" onClick={()=>pick()}>{app.project.name}</Button> ›
+        <Button size="small" onClick={()=>pick({source:path.source})}>{path.source.resourceName}</Button>
+        {path.collection!==undefined&&<>› <Button size="small" onClick={()=>pick({source:path.source,collection:path.collection})}>{path.collection||"–"}</Button></>}
+        {[gender,kind,slot].filter(Boolean).map((text,i)=><span key={i}>› {text}</span>)}
+        <Button size="small" onClick={()=>pick()}>×</Button></div>}
       <div className={"split clothing-split" + (selected !== null ? " has-preview" : "") + (widePreview ? " wide-preview" : "") + (previews ? " preview-page-split" : "") + (layout === "gallery" ? " gallery-split" : "")}>
         <div className="master">
           {layout !== "gallery" && <div className="list-header" style={{ gridTemplateColumns: COLS }}>
