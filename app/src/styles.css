@@ -42,7 +42,7 @@
 .model-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-block: 8px; }
 .model-tool-group { display: flex; flex-wrap: wrap; gap: 4px; }
 .model-secondary-actions { margin-inline-start: auto; }
-.model-options { max-width: min(390px, calc(100vw - 32px)); }
+.model-options { max-height: min(660px, calc(100vh - 60px)); overflow-y: auto; max-width: min(390px, calc(100vw - 32px)); }
 .model-options .preview-controls { align-items: flex-start; }
 .texture-dimensions { display: flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .texture-dimensions [role="img"] { display: inline-flex; }

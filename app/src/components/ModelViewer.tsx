@@ -230,7 +230,17 @@ export default function ModelViewer({ files, variant, name, thumbnails, popoverM
   popoverMount?: HTMLElement | null;
 }) {
   const app = useApp();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const de = lang === "de";
+  const [shader, selectShader] = useState(0);
+  const [compare, setCompare] = useState(false);
+  type Trial = { hidden?: boolean; tint?: string; gloss?: number; opacity?: number; cutoff?: number };
+  const [trials, changeTrials] = useState<Record<number,Trial>>({});
+  const trial = trials[shader] ?? {};
+  function adjust(change:Trial) {
+    setCompare(false);
+    changeTrials(previous=>({...previous,[shader]:{...previous[shader],...change}}));
+  }
   const [fileId, setFileId] = useState(files[0].id);
   const [drawableIndex, setDrawable] = useState(0);
   const [lodValue, setLod] = useState("");
@@ -253,6 +263,7 @@ export default function ModelViewer({ files, variant, name, thumbnails, popoverM
   const lod = draw?.lods.includes(lodValue) ? lodValue : draw?.lods[0];
   const geometry = usePreviewRequest(lod ? JSON.stringify([version, index, lod]) : null,
     () => api.clothingModelGeometry(file.id, index, lod!));
+  useEffect(()=>{selectShader(0);changeTrials({});setCompare(false)},[version,index,lod,variant]);
   const maps = usePreviewRequest(draw && textured ? JSON.stringify([version, index, variant]) : null,
     () => api.clothingModelTextures(file.id, index, variant));
   useEffect(() => {
@@ -292,6 +303,26 @@ export default function ModelViewer({ files, variant, name, thumbnails, popoverM
     }
     runtime.refresh();
   }, [wireframe, geometry?.value]);
+  const configs = maps?.value?.materials;
+  const config = configs?.[shader];
+  useEffect(()=>{
+    const runtime=viewer.current;
+    if(!runtime||!geometry?.value)return;
+    for(const mesh of runtime.group.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhongMaterial>[]){
+      const m=mesh.material;
+      const bucket=configs?.[mesh.userData.shader]?.renderBucket;
+      const change=compare||!textured?undefined:trials[mesh.userData.shader];
+      mesh.visible=!change?.hidden;
+      m.color.set(change?.tint??(m.map?0xffffff:0xbbbec4));
+      m.shininess=change?.gloss??12;
+      m.opacity=(change?.opacity??100)/100;
+      m.alphaTest=change?.cutoff!==undefined?change.cutoff/100:(m.map && bucket===3 ? 0.5 : 0);
+      m.transparent=m.opacity<1||!!m.map&&(bucket===1||bucket===2);
+      m.depthWrite=!m.transparent;
+      m.needsUpdate=true;
+    }
+    runtime.refresh();
+  },[geometry?.value,configs,trials,compare,textured,normal,specular,overlay?.image,overlay?.name]);
   useEffect(() => { viewer.current?.configure(ortho, light, background); }, [ortho, light, background]);
   useEffect(() => { viewer.current?.canvas.setAttribute("aria-label", t("preview.model")); }, [t]);
 
@@ -380,6 +411,24 @@ export default function ModelViewer({ files, variant, name, thumbnails, popoverM
               <Field label={t("preview.light")}><Slider min={0} max={175} value={light} onChange={(_, d) => setLight(d.value)} /></Field>
               <Field label={t("preview.background")}><input type="color" value={background} onChange={(e) => setBackground(e.target.value)} /></Field>
             </div>
+            {config&&<details>
+              <summary>{de?"Materialtest · nur Vorschau":"Material test · preview only"}</summary>
+              <Field label="Shader"><Select value={String(shader)} onChange={(_,d)=>selectShader(Number(d.value))}>
+                {configs?.map((m,i)=><option value={i} key={i}>{i+1} · {m.name}</option>)}
+              </Select></Field>
+              <div style={{overflowWrap:"anywhere",fontSize:12}}>
+                <div>Diffuse · {config.externalDiffuse??config.diffuse??"–"}</div>
+                <div>Normal · {config.normal??"–"}</div>
+                <div>Specular · {config.specular??"–"}</div>
+              </div>
+              <Checkbox checked={!!trial.hidden} label={de?"Material ausblenden":"Hide material"} onChange={()=>adjust({hidden:!trial.hidden})}/>
+              <input aria-label={de?"Farbe":"Color"} type="color" value={trial.tint??"#ffffff"} onChange={e=>adjust({tint:e.target.value})}/>
+              <Field label={de?"Glanz":"Shininess"}><Slider min={1} max={128} value={trial.gloss??12} onChange={(_,d)=>adjust({gloss:d.value})}/></Field>
+              <Field label={de?"Deckkraft":"Opacity"}><Slider value={trial.opacity??100} onChange={(_,d)=>adjust({opacity:d.value})}/></Field>
+              <Field label="Alpha"><Slider value={trial.cutoff??(config.renderBucket===3?50:0)} onChange={(_,d)=>adjust({cutoff:d.value})}/></Field>
+              <Checkbox checked={compare} label="Original" onChange={()=>setCompare(!compare)}/>
+              <Button size="small" onClick={()=>{changeTrials({});setCompare(false)}}>{de?"Alle zurücksetzen":"Reset all"}</Button>
+            </details>}
             <p className="preview-meta muted">{t("preview.renderHint")}</p>
           </PopoverSurface>
         </Popover>

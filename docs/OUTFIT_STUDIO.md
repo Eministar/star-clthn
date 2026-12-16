@@ -21,3 +21,9 @@ Debug-Build mit eigenem STAR_TEST_DATA_DIR, WEBVIEW2_USER_DATA_FOLDER und WebVie
 ## Organisation
 
 In den Kleidungsdetails „☆ Tags“ öffnen. Tags durch Leerzeichen oder Kommas trennen. In der Listenansicht mit Strg+Klick mehrere Einträge markieren und oben Tags gemeinsam hinzufügen oder entfernen. Die Farbe ergibt sich aus dem Namen. Die Regeln tag:FIB, favorite:true, resolution:>2048 und edited:7d lassen sich kombinieren. Die letzte Regel prüft Änderungen der Organisationsdaten in den vergangenen sieben Tagen. Die Zuordnung setzt denselben Quellpfad und dieselbe GTA-Identität voraus.
+
+## Entwicklungsbranch nach RC1
+
+„Clipping“ prüft 2 bis 16 sichtbare Modelle in der ersten LOD-Stufe. Rote Linien zeigen strikte Dreiecksschnitte in den ursprünglichen Modellkoordinaten, auch hinter sichtbaren Flächen. Berührungen, koplanare Bereiche, Selbstüberschneidungen, Animation, Körper und verdeckte Bereiche im Spiel werden nicht bewertet. 250.000 Dreiecke sind die Obergrenze. Nach 25 Millionen Paarprüfungen oder 4096 Treffern zeigt die App ein Teilergebnis. JSON berechnet den Bericht neu und schreibt eine neue Datei.
+
+Unter „Rendering und Materialien“ im Einzelmodell einen Shader auswählen. Ausblenden, Farbe, Glanz, Deckkraft und Alpha-Schwelle verändern die Phong-Vorschau. „Original“ deaktiviert die Testwerte. Der Wechsel der Variante oder LOD verwirft sie. Es wird keine YDD geschrieben.

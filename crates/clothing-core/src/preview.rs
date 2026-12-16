@@ -1076,3 +1076,5 @@ mod tests {
         assert_eq!(warnings.len(), 1);
     }
 }
+
+pub mod clipping;
