@@ -105,8 +105,19 @@ impl HttpServer {
         } else {
             "127.0.0.1"
         };
-        let server = tiny_http::Server::http(format!("{ip}:{}", cfg.port))
-            .map_err(|e| format!("Port {} kann nicht geöffnet werden: {e}", cfg.port))?;
+        // tiny_http releases its listener on a separate thread after stop().
+        let mut retries = 0;
+        let server = loop {
+            match tiny_http::Server::http(format!("{ip}:{}", cfg.port)) {
+                Ok(server) => break server,
+                Err(e) if retries < 6 && e.downcast_ref::<std::io::Error>()
+                    .is_some_and(|x| x.kind() == std::io::ErrorKind::AddrInUse) => {
+                    std::thread::sleep(std::time::Duration::from_millis(5 << retries));
+                    retries += 1;
+                }
+                Err(e) => return Err(format!("Port {} kann nicht geöffnet werden: {e}", cfg.port)),
+            }
+        };
         let addr = server.server_addr().to_ip().ok_or("keine IP-Adresse")?;
         let server = Arc::new(server);
         let requests = Arc::new(AtomicU64::new(0));
