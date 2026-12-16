@@ -1,6 +1,10 @@
 # Changelog
 
-## v0.3.0 in Entwicklung
+## v0.3.0-rc.1
+
+**Vorabversion für Tests mit Kopien.** Keine bestätigte FiveM-Kompatibilität. Die Kombination zeigt die Kleidungsmodelle ohne Freemode-Körper. Posen, Clipping-Prüfung, der neue Resource Explorer und die zusätzlichen Sync- und Git-Funktionen sind noch offen.
+
+- Tags, Favoriten, Beschreibung, Notizen und Sammelbearbeitung über Strg+Klick.
 
 - GTA-V-Legacy-Pfad, Outfit Studio mit gemeinsamer 3D-Szene, JSON und PNG, projektlokale Outfits und MCP.
 - Strg+K, kombinierte Suchfilter, gespeicherte Abfragen und Ebeneneditor mit Modellvorschau.
