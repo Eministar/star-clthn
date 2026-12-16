@@ -74,6 +74,32 @@ try {
   await report.waitFor();
   assert.match(await report.innerText(), /^0 (Schnittlinien|crossings)/);
   assert.match(await report.innerText(), /[1-9]\d* (Dreiecke|triangles)/);
+  if(process.env.STAR_LEGACY_TEST){
+    const status=await invoke("legacy_status");
+    assert(status.available&&status.count>0);
+    for(const gender of ["male","female"]){
+      const base=await invoke("freemode",{body:{gender,torso:0,skin:0,exclude:[]}});
+      assert.equal(base.length,6);
+      assert(base.every(p=>p.geometry.meshes.length>0&&Object.keys(p.maps.images).length>0));
+    }
+    const shoes=(await invoke("list_items",{filter:{slotCode:"feet"},limit:1,offset:0})).rows[0];
+    const d=await invoke("get_item",{id:shoes.id});
+    for(const v of d.variations){
+      const texture=await invoke("clothing_model_textures",{fileId:d.drawables[0].id,drawable:0,variant:v.file.id});
+      assert(texture.materials.some(m=>m.externalDiffuse?.startsWith("feet_diff_")&&m.diffuse));
+    }
+    await page.getByText("Freemode",{exact:true}).click();
+    await page.waitForFunction(()=>[...document.querySelectorAll("button")].some(b=>b.innerText==="Clipping"&&!b.disabled));
+    await btn("Front").or(btn("Vorne")).first().click();
+    if(process.env.STAR_PREVIEW_SCREENSHOTS){
+      await delay(500);
+      await page.screenshot({path:join(process.env.STAR_PREVIEW_SCREENSHOTS,"freemode-front.png")});
+    }
+    await btn("Clipping").click();
+    await report.waitFor();
+    console.log("Legacy",status.count,await report.innerText());
+    if(process.env.STAR_PREVIEW_SCREENSHOTS)await page.screenshot({path:join(process.env.STAR_PREVIEW_SCREENSHOTS,"freemode.png")});
+  }
   await btn(/^(3D Preview|3D-Vorschau)$/).click();
   await btn("Resource Explorer").click();
   await page.locator("summary").filter({ hasText: resource.resourceName }).first().click();

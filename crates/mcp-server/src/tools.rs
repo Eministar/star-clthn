@@ -1734,7 +1734,7 @@ pub fn all() -> Vec<ToolDef> {
         // ---- clothing & resources
         def("get_game_status","GTA V",Read,true,false,"Lokale Installation und Archivunterstützung prüfen.",none(),|ctx,_|{
             let settings=ctx.server.engine.settings();
-            ok(json!({"installed":clothing_core::settings::gta_installation(settings.gta_dir.as_deref()).is_some(),"archiveRendering":"open-rpf7","customSource":settings.freemode_dir.is_some()}))
+            ok(json!({"installed":clothing_core::settings::gta_installation(settings.gta_dir.as_deref()).is_some(),"archiveRendering":"open-rpf7 / CodeWalker","indexedEntries":ctx.server.engine.legacy_count().ok(),"customSource":settings.freemode_dir.is_some()}))
         }),
         def("render_outfit","Outfit als PNG",Read,true,false,"Gemeinsame statische Szene, optional mit lokalem Freemode-Körper. Keine Prop-Anker.",obj(json!({"picks":arr("Teile",obj(json!({"itemId":int("Item",1,i64::MAX),"variantId":int("YTD",1,i64::MAX)}),&["itemId"]),16),"body":bool_("Freemode"),"torso":int("Torso",0,999),"skin":int("YTD letter index",0,25),"view":en("View",&["front","back","left","right","iso"])}),&["picks"]),t_render_outfit),
         def("analyze_clipping","Statische Schnittlinien",Read,true,false,"Prüft 2 bis 16 YDD-Datei-IDs in Originalposition. Geometrische Schnitte sind keine bestätigten Darstellungsfehler.",obj(json!({"ids":arr("YDD IDs",int("ID",1,i64::MAX),16),"gender":en("Freemode",&["male","female"]),"torso":int("Torso",0,999),"skin":int("YTD letter index",0,25)}),&["ids"]),t_crossings),

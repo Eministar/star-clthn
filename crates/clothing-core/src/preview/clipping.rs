@@ -89,7 +89,7 @@ pub struct Report {
     truncated: bool,
     scope: &'static str,
 }
-fn scan(mut faces: Vec<Triangle>, models: Vec<String>) -> Report {
+fn scan(mut faces: Vec<Triangle>, models: Vec<String>, clothing_count: usize) -> Report {
     let mut report = Report {
         models,
         triangles: faces.len(),
@@ -110,7 +110,10 @@ fn scan(mut faces: Vec<Triangle>, models: Vec<String>) -> Report {
                 return report;
             }
             remaining -= 1;
-            if a.part == b.part || (0..3).any(|k| a.hi[k] < b.lo[k] || b.hi[k] < a.lo[k]) {
+            if (a.part >= clothing_count && b.part >= clothing_count)
+                || a.part == b.part
+                || (0..3).any(|k| a.hi[k] < b.lo[k] || b.hi[k] < a.lo[k])
+            {
                 continue;
             }
             if let Some(segment) = crossing(a.points, b.points) {
@@ -184,7 +187,7 @@ impl Engine {
         if !std::sync::Arc::ptr_eq(&project, &self.current()?) {
             return Err(invalid("Project changed"));
         }
-        Ok(scan(faces, models))
+        Ok(scan(faces, models, ids.len()))
     }
 }
 #[cfg(test)]
@@ -207,7 +210,13 @@ mod tests {
                 Triangle::new(a, 1),
             ],
             vec![],
+            2,
         );
         assert_eq!(r.hits.len(), 1);
+        assert!(
+            scan(vec![Triangle::new(a, 1), Triangle::new(b, 2)], vec![], 1)
+                .hits
+                .is_empty()
+        );
     }
 }

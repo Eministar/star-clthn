@@ -393,6 +393,23 @@ fn material_images(
                 .insert(name);
         }
     }
+    // Some custom shoes use a design name for the diffuse sampler. An alias
+    // is safe for preview only when both other samplers identify the same slot,
+    // a single shader is present and the selected YTD contains exactly one image.
+    let alias = (|| {
+        let [m] = materials.as_slice() else { return None };
+        let name=m.diffuse.as_deref()?;
+        if name.to_ascii_lowercase().contains("_diff_") || resolve(name,variant,d,false,false).is_some(){return None}
+        let [tex]=variant?.textures.as_slice() else{return None};
+        let key=tex.name.to_ascii_lowercase();
+        let (slot,_)=variant_pattern(&key)?;
+        let normal=m.normal.as_deref()?.to_ascii_lowercase();
+        let spec=m.specular.as_deref()?.to_ascii_lowercase();
+        let n=normal.strip_prefix(&format!("{slot}_normal_"))?;
+        let s=spec.strip_prefix(&format!("{slot}_spec_"))?;
+        if n!=s||n.is_empty()||!n.bytes().all(|b|b.is_ascii_digit()){return None}
+        Some(tex)
+    })();
     let mut fetch = |name: Option<&str>, diffuse: bool| -> Option<String> {
         let name = name.filter(|s| !s.is_empty())?;
         let key = name.to_ascii_lowercase();
@@ -410,7 +427,7 @@ fn material_images(
             && variant_pattern(&key).is_some_and(|(slot, _)| {
                 diffuse_slots.get(slot).is_some_and(|refs| refs.len() == 1)
             });
-        let result = match resolve(name, variant, d, diffuse, allow_renumbered) {
+        let result = match resolve(name, variant, d, diffuse, allow_renumbered).or_else(|| if diffuse {alias.map(Source::External)}else{None}) {
             Some(Source::External(t)) => decode_fit(t, edge),
             Some(Source::Embedded(t)) if u64::from(t.width) * u64::from(t.height) <= MAX_PIXELS => {
                 let t = TextureData::new(
@@ -451,7 +468,7 @@ fn material_images(
             let external_diffuse = m.diffuse.as_deref().and_then(|name| {
                 let key=name.to_ascii_lowercase();
                 let allow=variant_pattern(&key).is_some_and(|(slot,_)|diffuse_slots.get(slot).is_some_and(|refs|refs.len()==1));
-                match resolve(name,variant,d,true,allow) {
+                match resolve(name,variant,d,true,allow).or_else(||alias.map(Source::External)) {
                     Some(Source::External(t))=>Some(t.name.clone()),
                     _=>None,
                 }
@@ -466,6 +483,7 @@ fn material_images(
             }
         })
         .collect();
+    if alias.is_some(){warnings.push("Diffuse: Slot-Vorschau über Normal- und Specular-Referenzen".into());}
     (maps, images, warnings)
 }
 

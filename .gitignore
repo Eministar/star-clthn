@@ -1,4 +1,6 @@
 /target
+/app/src-tauri/legacy/bin
+/app/src-tauri/legacy/obj
 /app/node_modules
 /app/dist
 /app/src-tauri/gen
