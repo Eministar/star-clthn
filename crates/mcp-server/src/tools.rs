@@ -627,7 +627,16 @@ fn t_get_clothing(ctx: &CallCtx, a: &Value) -> R {
         .variant_target_for_item(id)
         .ok()
         .and_then(|t| e.variant_info(&t).ok());
-    ok(json!({ "item": d, "variants": variants }))
+    let conn=e.current().map_err(err)?.conn().map_err(err)?;
+    let annotation=clothing_core::organization::get(&conn,id).map_err(err)?;
+    ok(json!({ "item": d, "variants": variants, "annotation":annotation }))
+}
+
+fn t_annotate(ctx:&CallCtx,a:&Value)->R{
+    let conn=ctx.server.engine.current().map_err(err)?.conn().map_err(err)?;
+    let doc=serde_json::from_value(a["annotation"].clone()).map_err(|e|e.to_string())?;
+    let result=clothing_core::organization::save(&conn,vec![(item_id(a)?,doc)]).map_err(err)?;
+    ok(json!({"annotation":result[0]}))
 }
 
 fn t_rename_clothing(ctx: &CallCtx, a: &Value) -> R {
@@ -1693,6 +1702,7 @@ pub fn all() -> Vec<ToolDef> {
         def("list_clothing", "Kleidung auflisten", Read, true, false, "Kleidungsstücke mit Filtern und Seiten (höchstens 200 je Aufruf).", obj(props(item_filter_props()), &[]), t_list_clothing),
         def("search_clothing", "Kleidung suchen", Read, true, false, "Volltextsuche über Kleidungsstücke (Name, Nummer, Sammlung, Anzeigename).", obj(props(item_filter_props()), &["search"]), t_list_clothing),
         def("get_clothing", "Kleidungsstück", Read, true, false, "Details eines Kleidungsstücks: Modelle, Physik, Texturvarianten mit Formaten, Probleme, YMT-Varianten.", obj(props(vec![item()]), &["itemId"]), t_get_clothing),
+        def("annotate_clothing","Organisation",Edit,false,false,"Projektmetadaten mit aktueller Revision aus get_clothing speichern.",obj(props(vec![item(),("annotation",json!({"description":"Vollständige Projektmetadaten","type":"object","additionalProperties":false,"properties":json!({"revision":s("Revision"),"tags":arr("Tags",s("Tag"),32),"notes":s("Notizen"),"description":s("Beschreibung"),"favorite":bool_("Favorit")}),"required":["revision","tags","notes","description","favorite"]}))]),&["itemId","annotation"]),t_annotate),
         def("rename_clothing", "Anzeigename setzen", Edit, false, false, "Anzeigenamen eines Kleidungsstücks im Projekt setzen (Dateinamen bleiben gleich).", obj(props(vec![item(), ("label", s("Neuer Anzeigename; leer = entfernen"))]), &["itemId"]), t_rename_clothing),
         def("import_clothing", "Kleidung importieren", Edit, false, false, "Ordner oder Dateien ins Projekt einlesen und analysieren (die Dateien selbst werden nicht verändert).", obj(props([("paths", arr("Ordner oder Dateien", s("Pfad"), 100))].into_iter().chain(wait_props()).collect()), &["paths"]), t_import),
         def("list_resources", "Resources auflisten", Read, true, false, "Importierte Resources (Quellordner) mit Manifest, Dateien, Teilen, Größe.", none(), t_list_resources),

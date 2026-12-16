@@ -98,3 +98,7 @@ Messung auf dem Entwicklungsrechner (Windows 11, 8 Worker, NVMe), 10.000 Drawabl
 Die synthetischen Dateien sind klein; gemessen wird der Indexierungs-Overhead. Bei realen 100-GB-Packs dominiert der Lese-/Hash-Durchsatz des Datenträgers (BLAKE3 ist nicht der Engpass).
 
 Ein früherer Lauf zeigte 520 s für die Analyse (korrelierte Unterabfrage in der YMT-Regel); behoben durch CTE – genau dafür existiert der Benchmark.
+
+## v0.3.0-rc.1
+
+Im Core speichern outfits und organization zusätzliche Tabellen beim ersten Schreibzugriff. Bestehende Tabellen bleiben unangetastet. Änderungen prüfen Revisionen. Die UI speichert Ebenen in IndexedDB und übergibt das gerasterte PNG an texstudio. Dessen Prüfung vergleicht Index, Namen, Maße und Inhalt vor dem Ersetzen. OutfitScene nutzt den WebGL-Viewer mit getrennten Materialgruppen pro Datei.

@@ -1,3 +1,4 @@
+import {Organization} from "../components/Organization";
 import { MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Accordion,
@@ -69,6 +70,8 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
     () => ({ search: q || undefined, gender, kind, slotCode: slot, withIssues }),
     [q, gender, kind, slot, withIssues],
   );
+  const [batch,choose]=useState<number[]>([]);
+  useEffect(()=>choose([]),[filter,app.dataVersion,app.project?.id,layout]);
   const rows = usePagedRows<ItemRow>((o, l) => api.listItems(filter, o, l), [filter, app.dataVersion, app.project?.id]);
 
   if (!app.project) return <div className="page"><NoProject /></div>;
@@ -111,6 +114,7 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
           className="clothing-search"
           ref={searchInput}
         />
+        {batch.length>0&&<><Organization ids={batch}/><Button onClick={()=>choose([])}>× {batch.length}</Button></>}
         <Popover positioning="below-start">
           <PopoverTrigger disableButtonEnhancement>
             <Button icon={<Filter20Regular />} appearance={gender || kind || slot || withIssues ? "primary" : "secondary"}>{t("textures.problem")}</Button>
@@ -221,12 +225,13 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
               render={(r) =>
                 r ? (
                   <div
-                    className={"list-row" + (selected === r.id ? " selected" : "") + (layout === "detail" ? " clothing-detail-row" : "")}
+                    className={"list-row" + ((batch.includes(r.id)||selected === r.id) ? " selected" : "") + (layout === "detail" ? " clothing-detail-row" : "")}
                     style={{ gridTemplateColumns: COLS }}
                     role="button"
                     tabIndex={0}
                     aria-pressed={selected === r.id}
-                    onClick={() => setSelected(r.id)}
+                    title="Ctrl + Click · Tags"
+                    onClick={e => {if(e.ctrlKey)choose(list=>list.includes(r.id)?list.filter(x=>x!==r.id):list.length<500?[...list,r.id]:list);else {choose([]);setSelected(r.id)}}}
                     onDoubleClick={() => open(r.id)}
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(r.id); } }}
                     onContextMenu={(e) => void contextMenu(e, r.id)}
@@ -293,6 +298,7 @@ function ItemPanel({ id, focus }: { id: number; focus: number }) {
     <h2 className="clothing-name">{itemName(detail.item)}{detail.item.variant && <span className="muted">_{detail.item.variant}</span>}
       <Badge appearance="tint" shape="rounded">{detail.item.kind === "prop" ? t("common.prop") : t("common.component")}</Badge>
     </h2>
+    <Organization key={app.project?.id+":"+detail.item.id+":"+app.dataVersion} ids={[detail.item.id]}/>
     <Button disabled={!detail.item.gender || detail.drawables.length!==1} onClick={()=>app.navigate("outfits",{itemId:detail.item.id})}>+ {t("nav.outfits")}</Button>
     <ClothingPreview detail={detail} focus={focus}
       initialVariant={app.pageParams.itemId === id ? app.pageParams.variantId : undefined}

@@ -258,3 +258,7 @@ Diagnosewerkzeuge: `diagnose_connection`, `get_logs {contains: "ERROR"}`, in der
 
 ## Entwicklungsstand 0.3
 `get_game_status` prüft die lokale Legacy-Installation. `list_outfits` liefert gespeicherte Zuordnungen im aktuellen Projekt. `preview_outfit` erwartet einen Namen und `picks` mit itemId und bei vorhandenen Varianten der YTD-Datei-ID variantId. `create_outfit` benötigt den Plan und ein einmaliges Bestätigungstoken. `search_clothing` unterstützt die Filter aus OUTFIT_STUDIO.md.
+
+## Projektorganisation
+
+get_clothing liefert annotation mit revision, tags, favorite, notes und description. Für annotate_clothing (Edit) itemId und das vollständig bearbeitete annotation-Objekt übergeben. Bei abgewiesener Revision neu lesen und Änderungen vergleichen. search_clothing unterstützt tag:FIB, favorite:true, resolution:>2048 und edited:7d. Der Canvas-Ebeneneditor ist über MCP noch nicht steuerbar.

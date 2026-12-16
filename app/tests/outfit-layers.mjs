@@ -66,6 +66,15 @@ try {
   await page.getByRole("searchbox").fill("feet_000");
   await page.waitForFunction(() => document.querySelectorAll(".gallery-open").length === 1);
   await page.locator(".gallery-open").dblclick();
+  await btn("☆ Tags").click();
+  const dialog=page.getByRole("dialog");
+  await dialog.getByPlaceholder("FIB, Police").fill("FIB, Police");
+  await dialog.getByText(/^(Favorit|Favorite)$/).click();
+  await dialog.getByRole("button",{name:/^(Speichern|Save)$/}).click();
+  await dialog.waitFor({state:"hidden"});
+  const found=await invoke("list_items",{filter:{search:"tag:FIB favorite:true"},offset:0,limit:10});
+  assert.equal(found.total,1);
+  assert.equal(found.rows[0].slotCode,"feet");
   await page.locator(".preview-edit-actions button").first().click();
   await btn(/^(Layer editor|Ebeneneditor)$/).click();
   await page.locator(".model-canvas canvas").waitFor();

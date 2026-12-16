@@ -185,6 +185,23 @@ pub fn list_items(
                 words.push(token);
                 continue;
             };
+            if matches!(key, "favorite"|"tag"|"edited") {
+                if !crate::organization::exists(conn)? {wh.push("0".into());continue}
+                let predicate=match key{
+                    "favorite" if matches!(value,"true"|"1")=>"json_extract(a.doc,'$.favorite')=1",
+                    "edited" if value=="7d"=>"a.edited>=unixepoch()-604800",
+                    "tag"=>{args.push(Value::Text(value.into()));"EXISTS(SELECT 1 FROM json_each(a.doc,'$.tags') j WHERE j.value=? COLLATE NOCASE)"},
+                    _=>"0"
+                };
+                wh.push(format!("EXISTS(SELECT 1 FROM star_annotations a WHERE a.identity={} AND {predicate})",crate::organization::KEY));
+                continue;
+            }
+            if key=="resolution" && value.starts_with('>'){
+                let n=value[1..].parse::<u32>().unwrap_or(u32::MAX);
+                wh.push("EXISTS(SELECT 1 FROM files f JOIN ytd_textures t ON t.file_id=f.id WHERE f.item_id=i.id AND max(t.width,t.height)>?)".into());
+                args.push(Value::Integer(n.into()));
+                continue;
+            }
             let (sql,arg)=match key.to_ascii_lowercase().as_str(){
                 "gender"=>("i.gender=? COLLATE NOCASE",Value::Text(value.into())),
                 "type"=>("i.slot_code=? COLLATE NOCASE",Value::Text(value.into())),

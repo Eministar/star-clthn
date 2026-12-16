@@ -71,7 +71,7 @@ export function Commands({ pages }: { pages: { id: PageId; key: Key }[] }) {
                 if (e.key === "Enter" && app.project && q.trim()) show();
               }}
             />
-            <span className="muted">gender:male type:jbib resource:pack format:bc7 size:&gt;16MB</span>
+            <span className="muted">gender:male type:jbib resource:pack format:bc7 size:&gt;16MB tag:FIB favorite:true edited:7d resolution:&gt;2048</span>
             <div style={{ maxHeight: "55vh", overflowY: "auto", display: "grid" }}>
               {app.project && q.trim() && (
                 <div>
