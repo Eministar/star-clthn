@@ -17,3 +17,7 @@ Text, Rechteck, Ellipse und PNG-, JPEG- oder WebP-Bilder hinzufügen. Die gewäh
 ## Windows-Test
 
 Debug-Build mit eigenem STAR_TEST_DATA_DIR, WEBVIEW2_USER_DATA_FOLDER und WebView2-Debug-Port 9331 starten. STAR_PREVIEW_SAMPLES auf eine Kopie mit stream, genau einem weiblichen feet_000 und teef_000 derselben neroclothing-Collection samt YTDs setzen. In app den Befehl `node tests/outfit-layers.mjs` ausführen. Der Test prüft Auswahl und getrennte Varianten im gespeicherten Outfit, zwei Ebenen mit erneutem Laden, Übergabe des Canvas an das Studio über Tauri, Undo und unveränderte Quelldateien. Er prüft keine Ingame-Darstellung und keinen produktiven Schreibvorgang.
+
+## Organisation
+
+In den Kleidungsdetails „☆ Tags“ öffnen. Tags durch Leerzeichen oder Kommas trennen. In der Listenansicht mit Strg+Klick mehrere Einträge markieren und oben Tags gemeinsam hinzufügen oder entfernen. Die Farbe ergibt sich aus dem Namen. Die Regeln tag:FIB, favorite:true, resolution:>2048 und edited:7d lassen sich kombinieren. Die letzte Regel prüft Änderungen der Organisationsdaten in den vergangenen sieben Tagen. Die Zuordnung setzt denselben Quellpfad und dieselbe GTA-Identität voraus.

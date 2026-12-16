@@ -774,3 +774,17 @@ fn outfit_requires_confirmed_plan() {
     assert_eq!(fx.call("create_outfit",args)["isError"],json!(true));
     assert_eq!(fx.ok("list_outfits",json!({}))["outfits"][0]["document"]["name"],"Uniform");
 }
+
+#[test]
+fn annotation_round_trip_rejects_stale_revision() {
+    let fx = fixture(McpPermission::Edit);
+    fx.open_with_pack();
+    let item = fx.item_id();
+    let mut doc = fx.ok("get_clothing",json!({"itemId":item}))["annotation"].clone();
+    doc["favorite"] = json!(true);
+    doc["tags"] = json!(["FIB"]);
+    let args = json!({"itemId":item,"annotation":doc});
+    fx.ok("annotate_clothing",args.clone());
+    assert_eq!(fx.call("annotate_clothing",args)["isError"],json!(true));
+    assert_eq!(fx.ok("get_clothing",json!({"itemId":item}))["annotation"]["tags"],json!(["FIB"]));
+}

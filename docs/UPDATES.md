@@ -4,7 +4,7 @@ Status: **technisch implementiert.** Getestet sind:
 - Unit-Tests.
 - Ein lokaler Update-Durchlauf zwischen zwei Testversionen (Ergebnis in Abschnitt 6).
 
-**Noch nicht getestet** ist ein Update zwischen zwei Versionen, die über GitHub veröffentlicht wurden. Dafür fehlt bisher das Repository. Solange dieser Test nicht erfolgreich war, gilt die Update-Funktion über GitHub als nicht bestätigt.
+**Noch nicht getestet** ist ein Update zwischen zwei Versionen, die über GitHub veröffentlicht wurden. v0.3.0-rc.1 bleibt als Vorabversion vom stabilen Updatekanal ausgeschlossen. Das Upgrade von 0.2.9 ist noch zu prüfen. Solange dieser Test nicht erfolgreich war, gilt die Update-Funktion über GitHub als nicht bestätigt.
 
 ## 1. Funktionsweise
 

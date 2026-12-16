@@ -209,6 +209,15 @@ fn import_group_validate_reimport() {
     // Labels survive re-grouping
     catalog::set_item_label(&conn, jbib0.id, Some("Police vest")).unwrap();
 
+    use clothing_core::organization;
+    let mut annotation=organization::get(&conn,jbib0.id).unwrap();
+    annotation.tags=vec!["Police".into(),"police".into(),"FIB".into()];
+    annotation.favorite=true;
+    let written=organization::save(&conn,vec![(jbib0.id,annotation.clone())]).unwrap();
+    assert_eq!(written[0].tags.len(),2);
+    let mut update=written[0].clone();
+    update.favorite=false;
+    assert!(organization::save(&conn,vec![(jbib0.id,update),(jbib0.id,annotation)]).is_err());
     // Incremental re-import: nothing changed
     let r2 = import::import_paths(&proj, std::slice::from_ref(&packs), 4, &ctx).unwrap();
     assert_eq!(r2.files_unchanged, 14);
@@ -224,6 +233,9 @@ fn import_group_validate_reimport() {
     )
     .unwrap();
     assert_eq!(labelled.total, 1);
+    let tagged=catalog::list_items(&conn,&ItemFilter{ search:Some("favorite:true tag:FIB tag:police edited:7d".into()),..Default::default()},0,10).unwrap();
+    assert_eq!(tagged.total,1);
+    assert_eq!(tagged.rows[0].id,labelled.rows[0].id);
 
     // Remove a file → removed from index
     fs::remove_file(s.join("whatever_000.ydd")).unwrap();

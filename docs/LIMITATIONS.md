@@ -93,3 +93,7 @@ npm run test:preview
 ```
 - **BC7** wird vom Spiel geladen (414 BC7-Texturen im Test-Pack laufen auf einem Live-Server). Ob BC5 für Kleidungs-Diffuse sinnvoll ist, hängt vom Shader ab – das Profil wählt BC5 nie automatisch.
 - Die Analyse prüft Kompression nur anhand der Formate (z. B. unkomprimiert, fehlende Mips). Ob eine Normal-Map mit falschem Format gespeichert ist, kann erst mit Shader-Informationen aus der YDD sicher erkannt werden.
+
+## v0.3.0-rc.1
+
+Der GTA-Pfadtest bestätigt keine Lesbarkeit der RPF-Archive. Basiskörper, Prop-Anker, Skelette, Animationen und geometrische Clipping-Prüfung fehlen. Der Editor rastert bis 4096 Pixel und zeigt ausschließlich zugeordnete externe Diffuse-Texturen live. Entwürfe sind lokal an das unveränderte Original gebunden. Die neuen Resource-, Git-, Inspector- und Sync-Workflows sowie der Lasttest mit 250.000 Texturen stehen aus. Siehe [Outfit Studio](OUTFIT_STUDIO.md).

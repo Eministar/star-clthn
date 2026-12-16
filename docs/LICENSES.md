@@ -57,3 +57,7 @@ Alle Abhängigkeiten sind Open Source unter permissiven Lizenzen. Es werden kein
 | wgpu | 3D-Vorschau (falls nativ statt WebGL) | MIT / Apache-2.0 |
 | zip | ZIP-Export | MIT |
 | git-CLI (extern, optional) | Git/GitHub/LFS | GPL-2.0 (separates Programm, nicht gelinkt) |
+
+## v0.3.0-rc.1
+
+Keine neuen Laufzeitabhängigkeiten. Die Zeichenfläche nutzt Canvas 2D und lokal installierte Schriften. Der Build enthält keine GTA-Modelle, Spielarchive, kopierten Testdateien oder Schriften.

@@ -601,6 +601,17 @@ async fn list_items(
 }
 
 #[tauri::command]
+async fn get_annotation(s:State<'_,AppState>,id:i64)->Res<Value>{
+ let p=map(s.engine.current())?;
+ json(clothing_core::organization::get(&map(p.conn())?,id))
+}
+#[tauri::command]
+async fn save_annotations(s:State<'_,AppState>,project:String,changes:Vec<(i64,clothing_core::organization::Annotation)>)->Res<Value>{
+ let p=map(s.engine.current())?;
+ if map(p.info())?.id!=project{return Err(ErrorDto{code:"project".into(),message:"Project changed".into()})}
+ json(clothing_core::organization::save(&map(p.conn())?,changes))
+}
+#[tauri::command]
 async fn list_outfits(s:State<'_,AppState>)->Res<Value>{
  let p=map(s.engine.current())?;
  json(clothing_core::outfits::list(&p))
@@ -903,6 +914,7 @@ pub fn run() {
             list_jobs,
             cancel_job,
             list_items,
+            get_annotation, save_annotations,
             list_outfits, write_outfit, export_outfit,
             get_item,
             set_item_label,

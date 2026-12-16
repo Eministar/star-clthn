@@ -14,6 +14,7 @@ pub mod inspect;
 pub mod jobs;
 pub mod locks;
 pub mod merge;
+pub mod organization;
 pub mod outfits;
 pub mod project;
 pub mod preview;
