@@ -878,6 +878,25 @@ fn t_render_variant(ctx: &CallCtx, a: &Value) -> R {
     t_model_render(ctx, a)
 }
 
+fn t_batch_thumbnails(ctx: &CallCtx, a: &Value) -> R {
+    let ids = serde_json::from_value(a["itemIds"].clone()).map_err(|e| e.to_string())?;
+    let out = a_str(a, "outputDir").map(|d| check_path(ctx, d)).transpose()?;
+    let job = ctx.server.engine.start_thumbnails(req_str(a,"projectId")?, ids,
+        a_str(a, "mode").unwrap_or("auto").into(), a_bool(a,"variants",false), out);
+    started(ctx, job, a)
+}
+
+fn t_set_cover(ctx: &CallCtx, a: &Value) -> R {
+    let p = ctx.server.engine.current().map_err(err)?;
+    let file = a_str(a, "path").map(|d| check_path(ctx, d)).transpose()?;
+    if p.manifest().id != req_str(a,"projectId")? || a_bool(a,"clear",false) == file.is_some() {
+        return Err("Projekt-ID prüfen und entweder path oder clear=true angeben".into());
+    }
+    clothing_core::preview::gallery::cover(&p, a_i64(a,"itemId").ok_or("itemId")?,
+        req_str(a,"revision")?, file.as_deref()).map_err(err)?;
+    ok(json!({"updated":true}))
+}
+
 fn t_clothing_thumbnail(ctx: &CallCtx, a: &Value) -> R {
     let id = a_i64(a, "itemId").ok_or("itemId fehlt")?;
     let variant = a_i64(a, "variantFileId");
@@ -1770,6 +1789,8 @@ pub fn all() -> Vec<ToolDef> {
         def("get_model_preview", "Modellvorschau", Read, true, false, "Gerendertes PNG des ausgewählten YDD-Drawables.", obj(props(model_preview_props()), &[]), t_model_render),
         def("render_clothing", "Kleidung rendern", Read, true, false, "Rendert Kleidung mit Kamera und optionaler YTD-Variante.", obj(props(model_preview_props()), &[]), t_model_render),
         def("render_texture_variation", "Variante rendern", Read, true, false, "Rendert ein YDD mit einer konkreten YTD-Variante.", obj(props(model_preview_props()), &["variantFileId"]), t_render_variant),
+        def("batch_thumbnails","Vorschaubilder erstellen",Edit,false,false,"PNG für Auswahl vorbereiten oder in vorhandenen Ordner exportieren. Keine Überschreibungen.",obj(props([vec![("projectId",s("Projekt-ID")),("itemIds",arr("Auswahl",int("Item",1,i64::MAX),500)),("mode",en("Typ",&["auto","model","texture"])),("variants",bool_("Alle Varianten")),("outputDir",s("Absoluter Ausgabeordner"))],wait_props()].concat()),&["projectId","itemIds"]),t_batch_thumbnails),
+        def("set_cover","Titelbild",Edit,false,false,"PNG/JPEG als Titelbild setzen oder mit clear entfernen.",obj(props(vec![item(),("projectId",s("Projekt-ID")),("revision",s("Revision des Items")),("path",s("Bildpfad")),("clear",bool_("Zurücksetzen"))]),&["projectId","itemId","revision"]),t_set_cover),
         def("get_clothing_thumbnail", "Kleidungsvorschaubild", Read, true, false, "Liefert ein zwischengespeichertes Vorschau-PNG.", obj(props(vec![item(), ("variantFileId", int("YTD-Datei-ID", 1, i64::MAX)), ("mode", en("Vorschaubildtyp", &["auto", "model", "texture"]))]), &["itemId"]), t_clothing_thumbnail),
         def("compare_texture_variations", "Texturen vergleichen", Read, true, false, "Gibt zwei YTD-Texturen als PNG zur visuellen Prüfung aus.", obj(props(vec![
             ("leftFileId", int("Linke YTD-Datei-ID", 1, i64::MAX)), ("rightFileId", int("Rechte YTD-Datei-ID", 1, i64::MAX)),

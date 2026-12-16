@@ -23,7 +23,7 @@ pub(crate) fn exists(c: &Connection) -> Result<bool> {
         |r| r.get(0),
     )?)
 }
-fn identity(c: &Connection, id: i64) -> Result<String> {
+pub(crate) fn identity(c: &Connection, id: i64) -> Result<String> {
     Ok(c.query_row(
         &format!("SELECT {KEY} FROM items i JOIN sources s ON s.id=i.source_id WHERE i.id=?"),
         [id],
@@ -48,6 +48,12 @@ fn read(c: &Connection, k: &str) -> Result<Annotation> {
     doc.revision = blake3::hash(format!("{k}\0{}", raw.unwrap_or_default()).as_bytes())
         .to_hex()
         .to_string();
+    if c.table_exists(None, "star_covers")? {
+        let hash: Option<String> = c.query_row("SELECT digest FROM star_covers WHERE identity=?", [k], |r| r.get(0)).optional()?;
+        if let Some(hash) = hash {
+            doc.revision.push_str(&hash);
+        }
+    }
     Ok(doc)
 }
 pub fn get(c: &Connection, id: i64) -> Result<Annotation> {

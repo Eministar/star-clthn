@@ -615,6 +615,20 @@ async fn resource_groups(s:State<'_,AppState>,source:i64)->Res<Value>{
  json(clothing_core::catalog::resource_groups(&map(p.conn())?,source))
 }
 #[tauri::command]
+async fn set_cover(s: State<'_, AppState>, project: String, id: i64, revision: String, file: Option<String>, clear: bool) -> Res<()> {
+    let p = map(s.engine.current())?;
+    preview::preview_task(move || {
+        if p.manifest().id != project || clear == file.is_some() {
+            return Err(clothing_core::CoreError::Invalid("Project or cover changed".into()));
+        }
+        clothing_core::preview::gallery::cover(&p, id, &revision, file.as_deref().map(std::path::Path::new))
+    }).await
+}
+#[tauri::command]
+async fn batch_thumbnails(s: State<'_, AppState>, project: String, ids: Vec<i64>, mode: String, variants: bool, out: Option<String>) -> Res<u64> {
+    map(s.engine.start_thumbnails(&project, ids, mode, variants, out.map(Into::into)))
+}
+#[tauri::command]
 async fn get_annotation(s:State<'_,AppState>,id:i64)->Res<Value>{
  let p=map(s.engine.current())?;
  json(clothing_core::organization::get(&map(p.conn())?,id))
@@ -931,7 +945,7 @@ pub fn run() {
             list_jobs,
             cancel_job,
             list_items,
-            export_resources, resource_groups, get_annotation, save_annotations,
+            batch_thumbnails, set_cover, export_resources, resource_groups, get_annotation, save_annotations,
             list_outfits, write_outfit, export_outfit,
             get_item,
             set_item_label,

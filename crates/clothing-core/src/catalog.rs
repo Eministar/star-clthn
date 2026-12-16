@@ -45,6 +45,8 @@ pub struct ItemRow {
     pub has_model: bool,
     pub has_physics: bool,
     pub texture_count: i64,
+    pub favorite: bool,
+    pub tags: Vec<String>,
     pub issue_count: i64,
     pub worst_severity: Option<i64>,
 }
@@ -109,8 +111,22 @@ const ITEM_SELECT: &str =
         (SELECT MIN(severity) FROM issues x WHERE x.item_id = i.id)
     FROM items i JOIN sources s ON s.id = i.source_id";
 
+fn item_select(conn: &Connection) -> Result<String> {
+    let extra = if crate::organization::exists(conn)? {
+        format!("(SELECT doc FROM star_annotations WHERE identity={})", crate::organization::KEY)
+    } else {
+        "NULL".into()
+    };
+    Ok(ITEM_SELECT.replace("FROM items i", &format!(", {extra} FROM items i")))
+}
+
 fn item_row(r: &rusqlite::Row) -> rusqlite::Result<ItemRow> {
+    let meta = r.get::<_, Option<String>>(17)?
+        .and_then(|v| serde_json::from_str::<crate::organization::Annotation>(&v).ok())
+        .unwrap_or_default();
     Ok(ItemRow {
+        favorite: meta.favorite,
+        tags: meta.tags,
         id: r.get(0)?,
         source_id: r.get(1)?,
         source_name: r.get(2)?,
@@ -287,7 +303,7 @@ pub fn list_items(
         _ => "i.gender, i.kind, i.slot_index, i.collection, i.drawable",
     };
     let sql =
-        format!("{ITEM_SELECT}{where_sql} ORDER BY {order}, i.id LIMIT {limit} OFFSET {offset}");
+        format!("{}{where_sql} ORDER BY {order}, i.id LIMIT {limit} OFFSET {offset}", item_select(conn)?);
     let mut st = conn.prepare(&sql)?;
     let rows = st
         .query_map(params_from_iter(args.iter()), item_row)?
@@ -301,7 +317,7 @@ pub fn list_items(
 
 pub fn get_item(conn: &Connection, id: i64) -> Result<ItemDetail> {
     let item = conn
-        .query_row(&format!("{ITEM_SELECT} WHERE i.id = ?1"), [id], item_row)
+        .query_row(&format!("{} WHERE i.id = ?1",item_select(conn)?), [id], item_row)
         .optional()?
         .ok_or_else(|| CoreError::NotFound(format!("item {id}")))?;
     let files: Vec<FileRow> = {

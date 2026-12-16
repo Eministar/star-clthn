@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 mod ydd_guard;
+pub mod gallery;
 
 const MAX_RESOURCE: u64 = 128 * 1024 * 1024;
 const MAX_VERTICES: usize = 500_000;
@@ -805,12 +806,17 @@ impl Engine {
             ));
         }
         let project = self.current()?;
-        let (model, variant) =
-            crate::catalog::thumbnail_files(&project.conn()?, item_id, variant_id)?;
+        let conn = project.conn()?;
+        if variant_id.is_none() && mode == "auto" {
+            if let Some(thumb) = gallery::custom(&conn, item_id)? {
+                return Ok(thumb);
+            }
+        }
+        let (model, variant) = crate::catalog::thumbnail_files(&conn, item_id, variant_id)?;
         let texture_path = variant.as_ref().map(|v| Path::new(&v.abs_path));
         let model_path = model.as_ref().map(|m| Path::new(&m.abs_path));
         let key = format!(
-            "4:{mode}:{:?}:{:?}",
+            "5:{mode}:{:?}:{:?}",
             model_path.and_then(|p| stamp(p).ok()),
             texture_path.and_then(|p| stamp(p).ok())
         );

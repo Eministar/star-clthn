@@ -42,6 +42,15 @@ try {
     );
   const initial = await snapshot();
   await page.reload();
+  await btn(/^(3D Preview|3D-Vorschau)$/).click();
+  const tiles = page.locator(".gallery-open");
+  await tiles.nth(1).waitFor();
+  await tiles.nth(0).click({ modifiers: ["Control"] });
+  await tiles.nth(1).click({ modifiers: ["Control"] });
+  assert.equal(await page.locator('.gallery-open[aria-pressed="true"]').count(), 2);
+  await btn("PNG").click();
+  await btn(/^(Alle Varianten exportieren|Export all variants)/).waitFor();
+  await page.keyboard.press("Escape");
   await btn("Outfit Studio").click();
   const [resource] = await invoke("list_sources");
   if (resource.manifestKind !== "none") {
@@ -84,6 +93,35 @@ try {
     }
     const shoes=(await invoke("list_items",{filter:{slotCode:"feet"},limit:1,offset:0})).rows[0];
     const d=await invoke("get_item",{id:shoes.id});
+    const batch = async () => {
+      const job = await invoke("batch_thumbnails", {
+        project: project.id, ids: [shoes.id], variants: true, mode: "texture", out: dir,
+      });
+      for (let n = 0; n < 150; n++) {
+        const state = (await invoke("list_jobs")).find(j => j.id === job);
+        if (["completed","failed","cancelled"].includes(state?.status)) return state.status;
+        await delay(200);
+      }
+      throw Error("Batch timeout");
+    };
+    assert.equal(await batch(), "completed");
+    await report.waitFor();
+    const exports = (await readdir(dir)).filter(file => file.endsWith(".png"));
+    assert.equal(exports.length, d.variations.length);
+    const file = join(dir, exports[0]);
+    const original = await readFile(file);
+    assert.equal(await batch(), "failed");
+    assert.deepEqual(await readFile(file), original);
+    assert.equal(await page.getByPlaceholder("Name", {exact:true}).inputValue(), "QA");
+    const revision = async () => (await invoke("get_annotation", {id:shoes.id})).revision;
+    const cover = {project:project.id, id:shoes.id, revision:await revision()};
+    await invoke("set_cover", {...cover, file, clear:false});
+    const thumb = variant => invoke("clothing_thumbnail", {itemId:shoes.id, mode:"auto", variant});
+    assert.equal((await thumb(null)).kind,"custom");
+    assert.notEqual((await thumb(d.variations[0].file.id)).kind,"custom");
+    await assert.rejects(invoke("set_cover", {...cover, clear:true}));
+    await invoke("set_cover", {...cover, revision:await revision(), clear:true});
+    assert.notEqual((await thumb(null)).kind,"custom");
     for(const v of d.variations){
       const texture=await invoke("clothing_model_textures",{fileId:d.drawables[0].id,drawable:0,variant:v.file.id});
       assert(texture.materials.some(m=>m.externalDiffuse?.startsWith("feet_diff_")&&m.diffuse));

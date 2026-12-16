@@ -270,3 +270,8 @@ resource_groups liefert im Entwicklungsbranch die gruppierten Katalogdaten einer
 export_resources_zip benötigt Edit, resources mit 1–256 Resource-IDs und outputPath als erlaubten absoluten Pfad zu einer neuen ZIP-Datei. Der Export folgt denselben [Einschränkungen](RESOURCE_MANAGEMENT.md) wie die Oberfläche.
 
 render_outfit nimmt picks wie preview_outfit entgegen und liefert ein echtes 768×768-PNG. Optional sind view, body, torso und skin. Verschiedene Bildinhalte mit derselben Shader-Texturkennung führen zum Abbruch. analyze_clipping kann mit gender, torso und skin lokale Basisteile einbeziehen.
+
+## Galerie im Entwicklungsbranch
+
+- `batch_thumbnails` benötigt `projectId` und `itemIds` mit bis zu 500 Einträgen. Der Modus `auto`, `model` oder `texture` steuert die Darstellung. Mit `variants: true` werden alle Varianten einzeln erzeugt. Ohne `outputDir` wird nur der Cache befüllt. Der Ausgabeordner muss bereits existieren. Vorhandene PNGs bleiben erhalten. Mit `wait: false` gibt der Aufruf sofort die Auftrags-ID zurück.
+- `set_cover` benötigt `projectId`, `itemId` und die aktuelle `annotation.revision` aus `get_clothing`. Genau eine Aktion wählen, entweder den absoluten PNG- oder JPEG-Pfad in `path` oder `clear: true`. Danach die Revision erneut abrufen. `get_clothing_thumbnail` meldet bei eigenen Titelbildern `kind: custom`.

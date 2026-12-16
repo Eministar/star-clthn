@@ -4,9 +4,9 @@ Der stabile Kanal bleibt bei 0.2.9. RC1 enthält den ersten Stand von Outfits, S
 
 | Bereich | Bereits vorhanden | Offene Abnahme |
 |---|---|---|
-| 1, 3, 4 | Legacy-Pfadsuche, offene RPF7-Archive, lokale YDD-Basisteile, gemeinsame Szene, Outfit-Revisionen, JSON und PNG | Originalkörper beider Geschlechter in der Installation, Haut, Torso, Skelett, Prop-Anker, Gewichte, YCD und Posen |
-| 2 | Virtuelle Galerie, CPU-Renderer, persistenter Cache und Warteschlange | flexible Größen, Mehrfachauswahl, eigene Bilder und Export, Lasttest |
-| 5 | Statische Schnittlinien, Körperoption, Fokus und Bericht | echte Körper, animierte Geometrie und Einordnung |
+| 1, 3, 4 | Legacy-Pfadsuche, offene RPF7-Archive, lokale YDD-Basisteile, gemeinsame Szene, Outfit-Revisionen, JSON und PNG | Haut, weitere Torso-Kombinationen, Skelett, Prop-Anker, Gewichte, YCD und Posen |
+| 2 | Virtuelle Galerie, Größenwahl, Mehrfachauswahl, eigene Bilder, PNG-Export, CPU-Renderer, Cache und Warteschlange | Interaktiver Lasttest mit 25.000 Teilen |
+| 5 | Statische Schnittlinien, Körperoption, Fokus und Bericht | animierte Geometrie und Einordnung |
 | 6 | Ebenen, Texte, Bilder, Formen, PNG, Live-Diffuse und Studio-Übernahme | Gruppen, Masken, Malwerkzeuge, Vorlagen, UV und Varianten |
 | 7–10 | Gruppierte Katalogansicht, Merge-Pläne, ZIP mit Hashprüfung | Verwaltung, eigenständige Splits, Konfliktvergleich, persistente Builds, XML-YMT und Undo |
 | 11–14 | Dateigrößen, Einzelmodellstatistik, grundlegender Sync | Streaming-Bericht, Profile, Fortsetzung, Git/LFS und autorisierter Inspector |

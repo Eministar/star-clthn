@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open as pickFile } from "@tauri-apps/plugin-dialog";
 import {Resources,type Path} from "../components/Resources";
 import {Organization} from "../components/Organization";
 import { MouseEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -50,7 +52,9 @@ function useDebounced<T>(v: T, ms: number): T {
 }
 
 export function ClothingPage({ previews = false }: { previews?: boolean }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const de = lang === "de";
+  const [size, setSize] = useState(() => Math.max(128, Math.min(300, Number(localStorage.getItem("gallerySize")) || 148)));
   const app = useApp();
   const searchInput = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState<string>(app.pageParams.search??"");
@@ -86,13 +90,37 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
   const genderLabel = (g: string | null) => (g === "male" ? t("common.male") : g === "female" ? t("common.female") : t("common.unknown"));
   const slots = kind === "prop" ? PROP_SLOTS : kind === "component" ? COMPONENT_SLOTS : [...COMPONENT_SLOTS, ...PROP_SLOTS];
   const open = (id: number) => { setSelected(id); setFocus((n) => n + 1); };
+  const project = app.project.id;
+  const toggle = (id: number) => choose(list => list.includes(id) ? list.filter(x => x !== id) : list.length < 500 ? [...list, id] : list);
+  const generate = async (save: boolean, variants: boolean) => {
+    try {
+      const out = save ? await pickFile({ directory: true }) : null;
+      if (save && !out) return;
+      await invoke("batch_thumbnails", { project, ids: batch, mode: thumbMode, variants, out });
+    } catch (e) { app.notify("error", errorMessage(e)); }
+  };
   const contextMenu = async (e: MouseEvent, id: number) => {
     e.preventDefault();
     setSelected(id);
     try {
       const d = await api.getItem(id);
       const first = d.drawables[0] ?? d.variations[0]?.file;
+      const { revision } = await invoke<{ revision: string }>("get_annotation", { id });
+      const cover = async (clear: boolean) => {
+        try {
+          const file = clear ? null : await pickFile({ filters: [{name:"PNG / JPEG", extensions:["jpg","jpeg","png"]}] });
+          if (!clear && !file) return;
+          await invoke("set_cover", { project, id, revision, file, clear });
+          setThumbMode("auto");
+          app.bumpData();
+        } catch (e) { app.notify("error", errorMessage(e)); }
+      };
+      const variant = d.variations[0]?.file;
       await showNativeMenu([
+        { text: de ? "Auswahl umschalten (Strg+Klick)" : "Toggle selection (Ctrl+click)", action: () => toggle(id) },
+        { text: de ? "Titelbild wählen…" : "Choose cover…", action: () => cover(false) },
+        { text: de ? "Titelbild entfernen" : "Remove cover", action: () => cover(true) },
+        ...(variant ? [{ text: t("nav.studio"), action: () => app.navigate("studio", { path: variant.absPath, returnItem: id, returnVariant: variant.id, returnPage: app.page }) }] : []),
         { text: t("preview.open"), action: () => open(id) },
         { text: t("preview.window"), action: () => api.openClothingPreview(id) },
         ...(first ? [
@@ -122,7 +150,14 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
           className="clothing-search"
           ref={searchInput}
         />
-        {batch.length>0&&<><Organization ids={batch}/><Button onClick={()=>choose([])}>× {batch.length}</Button></>}
+        {batch.length>0&&<><Organization ids={batch}/>
+          <Popover><PopoverTrigger disableButtonEnhancement><Button>PNG</Button></PopoverTrigger>
+            <PopoverSurface className="clothing-popover">
+              <Button onClick={() => generate(false,false)}>{de ? "Vorschauen vorbereiten" : "Cache previews"}</Button>
+              <Button onClick={() => generate(true,false)}>{de ? "Auswahl exportieren…" : "Export selection…"}</Button>
+              <Button onClick={() => generate(true,true)}>{de ? "Alle Varianten exportieren…" : "Export all variants…"}</Button>
+            </PopoverSurface>
+          </Popover><Button onClick={()=>choose([])}>× {batch.length}</Button></>}
         <Popover positioning="below-start">
           <PopoverTrigger disableButtonEnhancement>
             <Button icon={<Filter20Regular />} appearance={gender || kind || slot || withIssues ? "primary" : "secondary"}>{t("textures.problem")}</Button>
@@ -186,6 +221,9 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
             <Button icon={<Settings20Regular />} aria-label={t("preview.gallerySettings")} title={t("preview.gallerySettings")} />
           </PopoverTrigger>
           <PopoverSurface className="clothing-popover">
+            <Field label={(de ? "Kachelgröße" : "Tile size") + " · " + size + " px"}>
+              <input type="range" min={128} max={300} step={4} value={size} onChange={e => {setSize(+e.target.value);localStorage.setItem("gallerySize",e.target.value)}} />
+            </Field>
             <Field label={t("preview.thumbMode")}><Select aria-label={t("preview.thumbMode")} value={thumbMode} onChange={(e) => setThumbMode(e.target.value as ThumbnailMode)}>
               <option value="auto">{t("preview.auto")}</option>
               <option value="model">{t("preview.model")}</option>
@@ -231,7 +269,7 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
             <div className="empty">{app.project.items === 0 ? t("clothing.emptyProject") : t("clothing.empty")}</div>
           ) : layout === "gallery" ? (
             <ClothingGallery total={rows.total} get={rows.get} selected={selected}
-              select={setSelected} open={open} contextMenu={contextMenu}
+              size={size} batch={batch} toggle={toggle} select={id => {choose([]); setSelected(id)}} open={open} contextMenu={contextMenu}
               mode={thumbMode} />
           ) : (
             <VirtualList
@@ -249,7 +287,7 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
                     tabIndex={0}
                     aria-pressed={selected === r.id}
                     title="Ctrl + Click · Tags"
-                    onClick={e => {if(e.ctrlKey)choose(list=>list.includes(r.id)?list.filter(x=>x!==r.id):list.length<500?[...list,r.id]:list);else {choose([]);setSelected(r.id)}}}
+                    onClick={e => {if(e.ctrlKey)toggle(r.id);else {choose([]);setSelected(r.id)}}}
                     onDoubleClick={() => open(r.id)}
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(r.id); } }}
                     onContextMenu={(e) => void contextMenu(e, r.id)}
