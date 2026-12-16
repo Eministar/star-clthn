@@ -3,7 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 
@@ -44,6 +44,12 @@ try {
   await page.reload();
   await btn("Outfit Studio").click();
   const [resource] = await invoke("list_sources");
+  if (resource.manifestKind !== "none") {
+    const zip = { project: project.id, sources: [resource.id], path: join(dir, "test.zip") };
+    const count = await invoke("export_resources", zip);
+    assert.equal(count, resource.files + 1);
+    await assert.rejects(invoke("export_resources", zip));
+  }
   const items = page.locator(".page button").filter({ hasText: resource.resourceName });
   await items.nth(0).click();
   await items.nth(1).click();
@@ -119,30 +125,40 @@ try {
       (b) => /Apply to Studio|Ins Studio/.test(b.innerText) && !b.disabled,
     ),
   );
-  await page.evaluate(async (t) => {
-    const canvas = document.querySelector("canvas[width='" + t.width + "'][height='" + t.height + "']");
-    const blob = await new Promise((r) => canvas.toBlob(r));
-    await window.__TAURI_INTERNALS__.invoke("studio_composite", {
-      index: t.index,
-      name: t.name,
-      original: t.contentHash,
-      png: Array.from(new Uint8Array(await blob.arrayBuffer())),
-      options: {
-        profile: "balanced",
-        format: null,
-        maxEdge: null,
-        powerOfTwo: true,
-        mipmaps: true,
-        recompressDds: false,
-        usage: 20,
-      },
-    });
-  }, t);
+  const apply = () =>
+    page.evaluate(async (t) => {
+      const canvas = document.querySelector("canvas[width='" + t.width + "'][height='" + t.height + "']");
+      const blob = await new Promise((r) => canvas.toBlob(r));
+      await window.__TAURI_INTERNALS__.invoke("studio_composite", {
+        index: t.index,
+        name: t.name,
+        original: t.contentHash,
+        png: Array.from(new Uint8Array(await blob.arrayBuffer())),
+        options: {
+          profile: "balanced",
+          format: null,
+          maxEdge: null,
+          powerOfTwo: true,
+          mipmaps: true,
+          recompressDds: false,
+          usage: 20,
+        },
+      });
+    }, t);
+  await apply();
   const after = await invoke("studio_info");
   assert(after.dirty);
   assert.notEqual(after.textures[0].contentHash, t.contentHash);
   assert.equal(await invoke("studio_undo"), true);
   assert.deepEqual((await invoke("studio_info")).textures, before.textures);
+  await apply();
+  const copy = join(dir, basename(before.path));
+  const wrong = copy.replace("^feet_diff_", "^teef_diff_");
+  await assert.rejects(invoke("studio_save", { path: wrong }));
+  await assert.rejects(readFile(wrong), { code: "ENOENT" });
+  await invoke("studio_save", { path: copy });
+  const reopened = await invoke("studio_open", { path: copy });
+  assert.equal(reopened.textures[0].contentHash, after.textures[0].contentHash);
   assert.deepEqual(await snapshot(), initial);
   assert.deepEqual(errors, []);
   console.log("Outfit and layer round-trip passed.");

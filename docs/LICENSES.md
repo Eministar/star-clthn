@@ -61,3 +61,7 @@ Alle Abhängigkeiten sind Open Source unter permissiven Lizenzen. Es werden kein
 ## v0.3.0-rc.1
 
 Keine neuen Laufzeitabhängigkeiten. Die Zeichenfläche nutzt Canvas 2D und lokal installierte Schriften. Der Build enthält keine GTA-Modelle, Spielarchive, kopierten Testdateien oder Schriften.
+
+## Entwicklungsbranch nach RC1
+
+Der ZIP-Export verwendet zip 9.9.0 (MIT) und tempfile (MIT oder Apache-2.0) als Laufzeitabhängigkeiten.

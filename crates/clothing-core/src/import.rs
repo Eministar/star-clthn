@@ -256,10 +256,14 @@ fn process_file(root: &Path, path: &Path, size: i64, mtime: i64) -> Processed {
 }
 
 fn upsert_source(conn: &Connection, s: &DiscoveredSource) -> Result<i64> {
+    let mut manifest_hash = None;
     let (kind, json) = match &s.manifest {
         Some((path, legacy)) => {
             let text = std::fs::read(path)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .map(|b| {
+                    manifest_hash = Some(blake3::hash(&b).to_hex().to_string());
+                    String::from_utf8_lossy(&b).into_owned()
+                })
                 .unwrap_or_default();
             let m = fxmanifest::parse(&text, *legacy);
             (
@@ -285,6 +289,12 @@ fn upsert_source(conn: &Connection, s: &DiscoveredSource) -> Result<i64> {
         ],
         |r| r.get(0),
     )?;
+    let key = format!("archive.manifest.{id}");
+    if let Some(hash) = manifest_hash {
+        conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",params![key,hash])?;
+    } else {
+        conn.execute("DELETE FROM meta WHERE key=?", [key])?;
+    }
     Ok(id)
 }
 

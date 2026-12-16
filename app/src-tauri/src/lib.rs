@@ -601,6 +601,14 @@ async fn list_items(
 }
 
 #[tauri::command]
+async fn export_resources(s: State<'_,AppState>,project:String,sources:Vec<i64>,path:String)->Res<usize>{
+ let p=map(s.engine.current())?;
+ preview::preview_task(move||{
+ if p.manifest().id!=project{return Err(clothing_core::CoreError::Invalid("Project changed".into()))}
+ clothing_core::archive::export(&p,&sources,std::path::Path::new(&path))
+ }).await
+}
+#[tauri::command]
 async fn resource_groups(s:State<'_,AppState>,source:i64)->Res<Value>{
  let p=map(s.engine.current())?;
  json(clothing_core::catalog::resource_groups(&map(p.conn())?,source))
@@ -922,7 +930,7 @@ pub fn run() {
             list_jobs,
             cancel_job,
             list_items,
-            resource_groups, get_annotation, save_annotations,
+            export_resources, resource_groups, get_annotation, save_annotations,
             list_outfits, write_outfit, export_outfit,
             get_item,
             set_item_label,

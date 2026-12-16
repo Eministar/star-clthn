@@ -3,6 +3,7 @@
 //! All business logic lives here. The desktop UI (Tauri) and the planned MCP
 //! server are thin adapters over [`engine::Engine`]; nothing is implemented twice.
 
+pub mod archive;
 pub mod catalog;
 pub mod db;
 pub mod engine;

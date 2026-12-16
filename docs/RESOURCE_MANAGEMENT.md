@@ -5,3 +5,9 @@ In Kleidung oder 3D-Vorschau „Resource Explorer“ öffnen. Der Pfeil neben de
 YDD und YTD zählen zugeordnete Dateien. Die Größe umfasst alle zugeordneten Dateien der Gruppe. Das Warnsymbol zählt Kleidungsstücke mit mindestens einem indexierten Befund. Der Wert der Resource schließt auch Dateien ohne Zuordnung ein. Eine erneute Validierung aktualisiert die Befunde.
 
 Dieser Explorer ist lesend. Verschieben, Aufteilen und die automatische Anpassung von Metadaten sind hier noch nicht verfügbar. Für die bestehende Zusammenführung im Builder nur Kopien verwenden und das Mapping vor einer Übernahme prüfen.
+
+## ZIP im Entwicklungsbranch nach RC1
+
+Resources mit Manifest neu importieren, damit der Index auch dessen BLAKE3-Prüfsumme enthält. Im Resource Explorer die gewünschten Resources anhaken und ZIP auswählen. Jede Resource erhält ihren eigenen Unterordner im Archiv. Die Filter der Galerie beschränken den Export nicht.
+
+Der Export unterstützt reine Clothing-Resources mit fxmanifest.lua oder __resource.lua sowie YDD, YTD, YLD, YMT und META. Er speichert die vorhandenen Bytes ohne erneute Kompression. Zusätzliche Skripte und nicht indexierte Dateien blockieren den Vorgang. Quelldateien bleiben unverändert. Bereits erfasste kritische Befunde und Fehler, abweichende Hashes, fehlende Dateien und doppelte Resource-Namen führen zum Abbruch. Die temporäre Datei wird erst nach Abschluss als neues ZIP bereitgestellt. Vor dem Export eine aktuelle Validierung ausführen. Die Prüfung ersetzt keinen Start in FiveM.

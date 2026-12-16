@@ -610,6 +610,13 @@ fn item_filter(a: &Value) -> ItemFilter {
     }
 }
 
+fn t_export_resources(ctx:&CallCtx,a:&Value)->R{
+ let p=ctx.server.engine.current().map_err(err)?;
+ let ids:Vec<i64>=serde_json::from_value(a["resources"].clone()).map_err(|e|e.to_string())?;
+ let out=check_path(ctx,req_str(a,"outputPath")?)?;
+ let count=clothing_core::archive::export(&p,&ids,&out).map_err(err)?;
+ ok(json!({"written":out,"files":count}))
+}
 fn t_groups(ctx:&CallCtx,a:&Value)->R{
  let c=ctx.server.engine.current().map_err(err)?.conn().map_err(err)?;
  let groups=clothing_core::catalog::resource_groups(&c,a_i64(a,"resourceId").ok_or("resourceId")?).map_err(err)?;
@@ -1717,6 +1724,7 @@ pub fn all() -> Vec<ToolDef> {
         def("list_outfits","Outfits",Read,true,false,"Gespeicherte Kombinationen. Null markiert veränderte Teile.",none(),t_outfits),
         def("preview_outfit","Outfit prüfen",Read,true,false,"Kombination aus Item- und YTD-Datei-IDs prüfen.",obj(json!({"name":s("Name"),"picks":arr("Teile",obj(json!({"itemId":int("Item",1,i64::MAX),"variantId":int("YTD",1,i64::MAX)}),&["itemId"]),32)}),&["name","picks"]),t_plan_outfit),
         def("create_outfit","Outfit speichern",Edit,false,true,"Geprüftes Outfit speichern.",apply_props(),t_save_outfit),
+        def("export_resources_zip","Resource-ZIP",Edit,false,false,"Vollständig indexierte Clothing-Resources als neues ZIP speichern, ohne Überschreiben.",obj(json!({"resources":arr("Resource-IDs",int("Resource",1,i64::MAX),256),"outputPath":s("Absoluter ZIP-Pfad")}),&["resources","outputPath"]),t_export_resources),
         def("resource_groups","Resource Explorer",Read,true,false,"Collections und Kategorien mit YDD/YTD-Zahlen, Größe und Problemfällen.",obj(props([("resourceId",int("Resource",1,i64::MAX))].into_iter().chain(paging_props()).collect()),&["resourceId"]),t_groups),
         def("list_clothing", "Kleidung auflisten", Read, true, false, "Kleidungsstücke mit Filtern und Seiten (höchstens 200 je Aufruf).", obj(props(item_filter_props()), &[]), t_list_clothing),
         def("search_clothing", "Kleidung suchen", Read, true, false, "Volltextsuche über Kleidungsstücke (Name, Nummer, Sammlung, Anzeigename).", obj(props(item_filter_props()), &["search"]), t_list_clothing),

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Statische Schnittlinien zwischen YDD-Modellen mit JSON-Bericht, Materialtests im Einzelmodell.
+- Resource Explorer mit Gruppierung, Filterung, Sortierung und geprüftem ZIP-Export für reine Clothing-Resources.
+- MCP für Geometrieanalyse, Gruppierung und ZIP-Export.
+
 ## v0.3.0-rc.1
 
 **Vorabversion für Tests mit Kopien.** Keine bestätigte FiveM-Kompatibilität. Die Kombination zeigt die Kleidungsmodelle ohne Freemode-Körper. Posen, Clipping-Prüfung, der neue Resource Explorer und die zusätzlichen Sync- und Git-Funktionen sind noch offen.

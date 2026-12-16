@@ -1,7 +1,16 @@
-import { Button, Popover, PopoverTrigger, PopoverSurface, Spinner } from "@fluentui/react-components";
+import { save } from "@tauri-apps/plugin-dialog";
+import {
+  Button,
+  Checkbox,
+  Popover,
+  PopoverTrigger,
+  PopoverSurface,
+  Spinner,
+} from "@fluentui/react-components";
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { api, errorMessage, SourceRow, formatBytes } from "../api";
+import { useI18n } from "../i18n";
 import { useApp } from "../state";
 
 type Group = {
@@ -83,11 +92,36 @@ function Branch({ source, pick }: { source: SourceRow; pick: (p: Path) => void }
 export function Resources({ pick }: { pick: (path?: Path) => void }) {
   const app = useApp();
   const [open, toggle] = useState(false);
+  const [selected, choose] = useState<number[]>([]);
+  const [busy, working] = useState(false);
+  const { lang } = useI18n();
+  const de = lang === "de";
+  async function archive() {
+    working(true);
+    try {
+      const path = await save({
+        defaultPath: "resources.zip",
+        filters: [{ name: "ZIP", extensions: ["zip"] }],
+      });
+      if (!path) return;
+      const count = await invoke<number>("export_resources", {
+        project: app.project!.id,
+        sources: selected,
+        path,
+      });
+      app.notify("success", de ? count + " Dateien exportiert" : count + " files exported", path);
+    } catch (e) {
+      app.notify("error", errorMessage(e));
+    } finally {
+      working(false);
+    }
+  }
   const [sources, load] = useState<SourceRow[]>();
   useEffect(() => {
     if (!open) return;
     let live = true;
     load(undefined);
+    choose([]);
     api
       .listSources()
       .then((s) => {
@@ -116,7 +150,33 @@ export function Resources({ pick }: { pick: (path?: Path) => void }) {
         <Button size="small" onClick={() => select()}>
           / {app.project?.name}
         </Button>
-        {sources ? sources.map((s) => <Branch source={s} key={s.id} pick={select} />) : <Spinner />}
+        <Button size="small" disabled={!selected.length || busy} onClick={archive}>
+          {busy ? "…" : "ZIP (" + selected.length + ")"}
+        </Button>
+        <div className="muted">
+          {de
+            ? "ZIP umfasst die angehakten Resources vollständig. Nur indexierte Clothing-Dateien und Manifest."
+            : "ZIP includes entire checked resources. Indexed clothing files and manifest only."}
+        </div>
+        {sources ? (
+          sources.map((s) => (
+            <div style={{ display: "flex", gap: 6, alignItems: "start" }} key={s.id}>
+              <Checkbox
+                aria-label={"ZIP " + s.resourceName}
+                checked={selected.includes(s.id)}
+                disabled={
+                  busy || s.manifestKind === "none" || (!selected.includes(s.id) && selected.length >= 256)
+                }
+                onChange={() =>
+                  choose((prev) => (prev.includes(s.id) ? prev.filter((i) => i !== s.id) : [...prev, s.id]))
+                }
+              />
+              <Branch source={s} pick={select} />
+            </div>
+          ))
+        ) : (
+          <Spinner />
+        )}
       </PopoverSurface>
     </Popover>
   );

@@ -36,7 +36,7 @@ pub(crate) async fn open_clothing_preview(
     Ok(())
 }
 
-async fn preview_task<T: Send + 'static>(
+pub(super) async fn preview_task<T: Send + 'static>(
     task: impl FnOnce() -> clothing_core::Result<T> + Send + 'static,
 ) -> Res<T> {
     static WORKERS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
