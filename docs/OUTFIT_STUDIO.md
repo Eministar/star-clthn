@@ -16,7 +16,7 @@ Text, Rechteck, Ellipse und PNG-, JPEG- oder WebP-Bilder hinzufügen. Die gewäh
 
 ## Windows-Test
 
-Debug-Build mit eigenem STAR_TEST_DATA_DIR, WEBVIEW2_USER_DATA_FOLDER und WebView2-Debug-Port 9331 starten. STAR_PREVIEW_SAMPLES auf eine Kopie mit stream, genau einem weiblichen feet_000 und teef_000 derselben Collection samt YTDs setzen. In app den Befehl `node tests/outfit-layers.mjs` ausführen. Der Test prüft Auswahl und getrennte Varianten im gespeicherten Outfit, zwei Ebenen mit erneutem Laden, Übergabe des Canvas an das Studio über Tauri, Undo und unveränderte Quelldateien. Er prüft keine Ingame-Darstellung und keinen produktiven Schreibvorgang.
+Debug-Build mit eigenem STAR_TEST_DATA_DIR, WEBVIEW2_USER_DATA_FOLDER und WebView2-Debug-Port 9331 starten. STAR_PREVIEW_SAMPLES auf eine Kopie mit stream, genau einem weiblichen feet_000 und teef_000 derselben Collection samt YTDs setzen. In app den Befehl `node tests/outfit-layers.mjs` ausführen. Der Test prüft Auswahl und getrennte Varianten im gespeicherten Outfit, zwei Ebenen mit erneutem Laden, Übergabe des Canvas an das Studio über Tauri, Undo und unveränderte Quelldateien. Im Entwicklungsbranch prüft er zusätzlich den ZIP-Export bei vorhandenem Manifest, die abgewiesene Speicherung der Schuhtextur als Kette sowie das Speichern und Wiederöffnen einer separaten Schuh-YTD. Er prüft keine Ingame-Darstellung und keinen produktiven Schreibvorgang.
 
 ## Organisation
 

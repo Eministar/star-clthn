@@ -266,3 +266,5 @@ get_clothing liefert annotation mit revision, tags, favorite, notes und descript
 Im Entwicklungsbranch nach RC1 nimmt analyze_clipping ein Array ids mit 2 bis 16 unterschiedlichen YDD-Datei-IDs entgegen. hits enthält Indizes in models und Schnittsegmente in GTA-Koordinaten. Bei truncated ist der Bericht unvollständig. Die Analyse wertet keine Körper oder Posen aus.
 
 resource_groups liefert im Entwicklungsbranch die gruppierten Katalogdaten einer resourceId mit offset und limit. Für list_clothing und search_clothing lassen sich resourceId, collection (exakter Wert), gender, kind und slot kombinieren. order akzeptiert name, index oder textures.
+
+export_resources_zip benötigt Edit, resources mit 1–256 Resource-IDs und outputPath als erlaubten absoluten Pfad zu einer neuen ZIP-Datei. Der Export folgt denselben [Einschränkungen](RESOURCE_MANAGEMENT.md) wie die Oberfläche.

@@ -280,3 +280,38 @@ fn single_file_import_and_cancel() {
     assert_eq!(items.total, 1);
     assert_eq!(items.rows[0].slot_code, "uppr");
 }
+
+#[test]
+fn export_complete_resources_without_overwrite_or_stale_assets() {
+    use clothing_core::archive::export;
+    use std::io::Read;
+    let tmp=tempfile::tempdir().unwrap();
+    let pack=tmp.path().join("test_pack");
+    let manifest=pack.join("fxmanifest.lua");
+    write(&manifest,b"fx_version 'cerulean'");
+    let rel="stream/mp_f_freemode_01_demo^feet_000_u.ydd";
+    let model=pack.join(rel);
+    let bytes=ydd();
+    write(&model,&bytes);
+    let project=Project::create(tmp.path(),"project").unwrap();
+    import::import_paths(&project,std::slice::from_ref(&pack),1,&JobCtx::detached()).unwrap();
+    let ids=[catalog::list_sources(&project.conn().unwrap()).unwrap()[0].id];
+    let out=tmp.path().join("pack.zip");
+    assert_eq!(export(&project,&ids,&out).unwrap(),2);
+    assert!(export(&project,&ids,&out).is_err());
+    let mut zip=zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
+    let mut actual=vec![];
+    zip.by_name(&format!("test_pack/{rel}")).unwrap().read_to_end(&mut actual).unwrap();
+    assert_eq!(actual,bytes);
+    let next=tmp.path().join("next.zip");
+    write(&model,b"changed");
+    assert!(export(&project,&ids,&next).is_err());
+    assert!(!next.exists());
+    write(&model,&bytes);
+    write(&manifest,b"changed");
+    assert!(export(&project,&ids,&next).is_err());
+    write(&manifest,b"fx_version 'cerulean'");
+    write(&pack.join("private.txt"),b"ignore");
+    assert!(export(&project,&ids,&next).is_err());
+    assert!(!next.exists());
+}

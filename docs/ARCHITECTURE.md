@@ -102,3 +102,7 @@ Ein früherer Lauf zeigte 520 s für die Analyse (korrelierte Unterabfrage in de
 ## v0.3.0-rc.1
 
 Im Core speichern outfits und organization zusätzliche Tabellen beim ersten Schreibzugriff. Bestehende Tabellen bleiben unangetastet. Änderungen prüfen Revisionen. Die UI speichert Ebenen in IndexedDB und übergibt das gerasterte PNG an texstudio. Dessen Prüfung vergleicht Index, Namen, Maße und Inhalt vor dem Ersetzen. OutfitScene nutzt den WebGL-Viewer mit getrennten Materialgruppen pro Datei.
+
+## Entwicklungsbranch nach RC1
+
+preview/clipping prüft statische Geometrie in GTA-Koordinaten. Der Resource Explorer gruppiert zuerst pro Kleidungsstück und anschließend pro Collection und Slot. archive gleicht den tatsächlichen Verzeichnisinhalt mit dem SQLite-Index ab und prüft beim Schreiben des ZIP-Archivs die Hashes. Die Manifest-Prüfsumme liegt in meta. Bereits vorhandene Projekte benötigen hierfür einen erneuten Import.

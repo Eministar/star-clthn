@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+zip = { version = "9.9.0", default-features = false }
+tempfile.workspace = true
 gta-formats.workspace = true
 texture-tools.workspace = true
 rage-formats = { version = "0.5.2", default-features = false }
@@ -26,5 +28,4 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 notify = { version = "8", default-features = false, features = ["macos_kqueue"] }
 
 [dev-dependencies]
-tempfile.workspace = true
 rage-formats = { version = "0.5.2", default-features = false, features = ["test-support"] }
