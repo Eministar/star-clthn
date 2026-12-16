@@ -167,3 +167,11 @@ pub(crate) async fn save_preview_png(path: String, png: Vec<u8>) -> Res<()> {
     })
     .await
 }
+
+#[tauri::command]
+pub(crate) async fn static_crossings(s:State<'_,AppState>,ids:Vec<i64>,path:Option<String>)->Res<clothing_core::preview::clipping::Report>{
+ let engine=s.engine.clone();
+ let report=preview_task(move||engine.static_crossings(&ids)).await?;
+ if let Some(path)=path{super::write_json_new(path,&report)?;}
+ Ok(report)
+}

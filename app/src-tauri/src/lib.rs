@@ -626,6 +626,9 @@ async fn write_outfit(s:State<'_,AppState>,project:String,id:Option<String>,revi
 async fn export_outfit(s:State<'_,AppState>,path:String,name:String,picks:Vec<clothing_core::outfits::Pick>)->Res<()>{
  let p=map(s.engine.current())?;
  let doc=map(clothing_core::outfits::preview(&p,&name,&picks))?;
+ write_json_new(path,&doc)
+}
+fn write_json_new(path:String,doc:&impl Serialize)->Res<()>{
  let target=std::path::Path::new(&path);
  if !target.extension().is_some_and(|x|x.eq_ignore_ascii_case("json")){return map(Err(clothing_core::CoreError::Invalid("JSON only".into())))}
  use std::io::Write;
@@ -934,6 +937,7 @@ pub fn run() {
             preview::open_clothing_preview,
             preview::clothing_model_info,
             preview::clothing_model_geometry,
+            preview::static_crossings,
             preview::clothing_model_textures,
             preview::clothing_thumbnail,
             preview::regenerate_thumbnails,

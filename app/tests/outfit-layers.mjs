@@ -62,19 +62,35 @@ try {
       ),
     );
   }
+  await btn("Clipping").click();
+  const report = page.getByTestId("crossings");
+  await report.waitFor();
+  assert.match(await report.innerText(), /0 (Schnittlinien|crossings)/);
+  assert.match(await report.innerText(), /[1-9]\d* (Dreiecke|triangles)/);
   await btn(/^(3D Preview|3D-Vorschau)$/).click();
   await page.getByRole("searchbox").fill("feet_000");
   await page.waitForFunction(() => document.querySelectorAll(".gallery-open").length === 1);
   await page.locator(".gallery-open").dblclick();
   await btn("☆ Tags").click();
-  const dialog=page.getByRole("dialog");
+  const dialog = page.getByRole("dialog");
   await dialog.getByPlaceholder("FIB, Police").fill("FIB, Police");
   await dialog.getByText(/^(Favorit|Favorite)$/).click();
-  await dialog.getByRole("button",{name:/^(Speichern|Save)$/}).click();
-  await dialog.waitFor({state:"hidden"});
-  const found=await invoke("list_items",{filter:{search:"tag:FIB favorite:true"},offset:0,limit:10});
-  assert.equal(found.total,1);
-  assert.equal(found.rows[0].slotCode,"feet");
+  await dialog.getByRole("button", { name: /^(Speichern|Save)$/ }).click();
+  await dialog.waitFor({ state: "hidden" });
+  const found = await invoke("list_items", {
+    filter: { search: "tag:FIB favorite:true" },
+    offset: 0,
+    limit: 10,
+  });
+  assert.equal(found.total, 1);
+  assert.equal(found.rows[0].slotCode, "feet");
+  await btn(/Rendering (und Materialien|and materials)/).click();
+  await page.getByText(/Materialtest ·|Material test ·/).click();
+  const hideMaterial=page.getByText(/^(Material ausblenden|Hide material)$/);
+  await hideMaterial.click();
+  await page.getByText("Original",{exact:true}).click();
+  await btn(/^(Alle zurücksetzen|Reset all)$/).click();
+  await page.keyboard.press("Escape");
   await page.locator(".preview-edit-actions button").first().click();
   await btn(/^(Layer editor|Ebeneneditor)$/).click();
   await page.locator(".model-canvas canvas").waitFor();

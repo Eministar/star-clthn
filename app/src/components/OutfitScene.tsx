@@ -1,3 +1,5 @@
+import * as THREE from "three";
+import { invoke } from "@tauri-apps/api/core";
 import { Button, Checkbox, Slider } from "@fluentui/react-components";
 import { save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
@@ -6,6 +8,12 @@ import { api, errorMessage, PreviewGeometry } from "../api";
 import type { Part } from "../pages/Outfits";
 import { useI18n } from "../i18n";
 
+type Crossings = {
+  models: string[];
+  triangles: number;
+  hits: { parts: [number, number]; segment: [number[], number[]] }[];
+  truncated: boolean;
+};
 export default function OutfitScene({ parts }: { parts: Part[] }) {
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<ReturnType<typeof createViewer> | null>(null);
@@ -14,6 +22,60 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
   const [light, setLight] = useState(100);
   const [bg, setBg] = useState("#242932");
   const [ortho, setOrtho] = useState(false);
+  const [analysis, show] = useState<Crossings>();
+  const [checking, check] = useState(false);
+  const request = useRef(0);
+  const visible = parts.filter((p) => !p.hidden);
+  async function analyze(exportFile = false) {
+    const ticket = ++request.current;
+    check(true);
+    try {
+      const path = exportFile
+        ? await save({ defaultPath: "clipping.json", filters: [{ name: "JSON", extensions: ["json"] }] })
+        : null;
+      if ((exportFile && !path) || request.current !== ticket) return;
+      const r = await invoke<Crossings>("static_crossings", {
+        ids: visible.map((p) => p.detail.drawables[0].id),
+        path,
+      });
+      if (request.current === ticket) show(r);
+    } catch (e) {
+      if (request.current === ticket) setError(errorMessage(e));
+    } finally {
+      if (request.current === ticket) check(false);
+    }
+  }
+  useEffect(() => {
+    const v = viewer.current;
+    if (!v || !analysis?.hits.length) return;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(
+        analysis.hits.flatMap((hit) => hit.segment.flat()),
+        3,
+      ),
+    );
+    const lines = new THREE.LineSegments(
+      geometry,
+      new THREE.LineBasicMaterial({
+        color: 0xff3344,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+      }),
+    );
+    lines.rotation.x = -Math.PI / 2;
+    lines.renderOrder = 10000;
+    v.group.add(lines);
+    v.refresh();
+    return () => {
+      v.group.remove(lines);
+      lines.geometry.dispose();
+      lines.material.dispose();
+      v.refresh();
+    };
+  }, [analysis]);
   const [wire, setWire] = useState(false);
   const { lang } = useI18n();
   const de = lang === "de";
@@ -25,6 +87,7 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
       setError(errorMessage(e));
     }
     return () => {
+      request.current++;
       viewer.current?.dispose();
       viewer.current = null;
     };
@@ -37,6 +100,9 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
     if (!v) return;
     let live = true;
     const clean: (() => void)[] = [];
+    request.current++;
+    show(undefined);
+    check(false);
     setReady(false);
     setError("");
     v.clear();
@@ -121,6 +187,24 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
           borderRadius: 6,
         }}
       />
+      {analysis && (
+        <div role="status" data-testid="crossings">
+          {analysis.truncated ? (de ? "Teilergebnis · " : "Partial · ") : ""}
+          {analysis.hits.length} {de ? "Schnittlinien" : "crossings"} · {analysis.triangles}{" "}
+          {de ? "Dreiecke" : "triangles"}
+          <div className="muted">
+            {de
+              ? "Statische Geometrie ohne Körper. Sichtbare Fehler im Spiel separat prüfen."
+              : "Static geometry without body. Verify visual defects in game."}
+          </div>
+          <Button size="small" disabled={checking} onClick={() => analyze(true)}>
+            JSON
+          </Button>
+          <Button size="small" disabled={checking} onClick={() => show(undefined)}>
+            ×
+          </Button>
+        </div>
+      )}
       {error && (
         <div role="alert" style={{ maxHeight: 80, overflow: "auto" }}>
           {error}
@@ -134,6 +218,13 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
         ))}
         <Button size="small" disabled={!ready} onClick={screenshot}>
           PNG
+        </Button>
+        <Button
+          size="small"
+          disabled={checking || !ready || visible.length < 2 || visible.length > 16}
+          onClick={() => analyze()}
+        >
+          {checking ? "…" : "Clipping"}
         </Button>
         <Checkbox label="Ortho" checked={ortho} onChange={() => setOrtho(!ortho)} />
         <Checkbox label="Wireframe" checked={wire} onChange={() => setWire(!wire)} />

@@ -8,3 +8,7 @@ Status offen. Für alle Schritte Kopien und einen separaten Testserver verwenden
 4. Bearbeitete Kopie in FiveM laden. Alle Kombinationen der beiden Slots im Stand und in Bewegung kontrollieren. Auf fehlende Materialien und vertauschte Texturen achten.
 5. Mit jeweils frischer Kopie für Auto-Fix, Variantenwechsel, Merge und Synchronisierung wiederholen. Die geplanten Änderungen, YMT-Referenzen und Collection-IDs mit dem Ergebnis vergleichen. Bei Abweichung Test abbrechen, Protokoll und betroffene Dateien sichern.
 6. Sicherung zurückspielen und Dateihashes sowie Darstellung erneut prüfen. Server-Build, Client-Build und Testergebnis dokumentieren.
+
+## Bereits lokal geprüft
+
+Mit dem Core aus Tag v0.2.9 wurde ein Wegwerfprojekt mit sechs kopierten Dateien, Anzeigenamen, deutscher Sprache und dunklem Design angelegt. Der RC1-Debug-Build hat das Projekt mit derselben ID und den gespeicherten Werten geöffnet. Nach dem Speichern von Outfit und Favorit und erneutem Öffnen waren die alten und neuen Daten vorhanden. Der signierte Installer und die Darstellung im Spiel wurden damit nicht getestet.

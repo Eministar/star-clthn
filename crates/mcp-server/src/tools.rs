@@ -1580,6 +1580,11 @@ fn t_preview_undo(ctx: &CallCtx, a: &Value) -> R {
 fn t_apply_plan(ctx: &CallCtx, a: &Value) -> R {
     apply_kinds(ctx, a, &[])
 }
+fn t_crossings(ctx:&CallCtx,a:&Value)->R{
+ let ids:Vec<i64>=serde_json::from_value(a["ids"].clone()).map_err(|e|e.to_string())?;
+ let report=ctx.server.engine.static_crossings(&ids).map_err(err)?;
+ ok(json!(report))
+}
 fn t_outfits(ctx:&CallCtx,_:&Value)->R{
  let p=ctx.server.engine.current().map_err(err)?;
  ok(json!({"outfits":clothing_core::outfits::list(&p).map_err(err)?}))
@@ -1696,6 +1701,7 @@ pub fn all() -> Vec<ToolDef> {
             let settings=ctx.server.engine.settings();
             ok(json!({"installed":clothing_core::settings::gta_installation(settings.gta_dir.as_deref()).is_some(),"archiveRendering":false}))
         }),
+        def("analyze_clipping","Statische Schnittlinien",Read,true,false,"Prüft 2 bis 16 YDD-Datei-IDs in Originalposition. Geometrische Schnitte sind keine bestätigten Darstellungsfehler.",obj(json!({"ids":arr("YDD IDs",int("ID",1,i64::MAX),16)}),&["ids"]),t_crossings),
         def("list_outfits","Outfits",Read,true,false,"Gespeicherte Kombinationen. Null markiert veränderte Teile.",none(),t_outfits),
         def("preview_outfit","Outfit prüfen",Read,true,false,"Kombination aus Item- und YTD-Datei-IDs prüfen.",obj(json!({"name":s("Name"),"picks":arr("Teile",obj(json!({"itemId":int("Item",1,i64::MAX),"variantId":int("YTD",1,i64::MAX)}),&["itemId"]),32)}),&["name","picks"]),t_plan_outfit),
         def("create_outfit","Outfit speichern",Edit,false,true,"Geprüftes Outfit speichern.",apply_props(),t_save_outfit),
