@@ -436,6 +436,10 @@ async fn studio_add(s: State<'_, AppState>, files: Vec<String>, options: EncOpts
 }
 
 #[tauri::command]
+async fn studio_composite(s:State<'_,AppState>,index:usize,name:String,original:String,png:Vec<u8>,options:EncOpts)->Res<Value>{
+    json(s.engine.studio_composite(index,&name,&original,&png,&options))
+}
+#[tauri::command]
 async fn studio_replace(
     s: State<'_, AppState>,
     index: usize,
@@ -801,6 +805,10 @@ pub fn run() {
         std::process::exit(mcp_server::run_cli(&args));
     }
     let paths = AppPaths::default_location();
+    #[cfg(debug_assertions)]
+    let paths = std::env::var_os("STAR_TEST_DATA_DIR")
+        .map(AppPaths::at)
+        .unwrap_or(paths);
     let _guard = init_logging(&paths);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting");
     let engine = Arc::new(Engine::new(paths));
@@ -919,6 +927,7 @@ pub fn run() {
             preview::regenerate_thumbnails,
             preview::save_preview_png,
             studio_add,
+            studio_composite,
             studio_replace,
             studio_recompress,
             studio_rename,

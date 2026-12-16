@@ -370,6 +370,10 @@ impl Engine {
         self.with_studio(|s| s.add_images(&files, opts))
     }
 
+    pub fn studio_composite(&self,index:usize,name:&str,original:&str,png:&[u8],opts:&texture_tools::EncodeOptions)->Result<texture_tools::EncodeReport>{
+        self.with_studio(|s|s.composite(index,name,original,png,opts))
+    }
+
     pub fn studio_replace(
         &self,
         index: usize,

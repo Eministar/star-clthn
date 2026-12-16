@@ -224,7 +224,8 @@ export function applyMaterials(runtime: ReturnType<typeof createViewer>, maps: P
   };
 }
 
-export default function ModelViewer({ files, variant, name, thumbnails, popoverMount }: {
+export default function ModelViewer({ files, variant, name, thumbnails, popoverMount, overlay }: {
+  overlay?: {name:string; image:string};
   files: FileRow[]; variant?: number; name: string; thumbnails: ReactNode;
   popoverMount?: HTMLElement | null;
 }) {
@@ -273,8 +274,16 @@ export default function ModelViewer({ files, variant, name, thumbnails, popoverM
     const runtime = viewer.current;
     if (!runtime || !geometry?.value) return;
     setMapError(false);
-    return applyMaterials(runtime, maps?.value, textured, normal, specular, () => setMapError(true));
-  }, [geometry?.value, maps?.value, textured, normal, specular]);
+    let bound = maps?.value;
+    if (bound && overlay) {
+      const images = {...bound.images};
+      const targets = bound.materials.filter(m=>m.externalDiffuse===overlay.name && m.diffuse);
+      if(!targets.length)setMapError(true);
+      for(const m of targets)images[m.diffuse!]=overlay.image;
+      bound={...bound,images};
+    }
+    return applyMaterials(runtime, bound, textured, normal, specular, () => setMapError(true));
+  }, [geometry?.value, maps?.value, textured, normal, specular, overlay?.image, overlay?.name]);
   useEffect(() => {
     const runtime = viewer.current;
     if (!runtime) return;

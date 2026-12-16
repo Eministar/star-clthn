@@ -71,6 +71,7 @@ fn ytd_err(e: gta_formats::ytd::YtdError) -> CoreError {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StudioTexture {
+    pub content_hash: String,
     pub index: usize,
     pub name: String,
     pub width: u16,
@@ -125,6 +126,7 @@ pub fn hints(t: &TextureData) -> Vec<String> {
 
 fn describe(i: usize, t: &TextureData) -> StudioTexture {
     StudioTexture {
+        content_hash: blake3::hash(&t.data).to_hex().to_string(),
         index: i,
         name: t.name.clone(),
         width: t.width,
@@ -303,6 +305,26 @@ impl Studio {
         self.checkpoint();
         self.dict.textures[index] = t;
         Ok(r)
+    }
+
+    pub fn composite(&mut self, index:usize, name:&str, original:&str, png:&[u8], opts:&EncodeOptions)->Result<EncodeReport>{
+        let old=self.texture(index)?;
+        if old.name!=name || blake3::hash(&old.data).to_hex().as_str()!=original {
+            return Err(CoreError::Invalid("Textur wurde zwischenzeitlich verändert".into()));
+        }
+        let dimensions=(u32::from(old.width),u32::from(old.height));
+        if png.len()>96*1024*1024 || dimensions.0.max(dimensions.1)>4096 ||
+            image::ImageReader::with_format(std::io::Cursor::new(png),image::ImageFormat::Png).into_dimensions().ok()!=Some(dimensions){
+            return Err(CoreError::Invalid("Ungültige PNG-Größe".into()));
+        }
+        let img=image::load_from_memory_with_format(png,image::ImageFormat::Png).map_err(|e|CoreError::Invalid(e.to_string()))?.into_rgba8();
+        let options=EncodeOptions{usage:old.usage(),..opts.clone()};
+        let (mut t,report)=texture_tools::encode(&img,name,&options).map_err(tex_err)?;
+        t.name_bytes=old.name_bytes.clone();
+        t.raw=old.raw;
+        self.checkpoint();
+        self.dict.textures[index]=t;
+        Ok(report)
     }
 
     /// Re-compress textures (decode the largest level, encode with `opts`).
@@ -521,6 +543,24 @@ mod tests {
             .save(&p)
             .unwrap();
         p
+    }
+
+    #[test]
+    fn layer_composite_preserves_identity_and_refuses_stale_edits() {
+        let tmp=tempfile::tempdir().unwrap();
+        let file=png(tmp.path(),"patch.png",64,64);
+        let mut s=Studio::new_empty();
+        let opts=EncodeOptions::default();
+        s.add_images(std::slice::from_ref(&file),&opts).unwrap();
+        let old=s.dictionary().textures[0].clone();
+        let hash=s.info().textures[0].content_hash.clone();
+        let img=image::RgbaImage::from_pixel(64,64,image::Rgba([255,0,0,255]));
+        let bytes=texture_tools::png_bytes(&img).unwrap();
+        s.composite(0,&old.name,&hash,&bytes,&opts).unwrap();
+        assert_eq!(s.dictionary().textures[0].name_bytes,old.name_bytes);
+        assert!(s.composite(0,&old.name,&hash,&bytes,&opts).is_err());
+        assert!(s.undo());
+        assert_eq!(s.dictionary().textures[0],old);
     }
 
     #[test]
