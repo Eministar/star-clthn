@@ -136,6 +136,11 @@ try {
       await delay(500);
       await page.screenshot({path:join(process.env.STAR_PREVIEW_SCREENSHOTS,"freemode-front.png")});
     }
+    const bones = page.getByText(/^(Skelett|Skeleton)$/);
+    await bones.click();
+    await page.locator('[data-testid="joint-count"]:text-is("128")').waitFor();
+    if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.screenshot({path:join(process.env.STAR_PREVIEW_SCREENSHOTS,"skeleton.png")});
+    await bones.click();
     await btn("Clipping").click();
     await report.waitFor();
     console.log("Legacy",status.count,await report.innerText());

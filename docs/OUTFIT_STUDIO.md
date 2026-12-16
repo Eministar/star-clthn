@@ -14,6 +14,12 @@ In der 3D-Vorschau eine Variante wählen, Texture Studio öffnen und den Ebenene
 
 Text, Rechteck, Ellipse und PNG-, JPEG- oder WebP-Bilder hinzufügen. Die gewählte Ebene durch Ziehen verschieben. Sperre, Sichtbarkeit, Reihenfolge, Größe, Drehung, Spiegelung, Deckkraft und Mischmodus je Ebene einstellen. PNG exportiert die aktuelle Ansicht ohne Hilfsraster. „Ebenen speichern“ legt den Entwurf lokal in WebView2 ab. „Öffnen“ benötigt denselben Pfad, Texturennamen, Inhalt und dieselben Maße. Nach dem Überschreiben der Basis ist der Entwurf nur mit dem wiederhergestellten Original erreichbar. Deshalb das Original aufbewahren.
 
+## Skelett in der Freemode-Vorschau
+
+„Skelett“ zeigt die Knochen der lokalen YFT in der Grundpose als türkisfarbene Linien. Die Zahl daneben gibt die Anzahl geladener Knochen an. Bei der getesteten Steam-Legacy-Installation sind es jeweils 128. STAR liest die Hierarchie und berechnet die Positionen aus den lokalen Drehungen, Verschiebungen und Skalierungen. Die Anzeige verformt keine Kleidung. Die Schnittprüfung bleibt statisch.
+
+Für die Steam-Installation genügt der lokale CodeWalker-Index. Bei einer eigenen entpackten Quelle gehören `mp_m_freemode_01.yft` und `mp_f_freemode_01.yft` direkt neben die gleichnamigen Modellordner im konfigurierten Freemode-Verzeichnis.
+
 ## Windows-Test
 
 Debug-Build mit eigenem STAR_TEST_DATA_DIR, WEBVIEW2_USER_DATA_FOLDER und WebView2-Debug-Port 9331 starten. STAR_PREVIEW_SAMPLES auf eine Kopie mit stream, genau einem weiblichen feet_000 und teef_000 derselben Collection samt YTDs setzen. In app den Befehl `node tests/outfit-layers.mjs` ausführen. Der Test prüft Auswahl und getrennte Varianten im gespeicherten Outfit, zwei Ebenen mit erneutem Laden, Übergabe des Canvas an das Studio über Tauri, Undo und unveränderte Quelldateien. Im Entwicklungsbranch prüft er zusätzlich den ZIP-Export bei vorhandenem Manifest, die abgewiesene Speicherung der Schuhtextur als Kette sowie das Speichern und Wiederöffnen einer separaten Schuh-YTD. Er prüft keine Ingame-Darstellung und keinen produktiven Schreibvorgang.

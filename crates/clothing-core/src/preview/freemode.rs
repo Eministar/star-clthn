@@ -413,6 +413,88 @@ impl Engine {
         Ok(result)
     }
 }
+#[derive(Serialize)]
+pub struct Joint {
+    parent: i16,
+    tag: u16,
+    rotation: [f32; 4],
+    translation: [f32; 3],
+    scale: [f32; 3],
+}
+
+// Legacy FragType -> Drawable -> Skeleton -> 80-byte local bind transforms.
+fn bind_pose(bytes: &[u8]) -> Result<Vec<Joint>> {
+    use rage_formats::resource::{prepare_rsc7, u16_le, u32_le, u64_le, ResReader, SYSTEM_BASE};
+    let (system, graphics) = prepare_rsc7(bytes).map_err(invalid)?;
+    let reader = ResReader {
+        system: &system,
+        graphics: &graphics,
+    };
+    let bad = || invalid("Invalid Freemode skeleton");
+    let frag = reader.resolve(SYSTEM_BASE, 0x38).ok_or_else(bad)?;
+    let drawable = reader.resolve(u64_le(frag, 0x30), 0x20).ok_or_else(bad)?;
+    let skeleton = reader
+        .resolve(u64_le(drawable, 0x18), 0x60)
+        .ok_or_else(bad)?;
+    let count = u16_le(skeleton, 0x5e) as usize;
+    if !(1..=1024).contains(&count) {
+        return Err(bad());
+    }
+    let bones = reader
+        .resolve(u64_le(skeleton, 0x20), 80 * count)
+        .ok_or_else(bad)?;
+    bones
+        .chunks_exact(80)
+        .enumerate()
+        .map(|(index, raw)| {
+            let parent = u16_le(raw, 0x32) as i16;
+            if u16_le(raw, 0x42) as usize != index || parent < -1 || parent >= index as i16 {
+                return Err(bad());
+            }
+            let scalar = |i: usize| f32::from_bits(u32_le(raw, i * 4));
+            let rotation: [f32; 4] = std::array::from_fn(scalar);
+            let translation: [f32; 3] = std::array::from_fn(|i| scalar(i + 4));
+            let scale: [f32; 3] = std::array::from_fn(|i| scalar(i + 8));
+            if !(0.98..=1.02).contains(&rotation.iter().map(|x| x * x).sum::<f32>())
+                || !translation.iter().all(|v| v.abs() < 10.0)
+                || !scale.iter().all(|v| v.abs() < 10.0)
+            {
+                return Err(bad());
+            }
+            Ok(Joint {
+                parent,
+                tag: u16_le(raw, 0x44),
+                rotation,
+                translation,
+                scale,
+            })
+        })
+        .collect()
+}
+impl Engine {
+    pub fn freemode_skeleton(&self, gender: &str) -> Result<Vec<Joint>> {
+        let name = match gender {
+            "male" => "mp_m_freemode_01.yft",
+            "female" => "mp_f_freemode_01.yft",
+            _ => return Err(invalid("gender")),
+        };
+        let settings = self.settings();
+        let data = if let Some(root) = settings.freemode_dir {
+            let path = Path::new(&root);
+            if !path.is_absolute() || root.starts_with(r"\") {
+                return Err(invalid("Local directory required"));
+            }
+            resource_bytes(&path.join(name), 162)?
+        } else {
+            let path = crate::settings::gta_installation(settings.gta_dir.as_deref())
+                .ok_or_else(|| invalid("GTA V Legacy"))?
+                .join("x64v.rpf");
+            let index = self.legacy_index(&path)?;
+            Source::Rpf(Archive::open(path)?, index.entries).read(name, 162)?
+        };
+        bind_pose(&data)
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,6 +507,9 @@ mod tests {
         let data = std::fs::read(std::env::var_os("STAR_LEGACY_INDEX").unwrap()).unwrap();
         e.register_legacy(&root.join("x64v.rpf"), &data).unwrap();
         for gender in ["male", "female"] {
+            let joints = e.freemode_skeleton(gender).unwrap();
+            println!("{gender} joints {}", joints.len());
+            assert!(joints.iter().any(|b| b.tag == 31086));
             for (slot, count) in [("head", 46), ("hair", 16), ("uppr", 16)] {
                 let excluded = ["head", "hair", "uppr", "lowr", "jbib", "feet"]
                     .into_iter()
