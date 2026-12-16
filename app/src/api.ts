@@ -256,6 +256,8 @@ export interface ItemRow {
   hasModel: boolean;
   hasPhysics: boolean;
   textureCount: number;
+  favorite: boolean;
+  tags: string[];
   issueCount: number;
   worstSeverity: number | null;
 }
@@ -616,7 +618,7 @@ export const api = {
   clothingModelTextures: (fileId: number, drawable: number, variant?: number) =>
     invoke<PreviewMaterials>("clothing_model_textures", { fileId, drawable, variant }),
   clothingThumbnail: (itemId: number, mode: ThumbnailMode, variant?: number) =>
-    invoke<{ url: string; kind: "model" | "texture" }>("clothing_thumbnail", { itemId, mode, variant }),
+    invoke<{ url: string; kind: "model" | "texture" | "custom" }>("clothing_thumbnail", { itemId, mode, variant }),
   regenerateThumbnails: () => invoke<void>("regenerate_thumbnails"),
   openClothingPreview: (itemId: number) => invoke<void>("open_clothing_preview", { itemId }),
   savePreviewPng: (path: string, png: number[]) => invoke<void>("save_preview_png", { path, png }),

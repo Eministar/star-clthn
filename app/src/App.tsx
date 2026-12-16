@@ -124,7 +124,7 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
   useEffect(() => {
     if (!lastJob) return;
     const title =
-      lastJob.kind === "import"
+      lastJob.kind === "thumbnails" ? "PNG" : lastJob.kind === "import"
         ? t("jobs.import")
         : lastJob.kind === "merge"
           ? t("jobs.merge")

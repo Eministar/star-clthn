@@ -86,14 +86,17 @@ export function AppStateProvider({
         return [j, ...others].sort((a, b) => b.id - a.id).slice(0, 20);
       });
       if (j.status !== "running") {
-        setDataVersion((v) => v + 1);
-        refreshProject();
+        if (j.kind !== "thumbnails") {
+          setDataVersion((v) => v + 1);
+          refreshProject();
+        }
         finishedRef.current(j);
       }
     });
     // Changes made by an AI assistant through the in-app MCP server.
     let timer: number | undefined;
-    const unMcp = listen<string>("mcp-activity", () => {
+    const unMcp = listen<string>("mcp-activity", ({payload}) => {
+      if (payload === "batch_thumbnails") return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         setDataVersion((v) => v + 1);

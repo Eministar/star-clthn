@@ -92,6 +92,7 @@
 .preview-cache-limit select { min-width: 62px; }
 .clothing-gallery { flex: 1; min-height: 0; overflow: auto; }
 .gallery-row { display: grid; gap: 8px; position: absolute; left: 0; right: 0; height: 168px; padding: 3px 4px; box-sizing: border-box; }
+.gallery-warning { position:absolute; top:4px; right:4px; background:#ffdf91; color:#392500; padding:2px 6px; border-radius:4px; font-size:12px; }
 .gallery-tile { min-width: 0; min-height: 0; }
 .gallery-open { width: 100%; height: 100%; flex-direction: column; align-items: stretch; justify-content: flex-start; text-align: left; padding: 5px; gap: 4px; }
 .gallery-picture { height: 111px; display: grid; place-items: center; border-radius: 4px; }

@@ -2,7 +2,7 @@
 
 Ein Projekt öffnen, dann in Kleidung über „+ Outfit Studio“ ein Teil übernehmen oder im Studio direkt suchen. Weitere Teile links auswählen. Pro Kategorie bleibt ein Teil aktiv. Ein anderes Geschlecht erfordert ein neues Outfit. Die Häkchen blenden Teile ausschließlich in der Vorschau aus. Vor einem Seitenwechsel speichern.
 
-Die Szene kombiniert die echten YDD-Geometrien in ihrem gemeinsamen Koordinatensystem und ordnet jedem Modell seine eigenen YTD-Materialien zu. Freemode-Basiskörper, Skelett, Prop-Anker und YCD-Animation fehlen. Die installierte rage-formats-Bibliothek unterstützt hier keinen direkten RPF-Zugriff. Unter Einstellungen prüft STAR den GTA-V-Legacy-Pfad über FiveM, Standardordner oder manuelle Auswahl. Es werden keine Spielarchive kopiert.
+Die Szene kombiniert die echten YDD-Geometrien in ihrem gemeinsamen Koordinatensystem und ordnet jedem Modell seine eigenen YTD-Materialien zu. Im Entwicklungsbranch sind die Freemode-Basisteile aus GTA V Legacy in Ruhepose verfügbar. Skelettsteuerung, Prop-Anker und YCD-Animation fehlen noch. Unter Einstellungen prüft STAR den GTA-V-Legacy-Pfad über FiveM, Standardordner oder manuelle Auswahl. Es werden keine Spielarchive kopiert.
 
 Speichern legt projektlokale Daten in der zusätzlichen SQLite-Tabelle star_outfits ab. Nach einem Reimport prüft STAR die Zuordnung und die beim Import erfassten Inhalts-Hashes. Bei Änderungen muss das Teil erneut gewählt werden. JSON enthält Collection, lokalen Drawable-Index und den aus dem Buchstaben abgeleiteten Texturindex. Die tatsächliche Verfügbarkeit im Spiel ist ungeprüft. PNG exportiert die sichtbare Kombination. Beide Exporte erhalten keine globalen IDs.
 
@@ -17,6 +17,12 @@ Text, Rechteck, Ellipse und PNG-, JPEG- oder WebP-Bilder hinzufügen. Die gewäh
 ## Windows-Test
 
 Debug-Build mit eigenem STAR_TEST_DATA_DIR, WEBVIEW2_USER_DATA_FOLDER und WebView2-Debug-Port 9331 starten. STAR_PREVIEW_SAMPLES auf eine Kopie mit stream, genau einem weiblichen feet_000 und teef_000 derselben Collection samt YTDs setzen. In app den Befehl `node tests/outfit-layers.mjs` ausführen. Der Test prüft Auswahl und getrennte Varianten im gespeicherten Outfit, zwei Ebenen mit erneutem Laden, Übergabe des Canvas an das Studio über Tauri, Undo und unveränderte Quelldateien. Im Entwicklungsbranch prüft er zusätzlich den ZIP-Export bei vorhandenem Manifest, die abgewiesene Speicherung der Schuhtextur als Kette sowie das Speichern und Wiederöffnen einer separaten Schuh-YTD. Er prüft keine Ingame-Darstellung und keinen produktiven Schreibvorgang.
+
+## Galerie nach RC1
+
+In der 3D-Vorschau die Kachelgröße und den Bildtyp über das Zahnrad einstellen. Ein Rechtsklick öffnet das Menü für Vorschau, Texture Studio und eigene Titelbilder. STAR legt ein PNG oder JPEG als verkleinertes Bild im Projekt ab. Es erscheint im Modus „Automatisch“. Einzelne Varianten verwenden weiterhin ihre eigene Textur. Ein Reimport behält das Titelbild bei unverändertem Quellpfad und gleicher GTA-Identität.
+
+Mit Strg+Klick bis zu 500 Teile markieren. Über „PNG“ die Auswahl vorbereiten, als einzelne Bilder in einen Ordner schreiben oder alle zugehörigen Texturvarianten exportieren. Die Obergrenze liegt bei 20.000 Varianten pro Auftrag. Der Export überspringt bereits vorhandene Dateien und meldet das Ergebnis mit der Anzahl erfolgreicher Bilder über den Auftragsstatus. Beim Abbrechen bleiben bereits erstellte Bilder erhalten. Ohne aktivierten Cache hat die Vorbereitung keinen dauerhaften Effekt.
 
 ## Organisation
 
