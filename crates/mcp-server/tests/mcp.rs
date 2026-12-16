@@ -759,3 +759,18 @@ fn http_transport() {
     .is_err());
     let _ = SlotKind::Component;
 }
+
+#[test]
+fn outfit_requires_confirmed_plan() {
+    let fx = fixture(McpPermission::Edit);
+    fx.open_with_pack();
+    let item = fx.item_id();
+    let detail = fx.server.engine.get_item(item).unwrap();
+    let variant = detail.variations[0].file.id;
+    let plan = fx.ok("preview_outfit", json!({"name":"Uniform","picks":[{"itemId":item,"variantId":variant}]}));
+    assert_eq!(fx.ok("list_outfits",json!({}))["outfits"], json!([]));
+    let args=json!({"planId":plan["planId"],"confirmationToken":plan["confirmationToken"]});
+    fx.ok("create_outfit",args.clone());
+    assert_eq!(fx.call("create_outfit",args)["isError"],json!(true));
+    assert_eq!(fx.ok("list_outfits",json!({}))["outfits"][0]["document"]["name"],"Uniform");
+}

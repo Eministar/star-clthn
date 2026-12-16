@@ -255,3 +255,6 @@ Diagnosewerkzeuge: `diagnose_connection`, `get_logs {contains: "ERROR"}`, in der
 - Werkzeuge für Resource Explorer, Splitting, XML-YMT und den zentralen Export kommen hinzu, sobald die jeweilige Funktion in der App existiert. Es werden keine Platzhalter-Werkzeuge registriert.
 - Modellbilder kommen als PNG in MCP-`image`-Inhalten. Wähle mit `fileId` eine YDD-Datei oder verwende mit `itemId` das erste YDD des Kleidungsstücks. Ohne `variantFileId` wird die erste zugehörige YTD-Variante verwendet. `view` akzeptiert `front`, `back`, `left`, `right`, `top`, `iso` oder Gradangaben wie `30:15`. Rendering-Warnungen und die tatsächliche LOD stehen in `structuredContent`. Die [Rendering-Grenzen](LIMITATIONS.md#kleidungsvorschau) gelten auch für MCP.
 - Client-Konfigurationen für Claude Desktop, Codex, Cursor, VS Code und Gemini CLI sind nach deren Dokumentation erstellt, aber nicht mit den Clients selbst getestet.
+
+## Entwicklungsstand 0.3
+`get_game_status` prüft die lokale Legacy-Installation. `list_outfits` liefert gespeicherte Zuordnungen im aktuellen Projekt. `preview_outfit` erwartet einen Namen und `picks` mit itemId und bei vorhandenen Varianten der YTD-Datei-ID variantId. `create_outfit` benötigt den Plan und ein einmaliges Bestätigungstoken. `search_clothing` unterstützt die Filter aus OUTFIT_STUDIO.md.

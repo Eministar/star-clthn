@@ -179,12 +179,39 @@ pub fn list_items(
     let mut wh: Vec<String> = Vec::new();
     let mut args: Vec<Value> = Vec::new();
     if let Some(s) = f.search.as_deref().filter(|s| !s.trim().is_empty()) {
-        // Matches "jbib", "jbib_005", "005", collection or resource name.
-        wh.push(
-            "(i.slot_code || '_' || printf('%03d', i.drawable) || ' ' || i.collection || ' ' || s.resource_name || ' ' || COALESCE(i.label, '')) LIKE ? ESCAPE '\\'"
-                .into(),
-        );
-        args.push(Value::Text(like_pattern(s)));
+        let mut words = Vec::new();
+        for token in s.split_whitespace().take(32) {
+            let Some((key, value)) = token.split_once(':') else {
+                words.push(token);
+                continue;
+            };
+            let (sql,arg)=match key.to_ascii_lowercase().as_str(){
+                "gender"=>("i.gender=? COLLATE NOCASE",Value::Text(value.into())),
+                "type"=>("i.slot_code=? COLLATE NOCASE",Value::Text(value.into())),
+                "resource"=>("instr(lower(s.resource_name), lower(?))>0",Value::Text(value.into())),
+                "collection"=>("instr(lower(i.collection),lower(?))>0",Value::Text(value.into())),
+                "error"=>("EXISTS(SELECT 1 FROM issues x WHERE x.item_id=i.id AND x.code=? COLLATE NOCASE)",Value::Text(value.into())),
+                "format"=>("EXISTS(SELECT 1 FROM files f JOIN ytd_textures t ON t.file_id=f.id WHERE f.item_id=i.id AND t.format=? COLLATE NOCASE)",Value::Text(value.into())),
+                "size" if value.starts_with('>') || value.starts_with('<')=>{
+                    let raw=value[1..].to_ascii_lowercase();
+                    let (num,mult)=["gb","mb","kb"].iter().zip([1073741824,1048576,1024]).find_map(|(suffix,m)|raw.strip_suffix(suffix).map(|n|(n,m))).unwrap_or((&raw,1));
+                    let Some(n)=num.parse::<i64>().ok().filter(|n|*n>=0).and_then(|n|n.checked_mul(mult)) else {wh.push("0".into());continue};
+                    (if value.starts_with('>'){"EXISTS(SELECT 1 FROM files f WHERE f.item_id=i.id AND f.size>?)"}else{"EXISTS(SELECT 1 FROM files f WHERE f.item_id=i.id AND f.size<?)"},Value::Integer(n))
+                },
+                _=>{words.push(token);continue}
+            };
+            wh.push(sql.into());
+            args.push(arg);
+        }
+        if !words.is_empty() {
+            let pat = like_pattern(&words.join(" "));
+            wh.push(r"((i.slot_code || '_' || printf('%03d', i.drawable) || ' ' || i.collection || ' ' || s.resource_name || ' ' || COALESCE(i.label, '')) LIKE ? ESCAPE '\' OR EXISTS(SELECT 1 FROM files f LEFT JOIN ytd_textures t ON t.file_id=f.id WHERE f.item_id=i.id AND (f.file_name LIKE ? ESCAPE '\' OR t.name LIKE ? ESCAPE '\')))".into());
+            args.extend([
+                Value::Text(pat.clone()),
+                Value::Text(pat.clone()),
+                Value::Text(pat),
+            ]);
+        }
     }
     if let Some(g) = &f.gender {
         if g == "unknown" {
@@ -287,19 +314,28 @@ pub fn get_item(conn: &Connection, id: i64) -> Result<ItemDetail> {
 /// Only the two indexed files needed by a thumbnail, without expanding the
 /// item's texture dictionaries or validation issues.
 pub(crate) fn thumbnail_files(
-    conn: &Connection, item: i64, variant: Option<i64>,
+    conn: &Connection,
+    item: i64,
+    variant: Option<i64>,
 ) -> Result<(Option<FileRow>, Option<FileRow>)> {
     let first = |role: &str, file: Option<i64>| -> Result<Option<FileRow>> {
-        Ok(conn.query_row(
-            &format!("{FILE_SELECT} WHERE item_id = ?1 AND role = ?2 AND (?3 IS NULL OR id = ?3)
-                ORDER BY texture_letter, race, file_name LIMIT 1"),
-            rusqlite::params![item, role, file], file_row,
-        ).optional()?)
+        Ok(conn
+            .query_row(
+                &format!(
+                    "{FILE_SELECT} WHERE item_id = ?1 AND role = ?2 AND (?3 IS NULL OR id = ?3)
+                ORDER BY texture_letter, race, file_name LIMIT 1"
+                ),
+                rusqlite::params![item, role, file],
+                file_row,
+            )
+            .optional()?)
     };
     let model = first("drawable", None)?;
     let texture = first("texture", variant)?;
     if variant.is_some() && texture.is_none() {
-        return Err(CoreError::NotFound("Texturvariante des Kleidungsstücks".into()));
+        return Err(CoreError::NotFound(
+            "Texturvariante des Kleidungsstücks".into(),
+        ));
     }
     Ok((model, texture))
 }

@@ -10,6 +10,7 @@ import {
   ShieldError24Regular,
   EyeTracking24Regular,
 } from "@fluentui/react-icons";
+import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, Settings } from "../api";
 import { Key, useI18n } from "../i18n";
@@ -18,7 +19,8 @@ import { Card, PageTitle } from "../components/common";
 import { UpdatePanel } from "../components/UpdatePanel";
 
 export function SettingsPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const de = lang === "de";
   const app = useApp();
   const s = app.settings;
   const [draftDir, setDraftDir] = useState(s?.projectsDir ?? "");
@@ -33,6 +35,24 @@ export function SettingsPage() {
       <PageTitle>{t("settings.title")}</PageTitle>
 
       <UpdatePanel />
+      <Card icon={<DocumentFolder24Regular />} title="GTA V · PC Legacy">
+        <div className="stack">
+          <span>{s.gtaDir || (de ? "Kein Spielordner ausgewählt" : "No game folder selected")}</span>
+          <div className="muted">{de ? "Prüft GTA5.exe und x64v.rpf. Körpermodelle aus Archiven werden noch nicht geladen." : "Checks GTA5.exe and x64v.rpf. Body models from archives are not loaded yet."}</div>
+          <div>
+            {[true,false].map(auto=><Button key={String(auto)} onClick={async()=>{
+              try {
+                const path=auto?null:await open({directory:true});
+                if(!auto&&!path)return;
+                const gtaDir=await invoke<string|null>("gta_installation",{path});
+                if(gtaDir)await update({gtaDir});
+                else app.notify("error",de?"Keine passende Installation gefunden":"No matching installation found");
+              }catch(e){app.notify("error",String(e))}
+            }}>{auto?(de?"Automatisch erkennen":"Detect"):(de?"Auswählen":"Browse")}</Button>)}
+            {s.gtaDir&&<Button onClick={()=>update({gtaDir:null})}>{de?"Entfernen":"Clear"}</Button>}
+          </div>
+        </div>
+      </Card>
 
       <div className="section-title">
         {t("settings.appearance")}

@@ -29,6 +29,7 @@ pub struct ToolDef {
 }
 
 pub enum PlanPayload {
+    Outfit(String,clothing_core::outfits::Outfit),
     Fix(Box<FixPlan>),
     Variants {
         plan: Box<VariantPlan>,
@@ -285,6 +286,11 @@ fn plan_reply(
 fn apply_payload(ctx: &CallCtx, p: crate::StoredPlan, a: &Value) -> R {
     let e = &ctx.server.engine;
     let id = match p.payload {
+        PlanPayload::Outfit(project,doc) => {
+            let current=e.current().map_err(err)?;
+            let id=clothing_core::outfits::write(&current,&project,None,0,Some(&doc)).map_err(err)?;
+            return ok(json!({"id":id,"finished":true}));
+        }
         PlanPayload::Fix(plan) => e.start_fixes(*plan),
         PlanPayload::Variants { plan, labels } => e.start_variants(*plan, labels),
         PlanPayload::Merge(plan) => e.start_merge(*plan),
@@ -1565,6 +1571,18 @@ fn t_preview_undo(ctx: &CallCtx, a: &Value) -> R {
 fn t_apply_plan(ctx: &CallCtx, a: &Value) -> R {
     apply_kinds(ctx, a, &[])
 }
+fn t_outfits(ctx:&CallCtx,_:&Value)->R{
+ let p=ctx.server.engine.current().map_err(err)?;
+ ok(json!({"outfits":clothing_core::outfits::list(&p).map_err(err)?}))
+}
+fn t_plan_outfit(ctx:&CallCtx,a:&Value)->R{
+ let p=ctx.server.engine.current().map_err(err)?;
+ let picks:Vec<clothing_core::outfits::Pick>=serde_json::from_value(a["picks"].clone()).map_err(|e|e.to_string())?;
+ let doc=clothing_core::outfits::preview(&p,a_str(a,"name").unwrap_or(""),&picks).map_err(err)?;
+ let summary=json!(&doc);
+ plan_reply(ctx,"outfit",false,PlanPayload::Outfit(p.manifest().id,doc),summary,&[],"create_outfit")
+}
+fn t_save_outfit(ctx:&CallCtx,a:&Value)->R{apply_kinds(ctx,a,&["outfit"])}
 fn t_fix_errors(ctx: &CallCtx, a: &Value) -> R {
     apply_kinds(ctx, a, &["fix"])
 }
@@ -1665,6 +1683,13 @@ pub fn all() -> Vec<ToolDef> {
         def("create_backup", "Sicherung erstellen", Edit, false, false, "Sicherung der Projektdatenbank anlegen.", none(), t_create_backup),
         def("preview_restore_backup", "Wiederherstellung planen", Read, true, false, "Plan zum Wiederherstellen einer Datenbanksicherung (destruktiv; Ausführung mit apply_plan und Erweitertem Zugriff).", obj(props(vec![("fileName", s("Dateiname aus list_backups"))]), &["fileName"]), t_preview_restore),
         // ---- clothing & resources
+        def("get_game_status","GTA V",Read,true,false,"Lokale Installation und Archivunterstützung prüfen.",none(),|ctx,_|{
+            let settings=ctx.server.engine.settings();
+            ok(json!({"installed":clothing_core::settings::gta_installation(settings.gta_dir.as_deref()).is_some(),"archiveRendering":false}))
+        }),
+        def("list_outfits","Outfits",Read,true,false,"Gespeicherte Kombinationen. Null markiert veränderte Teile.",none(),t_outfits),
+        def("preview_outfit","Outfit prüfen",Read,true,false,"Kombination aus Item- und YTD-Datei-IDs prüfen.",obj(json!({"name":s("Name"),"picks":arr("Teile",obj(json!({"itemId":int("Item",1,i64::MAX),"variantId":int("YTD",1,i64::MAX)}),&["itemId"]),32)}),&["name","picks"]),t_plan_outfit),
+        def("create_outfit","Outfit speichern",Edit,false,true,"Geprüftes Outfit speichern.",apply_props(),t_save_outfit),
         def("list_clothing", "Kleidung auflisten", Read, true, false, "Kleidungsstücke mit Filtern und Seiten (höchstens 200 je Aufruf).", obj(props(item_filter_props()), &[]), t_list_clothing),
         def("search_clothing", "Kleidung suchen", Read, true, false, "Volltextsuche über Kleidungsstücke (Name, Nummer, Sammlung, Anzeigename).", obj(props(item_filter_props()), &["search"]), t_list_clothing),
         def("get_clothing", "Kleidungsstück", Read, true, false, "Details eines Kleidungsstücks: Modelle, Physik, Texturvarianten mit Formaten, Probleme, YMT-Varianten.", obj(props(vec![item()]), &["itemId"]), t_get_clothing),

@@ -20,6 +20,7 @@ pub struct Settings {
     pub backups_to_keep: usize,
     /// Default folder for new projects.
     pub projects_dir: Option<String>,
+    pub gta_dir: Option<String>,
     /// Watch the source folders of the open project and re-import changes.
     pub watch_sources: bool,
     /// Persistent preview image cache budget. Zero disables caching.
@@ -82,11 +83,48 @@ impl Default for Settings {
             auto_backup_hours: 24,
             backups_to_keep: 20,
             projects_dir: None,
+            gta_dir: None,
             watch_sources: false,
             thumbnail_cache_mib: 128,
             mcp: McpSettings::default(),
         }
     }
+}
+
+/// Identify a local PC Legacy installation without reading game assets into the project.
+pub fn gta_installation(selected: Option<&str>) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(path) = selected {
+        candidates.push(PathBuf::from(path));
+    } else {
+        if let Some(dir) = dirs::data_local_dir() {
+            if let Ok(ini) = fsutil::read_limited(&dir.join("FiveM/FiveM.app/CitizenFX.ini"), 65536)
+            {
+                for line in String::from_utf8_lossy(&ini).lines() {
+                    if let Some(root) = line.trim().strip_prefix("IVPath=") {
+                        candidates.push(PathBuf::from(root.trim()));
+                    }
+                }
+            }
+        }
+        for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+            if let Some(root) = std::env::var_os(var) {
+                for sub in [
+                    "Steam/steamapps/common/Grand Theft Auto V",
+                    "Rockstar Games/Grand Theft Auto V",
+                    "Epic Games/GTAV",
+                ] {
+                    candidates.push(PathBuf::from(&root).join(sub));
+                }
+            }
+        }
+    }
+    candidates.into_iter().find(|p| {
+        p.is_absolute()
+            && !p.to_string_lossy().starts_with(r"\\")
+            && p.join("GTA5.exe").is_file()
+            && p.join("x64v.rpf").is_file()
+    })
 }
 
 impl Settings {

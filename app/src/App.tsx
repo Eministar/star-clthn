@@ -32,6 +32,8 @@ import { useUpdateNotifications } from "./components/UpdatePanel";
 import { useSyncNotifications } from "./components/SyncPanel";
 import { HomePage } from "./pages/Home";
 import { ProjectsPage } from "./pages/Projects";
+import { Commands } from "./components/Commands";
+import { OutfitPage } from "./pages/Outfits";
 import { ClothingPage } from "./pages/Clothing";
 import { TexturesPage } from "./pages/Textures";
 import { ValidationPage } from "./pages/Validation";
@@ -50,6 +52,7 @@ const NAV: { id: PageId; key: Key; icon: ReactElement; footer?: boolean }[] = [
   { id: "clothing", key: "nav.clothing", icon: <ClothesHanger24Regular /> },
   { id: "textures", key: "nav.textures", icon: <ImageMultiple24Regular /> },
   { id: "studio", key: "nav.studio", icon: <PaintBrush24Regular /> },
+  { id: "outfits", key: "nav.outfits", icon: <ClothesHanger24Regular /> },
   { id: "preview", key: "nav.preview", icon: <Cube24Regular /> },
   { id: "validation", key: "nav.validation", icon: <ShieldError24Regular /> },
   { id: "builder", key: "nav.builder", icon: <BoxMultiple24Regular /> },
@@ -238,6 +241,7 @@ function Shell() {
       className={"shell" + (dragging && app.project ? " dropzone-active" : "")}
       data-drop-hint={t("home.dropHint")}
     >
+      <Commands pages={NAV} />
       <nav className="nav" style={{ width: collapsed ? 48 : 280 }} aria-label="Navigation">
         <Tooltip content={t("nav.collapse")} relationship="label" positioning="after">
           <button className="nav-item" onClick={() => setCollapsed((c) => !c)} aria-expanded={!collapsed}>
@@ -272,6 +276,7 @@ function PageView({ page }: { page: PageId }) {
       return <SettingsPage key="settings" />;
     case "studio":
       return <StudioPage key="studio" />;
+    case "outfits": return <OutfitPage />;
     case "preview":
       return <ClothingPage key="preview" previews />;
     case "builder":

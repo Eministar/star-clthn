@@ -39,7 +39,7 @@ function createMesh(source: PreviewGeometry["meshes"][number]) {
   return mesh;
 }
 
-function createViewer(host: HTMLDivElement, lost: () => void) {
+export function createViewer(host: HTMLDivElement, lost: () => void) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.domElement.tabIndex = 0;
@@ -184,8 +184,8 @@ function createViewer(host: HTMLDivElement, lost: () => void) {
   };
 }
 
-function applyMaterials(runtime: ReturnType<typeof createViewer>, maps: PreviewMaterials | undefined,
-  textured: boolean, normalEnabled: boolean, specularEnabled: boolean, failure: () => void) {
+export function applyMaterials(runtime: ReturnType<typeof createViewer>, maps: PreviewMaterials | undefined,
+  textured: boolean, normalEnabled: boolean, specularEnabled: boolean, failure: () => void, children = runtime.group.children) {
   const textures = new Map<string, THREE.Texture>();
   const loader = new THREE.TextureLoader();
   let active = true;
@@ -202,7 +202,7 @@ function applyMaterials(runtime: ReturnType<typeof createViewer>, maps: PreviewM
     textures.set(cacheKey, texture);
     return texture;
   };
-  for (const mesh of runtime.group.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhongMaterial>[]) {
+  for (const mesh of children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhongMaterial>[]) {
     const config = textured && mesh.userData.hasUv ? maps?.materials[mesh.userData.shader] : undefined;
     const material = mesh.material;
     material.map = load(config?.diffuse ?? null, true);

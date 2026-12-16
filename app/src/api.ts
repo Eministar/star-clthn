@@ -27,6 +27,7 @@ export interface Settings {
   autoBackupHours: number;
   backupsToKeep: number;
   projectsDir: string | null;
+  gtaDir: string | null;
   watchSources: boolean;
   thumbnailCacheMib: number;
   mcp: McpSettings;
