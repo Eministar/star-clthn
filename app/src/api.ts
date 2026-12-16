@@ -229,6 +229,8 @@ export interface Page<T> {
 }
 
 export interface ItemFilter {
+  collection?: string;
+  order?: string;
   search?: string;
   gender?: string;
   kind?: string;

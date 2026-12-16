@@ -43,7 +43,8 @@ try {
   const initial = await snapshot();
   await page.reload();
   await btn("Outfit Studio").click();
-  const items = page.locator(".page button").filter({ hasText: "neroclothing" });
+  const [resource] = await invoke("list_sources");
+  const items = page.locator(".page button").filter({ hasText: resource.resourceName });
   await items.nth(0).click();
   await items.nth(1).click();
   await page.getByPlaceholder("Name", { exact: true }).fill("QA");
@@ -65,9 +66,14 @@ try {
   await btn("Clipping").click();
   const report = page.getByTestId("crossings");
   await report.waitFor();
-  assert.match(await report.innerText(), /0 (Schnittlinien|crossings)/);
+  assert.match(await report.innerText(), /^0 (Schnittlinien|crossings)/);
   assert.match(await report.innerText(), /[1-9]\d* (Dreiecke|triangles)/);
   await btn(/^(3D Preview|3D-Vorschau)$/).click();
+  await btn("Resource Explorer").click();
+  await page.locator("summary").filter({ hasText: resource.resourceName }).first().click();
+  await page.locator("summary").filter({ hasText: outfit.document.parts[0].collection }).first().click();
+  await page.getByRole("button", { name: /feet · 1 YDD · [1-9]\d* YTD/ }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".gallery-open").length === 1);
   await page.getByRole("searchbox").fill("feet_000");
   await page.waitForFunction(() => document.querySelectorAll(".gallery-open").length === 1);
   await page.locator(".gallery-open").dblclick();
@@ -86,9 +92,9 @@ try {
   assert.equal(found.rows[0].slotCode, "feet");
   await btn(/Rendering (und Materialien|and materials)/).click();
   await page.getByText(/Materialtest ·|Material test ·/).click();
-  const hideMaterial=page.getByText(/^(Material ausblenden|Hide material)$/);
+  const hideMaterial = page.getByText(/^(Material ausblenden|Hide material)$/);
   await hideMaterial.click();
-  await page.getByText("Original",{exact:true}).click();
+  await page.getByText("Original", { exact: true }).click();
   await btn(/^(Alle zurücksetzen|Reset all)$/).click();
   await page.keyboard.press("Escape");
   await page.locator(".preview-edit-actions button").first().click();
