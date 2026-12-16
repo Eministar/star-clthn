@@ -125,7 +125,16 @@ fn scan(mut faces: Vec<Triangle>, models: Vec<String>) -> Report {
 }
 impl Engine {
     pub fn static_crossings(&self, ids: &[i64]) -> Result<Report> {
-        if !(2..=16).contains(&ids.len())
+        self.crossings_with_body(ids, Vec::new())
+    }
+    pub fn crossings_with_body(
+        &self,
+        ids: &[i64],
+        body: Vec<super::freemode::BodyPart>,
+    ) -> Result<Report> {
+        if ids.is_empty()
+            || ids.len() + body.len() < 2
+            || ids.len() > 16
             || ids.iter().collect::<std::collections::HashSet<_>>().len() != ids.len()
         {
             return Err(invalid("2–16 distinct YDDs required"));
@@ -134,15 +143,7 @@ impl Engine {
         let conn = project.conn()?;
         let mut faces = Vec::new();
         let mut models = Vec::new();
-        for (part, &id) in ids.iter().enumerate() {
-            let file = crate::catalog::get_file(&conn, id)?;
-            models.push(file.file_name);
-            let info = self.model_info(id)?;
-            let [model] = info.as_slice() else {
-                return Err(invalid("Ambiguous drawable"));
-            };
-            let lod = model.lods.first().ok_or_else(|| invalid("LOD"))?;
-            let geo = self.model_geometry(id, 0, Some(lod))?;
+        let mut add = |part: usize, geo: super::Geometry| -> Result<()> {
             for mesh in geo.meshes {
                 let vb = STANDARD.decode(mesh.vertices).map_err(invalid)?;
                 let ib = STANDARD.decode(mesh.indices).map_err(invalid)?;
@@ -163,6 +164,22 @@ impl Engine {
                     faces.push(Triangle::new(points, part));
                 }
             }
+            Ok(())
+        };
+        for (part, &id) in ids.iter().enumerate() {
+            let file = crate::catalog::get_file(&conn, id)?;
+            models.push(file.file_name);
+            let info = self.model_info(id)?;
+            let [model] = info.as_slice() else {
+                return Err(invalid("Ambiguous drawable"));
+            };
+            let lod = model.lods.first().ok_or_else(|| invalid("LOD"))?;
+            let geo = self.model_geometry(id, 0, Some(lod))?;
+            add(part, geo)?;
+        }
+        for piece in body {
+            add(models.len(), piece.geometry)?;
+            models.push(piece.model);
         }
         if !std::sync::Arc::ptr_eq(&project, &self.current()?) {
             return Err(invalid("Project changed"));

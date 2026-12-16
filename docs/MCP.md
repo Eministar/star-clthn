@@ -268,3 +268,5 @@ Im Entwicklungsbranch nach RC1 nimmt analyze_clipping ein Array ids mit 2 bis 16
 resource_groups liefert im Entwicklungsbranch die gruppierten Katalogdaten einer resourceId mit offset und limit. Für list_clothing und search_clothing lassen sich resourceId, collection (exakter Wert), gender, kind und slot kombinieren. order akzeptiert name, index oder textures.
 
 export_resources_zip benötigt Edit, resources mit 1–256 Resource-IDs und outputPath als erlaubten absoluten Pfad zu einer neuen ZIP-Datei. Der Export folgt denselben [Einschränkungen](RESOURCE_MANAGEMENT.md) wie die Oberfläche.
+
+render_outfit nimmt picks wie preview_outfit entgegen und liefert ein echtes 768×768-PNG. Optional sind view, body, torso und skin. Verschiedene Bildinhalte mit derselben Shader-Texturkennung führen zum Abbruch. analyze_clipping kann mit gender, torso und skin lokale Basisteile einbeziehen.

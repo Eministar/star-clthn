@@ -169,9 +169,20 @@ pub(crate) async fn save_preview_png(path: String, png: Vec<u8>) -> Res<()> {
 }
 
 #[tauri::command]
-pub(crate) async fn static_crossings(s:State<'_,AppState>,ids:Vec<i64>,path:Option<String>)->Res<clothing_core::preview::clipping::Report>{
+pub(crate) async fn static_crossings(s:State<'_,AppState>,ids:Vec<i64>,path:Option<String>,body:Option<Body>)->Res<clothing_core::preview::clipping::Report>{
  let engine=s.engine.clone();
- let report=preview_task(move||engine.static_crossings(&ids)).await?;
+ let report=preview_task(move||{
+ let parts=body.map(|b|engine.freemode(&b.gender,b.torso,b.skin,&b.exclude)).transpose()?.unwrap_or_default();
+ engine.crossings_with_body(&ids,parts)
+ }).await?;
  if let Some(path)=path{super::write_json_new(path,&report)?;}
  Ok(report)
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct Body{gender:String,torso:u16,skin:u8,exclude:Vec<String>}
+#[tauri::command]
+pub(crate) async fn freemode(s:State<'_,AppState>,body:Body)->Res<Vec<clothing_core::preview::freemode::BodyPart>>{
+ let e=s.engine.clone();
+ preview_task(move||e.freemode(&body.gender,body.torso,body.skin,&body.exclude)).await
 }

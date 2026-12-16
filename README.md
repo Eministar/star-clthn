@@ -1,5 +1,7 @@
 # STAR Clothing Manager
 
+[Abnahmestand und offene Anforderungen](docs/V030_STATUS.md)
+
 [Entwicklungsstand v0.3.0 und Bedienung von Outfit Studio und Ebeneneditor](docs/OUTFIT_STUDIO.md)
 
 Native Windows-11-Anwendung zur Verwaltung, Analyse und (künftig) Bearbeitung und Erstellung von FiveM-Clothing-Packs. Ausgelegt auf sehr große Packs (> 10.000 Modelle, > 100.000 Texturen). Vollständig lokal: kein Konto, keine Cloud, keine Telemetrie.

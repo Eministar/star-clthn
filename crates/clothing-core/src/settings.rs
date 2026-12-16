@@ -21,6 +21,7 @@ pub struct Settings {
     /// Default folder for new projects.
     pub projects_dir: Option<String>,
     pub gta_dir: Option<String>,
+    pub freemode_dir: Option<String>,
     /// Watch the source folders of the open project and re-import changes.
     pub watch_sources: bool,
     /// Persistent preview image cache budget. Zero disables caching.
@@ -84,6 +85,7 @@ impl Default for Settings {
             backups_to_keep: 20,
             projects_dir: None,
             gta_dir: None,
+            freemode_dir: None,
             watch_sources: false,
             thumbnail_cache_mib: 128,
             mcp: McpSettings::default(),

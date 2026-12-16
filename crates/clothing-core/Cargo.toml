@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+rage-rpf = "0.5.1"
 zip = { version = "9.9.0", default-features = false }
 tempfile.workspace = true
 gta-formats.workspace = true

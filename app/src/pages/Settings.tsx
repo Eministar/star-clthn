@@ -38,7 +38,7 @@ export function SettingsPage() {
       <Card icon={<DocumentFolder24Regular />} title="GTA V · PC Legacy">
         <div className="stack">
           <span>{s.gtaDir || (de ? "Kein Spielordner ausgewählt" : "No game folder selected")}</span>
-          <div className="muted">{de ? "Prüft GTA5.exe und x64v.rpf. Körpermodelle aus Archiven werden noch nicht geladen." : "Checks GTA5.exe and x64v.rpf. Body models from archives are not loaded yet."}</div>
+          <div className="muted">{de ? "Freemode benötigt offene RPF7-Archive oder einen Ordner mit mp_m_freemode_01 und mp_f_freemode_01." : "Freemode requires open RPF7 archives or a folder with mp_m_freemode_01 and mp_f_freemode_01."}</div>
           <div>
             {[true,false].map(auto=><Button key={String(auto)} onClick={async()=>{
               try {
@@ -49,6 +49,8 @@ export function SettingsPage() {
                 else app.notify("error",de?"Keine passende Installation gefunden":"No matching installation found");
               }catch(e){app.notify("error",String(e))}
             }}>{auto?(de?"Automatisch erkennen":"Detect"):(de?"Auswählen":"Browse")}</Button>)}
+            <Button onClick={async()=>{const dir=await open({directory:true});if(dir)await update({freemodeDir:dir})}}>{de?"Freemode-Ordner":"Freemode folder"}</Button>
+            {s.freemodeDir&&<Button onClick={()=>update({freemodeDir:null})}>× {s.freemodeDir}</Button>}
             {s.gtaDir&&<Button onClick={()=>update({gtaDir:null})}>{de?"Entfernen":"Clear"}</Button>}
           </div>
         </div>

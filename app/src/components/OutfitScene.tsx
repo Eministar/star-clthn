@@ -4,7 +4,7 @@ import { Button, Checkbox, Slider } from "@fluentui/react-components";
 import { save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { createViewer, applyMaterials } from "./ModelViewer";
-import { api, errorMessage, PreviewGeometry } from "../api";
+import { api, errorMessage, PreviewGeometry, PreviewMaterials } from "../api";
 import type { Part } from "../pages/Outfits";
 import { useI18n } from "../i18n";
 
@@ -26,6 +26,19 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
   const [checking, check] = useState(false);
   const request = useRef(0);
   const visible = parts.filter((p) => !p.hidden);
+  const [useBody, toggleBody] = useState(false);
+  const [torso, chooseTorso] = useState(0),
+    [skin, chooseSkin] = useState(0);
+  const [hit, selectHit] = useState(0);
+  const body =
+    useBody && parts.length
+      ? {
+          gender: parts[0].detail.item.gender,
+          torso,
+          skin,
+          exclude: visible.map((p) => p.detail.item.slotCode),
+        }
+      : null;
   async function analyze(exportFile = false) {
     const ticket = ++request.current;
     check(true);
@@ -37,8 +50,12 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
       const r = await invoke<Crossings>("static_crossings", {
         ids: visible.map((p) => p.detail.drawables[0].id),
         path,
+        body,
       });
-      if (request.current === ticket) show(r);
+      if (request.current === ticket) {
+        selectHit(0);
+        show(r);
+      }
     } catch (e) {
       if (request.current === ticket) setError(errorMessage(e));
     } finally {
@@ -110,6 +127,19 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
       const meshes: PreviewGeometry["meshes"] = [];
       const groups = [];
       let bytes = 0;
+      if (body) {
+        const base = await invoke<{ geometry: PreviewGeometry; maps: PreviewMaterials }[]>("freemode", {
+          body,
+        });
+        if (!live) return;
+        for (const { geometry: geo, maps } of base) {
+          bytes +=
+            geo.meshes.reduce((n, m) => n + m.vertices.length + m.indices.length, 0) +
+            Object.values(maps.images).reduce((n, s) => n + s.length, 0);
+          groups.push({ start: meshes.length, count: geo.meshes.length, maps });
+          meshes.push(...geo.meshes);
+        }
+      }
       for (const part of parts) {
         if (!live || part.hidden) continue;
         const id = part.detail.drawables[0].id;
@@ -154,7 +184,7 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
       clean.forEach((f) => f());
       v.clear();
     };
-  }, [parts, de]);
+  }, [parts, de, useBody, torso, skin]);
   useEffect(() => {
     const v = viewer.current;
     if (v) {
@@ -192,10 +222,26 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
           {analysis.truncated ? (de ? "Teilergebnis · " : "Partial · ") : ""}
           {analysis.hits.length} {de ? "Schnittlinien" : "crossings"} · {analysis.triangles}{" "}
           {de ? "Dreiecke" : "triangles"}
+          {!!analysis.hits.length && (
+            <div>
+              <Button
+                size="small"
+                onClick={() => {
+                  const v = viewer.current;
+                  v?.setView("front");
+                  v?.focusSegment(analysis.hits[hit].segment);
+                  v?.zoomBy(4);
+                  selectHit((hit + 1) % analysis.hits.length);
+                }}
+              >
+                ⌖ {hit + 1} · {analysis.hits[hit].parts.map((i) => analysis.models[i]).join(" / ")}
+              </Button>
+            </div>
+          )}
           <div className="muted">
             {de
-              ? "Statische Geometrie ohne Körper. Sichtbare Fehler im Spiel separat prüfen."
-              : "Static geometry without body. Verify visual defects in game."}
+              ? "Statische Geometrie. Sichtbare Fehler im Spiel separat prüfen."
+              : "Static geometry. Verify visual defects in game."}
           </div>
           <Button size="small" disabled={checking} onClick={() => analyze(true)}>
             JSON
@@ -221,11 +267,42 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
         </Button>
         <Button
           size="small"
-          disabled={checking || !ready || visible.length < 2 || visible.length > 16}
+          disabled={checking || !ready || visible.length < (body ? 1 : 2) || visible.length > 16}
           onClick={() => analyze()}
         >
           {checking ? "…" : "Clipping"}
         </Button>
+        <Checkbox
+          label="Freemode"
+          disabled={!parts.length && !useBody}
+          checked={useBody}
+          onChange={() => toggleBody(!useBody)}
+        />
+        {useBody && (
+          <>
+            <label>
+              Torso{" "}
+              <input
+                type="number"
+                style={{ width: 60 }}
+                min={0}
+                max={999}
+                value={torso}
+                onChange={(e) => chooseTorso(Math.max(0, Math.min(999, Math.floor(+e.target.value))))}
+              />
+            </label>
+            <label>
+              YTD{" "}
+              <select value={skin} onChange={(e) => chooseSkin(+e.target.value)}>
+                {Array.from("abcdefghijklmnopqrstuvwxyz").map((l, i) => (
+                  <option value={i} key={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
         <Checkbox label="Ortho" checked={ortho} onChange={() => setOrtho(!ortho)} />
         <Checkbox label="Wireframe" checked={wire} onChange={() => setWire(!wire)} />
         <Slider

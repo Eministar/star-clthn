@@ -126,6 +126,15 @@ export function createViewer(host: HTMLDivElement, lost: () => void) {
   setView("reset");
   return {
     canvas, group, refresh, setView, clear,
+    focusSegment(segment:number[][]){
+      const midpoint=new THREE.Vector3().fromArray(segment[0]).lerp(new THREE.Vector3().fromArray(segment[1]),.5);
+      midpoint.applyAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2);
+      const target=group.localToWorld(midpoint);
+      controls.object.position.add(target.clone().sub(controls.target));
+      controls.target.copy(target);
+      controls.update();
+      refresh();
+    },
     zoomBy(factor: number) {
       const camera = controls.object;
       if (camera instanceof THREE.OrthographicCamera) {

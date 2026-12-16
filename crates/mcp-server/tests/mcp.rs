@@ -351,6 +351,7 @@ fn clothing_preview_tools_return_png_content() {
         }
     };
     assert_images("render_texture_variation", json!({ "itemId": item, "variantFileId": id, "maxEdge": 64 }), 1);
+    assert_images("render_outfit",json!({"picks":[{"itemId":item,"variantId":id}]}),1);
     assert_images("get_model_preview", json!({ "itemId": item, "view": "back", "maxEdge": 64 }), 1);
     assert_images("get_clothing_thumbnail", json!({ "itemId": item, "mode": "model" }), 1);
     assert_images("compare_texture_variations", json!({ "leftFileId": id, "rightFileId": tex["rows"][1]["fileId"], "channel": "alpha" }), 2);
