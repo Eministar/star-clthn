@@ -28,13 +28,15 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
   const visible = parts.filter((p) => !p.hidden);
   const [useBody, toggleBody] = useState(false);
   const [torso, chooseTorso] = useState(0),
+    [head, chooseHead] = useState(0),
+    [hair, chooseHair] = useState(1),
     [skin, chooseSkin] = useState(0);
   const [hit, selectHit] = useState(0);
   const body =
     useBody && parts.length
       ? {
           gender: parts[0].detail.item.gender,
-          torso,
+          head, hair, torso,
           skin,
           exclude: visible.map((p) => p.detail.item.slotCode),
         }
@@ -184,7 +186,7 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
       clean.forEach((f) => f());
       v.clear();
     };
-  }, [parts, de, useBody, torso, skin]);
+  }, [parts, de, useBody, torso, skin, head, hair]);
   useEffect(() => {
     const v = viewer.current;
     if (v) {
@@ -279,21 +281,21 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
         />
         {useBody && (
           <>
+            {([
+              ["head", de ? "Kopf" : "Head", head, chooseHead, 46],
+              ["hair", de ? "Haare" : "Hair", hair, chooseHair, 16],
+              ["uppr", "Torso", torso, chooseTorso, 16],
+            ] as const).map(([slot, label, value, change, count]) => (
+              <label key={slot}>{label}{" "}
+                <select value={value} disabled={body?.exclude.includes(slot)} onChange={e => change(Number(e.target.value))}>
+                  {Array.from({ length: count }, (_, i) => <option key={i} value={i}>{i}</option>)}
+                </select>
+              </label>
+            ))}
             <label>
-              Torso{" "}
-              <input
-                type="number"
-                style={{ width: 60 }}
-                min={0}
-                max={999}
-                value={torso}
-                onChange={(e) => chooseTorso(Math.max(0, Math.min(999, Math.floor(+e.target.value))))}
-              />
-            </label>
-            <label>
-              YTD{" "}
+              {de ? "Hose/Schuhe" : "Pants/shoes"}{" "}
               <select value={skin} onChange={(e) => chooseSkin(+e.target.value)}>
-                {Array.from("abcdefghijklmnopqrstuvwxyz").map((l, i) => (
+                {Array.from("abcdefghijklmnop").map((l, i) => (
                   <option value={i} key={l}>
                     {l}
                   </option>

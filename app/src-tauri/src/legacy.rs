@@ -105,6 +105,6 @@ fn local_index() {
     .unwrap();
     assert_eq!(engine.legacy_count().unwrap(), n);
     for g in ["male", "female"] {
-        assert_eq!(engine.freemode(g, 0, 0, &[]).unwrap().len(), 6);
+        assert_eq!(engine.freemode(g, Default::default(), &[]).unwrap().len(), 6);
     }
 }

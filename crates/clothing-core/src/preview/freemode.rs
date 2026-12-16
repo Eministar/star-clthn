@@ -274,21 +274,43 @@ pub struct BodyPart {
     pub(super) maps: ModelTextures,
 }
 
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    pub torso: u16,
+    pub skin: u8,
+    pub head: u16,
+    pub hair: u16,
+}
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            torso: 0,
+            skin: 0,
+            head: 0,
+            hair: 1,
+        }
+    }
+}
+
 impl Engine {
     pub fn freemode(
         &self,
         gender: &str,
-        torso: u16,
-        skin: u8,
+        appearance: Appearance,
         exclude: &[String],
     ) -> Result<Vec<BodyPart>> {
         let mut result = Vec::new();
         let mut budget = 128 * 1024 * 1024usize;
-        for (slot, model, entry, dictionary) in self.base_assets(gender, torso, skin, exclude)? {
+        for (slot, model, entry, dictionary) in self.base_assets(gender, appearance, exclude)? {
             let d = &entry.drawable;
             let lod = d.best_lod().ok_or_else(|| invalid("LOD"))?.level;
             let geometry = geometry(d, lod)?;
-            let letter = char::from(b'a' + skin);
+            let letter = if matches!(slot, "feet" | "lowr") {
+                char::from(b'a' + appearance.skin)
+            } else {
+                'a'
+            };
             let (materials, decoded, mut warnings) = material_images(d, dictionary.as_ref(), 1024);
             if dictionary.is_none() {
                 warnings.push(format!("{slot}: no external YTD for {letter}"))
@@ -325,8 +347,7 @@ impl Engine {
     pub(super) fn base_assets(
         &self,
         gender: &str,
-        torso: u16,
-        skin: u8,
+        appearance: Appearance,
         exclude: &[String],
     ) -> Result<Vec<(&'static str, String, DrawableEntry, Option<Dictionary>)>> {
         let ped = match gender {
@@ -334,7 +355,13 @@ impl Engine {
             "female" => "mp_f_freemode_01",
             _ => return Err(invalid("gender")),
         };
-        if skin > 25 || torso > 999 {
+        let Appearance {
+            torso,
+            skin,
+            head,
+            hair,
+        } = appearance;
+        if skin > 25 || torso > 999 || head > 999 || hair > 999 {
             return Err(invalid("Freemode index"));
         }
         let mut source = Source::from(self, ped)?;
@@ -346,10 +373,13 @@ impl Engine {
             }
             let index = match slot {
                 "uppr" => torso,
-                "hair" => 1,
+                "hair" => hair,
+                "head" => head,
                 _ => 0,
             };
-            if matches!(slot, "hair" | "jbib") && !source.has(&format!("{slot}_{index:03}_u.ydd")) {
+            if (slot == "jbib" || (slot == "hair" && hair == 1))
+                && !source.has(&format!("{slot}_{index:03}_u.ydd"))
+            {
                 continue;
             }
             let model = ["r", "u"]
@@ -368,7 +398,7 @@ impl Engine {
             } else {
                 letter
             };
-            let dictionary = ["whi", "uni"]
+            let dictionary = ["whi", "uni", "bla", "lat", "chi", "ara", "pak"]
                 .map(|race| format!("{slot}_diff_{index:03}_{letter}_{race}.ytd"))
                 .into_iter()
                 .find(|f| source.has(f))
@@ -395,7 +425,36 @@ mod tests {
         let data = std::fs::read(std::env::var_os("STAR_LEGACY_INDEX").unwrap()).unwrap();
         e.register_legacy(&root.join("x64v.rpf"), &data).unwrap();
         for gender in ["male", "female"] {
-            let parts = e.freemode(gender, 0, 0, &[]).unwrap();
+            for (slot, count) in [("head", 46), ("hair", 16), ("uppr", 16)] {
+                let excluded = ["head", "hair", "uppr", "lowr", "jbib", "feet"]
+                    .into_iter()
+                    .filter(|s| *s != slot)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                for i in 0..count {
+                    let mut look = Appearance::default();
+                    match slot {
+                        "head" => look.head = i,
+                        "hair" => look.hair = i,
+                        _ => look.torso = i,
+                    }
+                    let entries = e
+                        .base_assets(gender, look, &excluded)
+                        .unwrap_or_else(|err| panic!("{gender}/{slot}/{i}: {err}"));
+                    assert_eq!(entries.len(), 1);
+                    let (_, model, entry, tex) = &entries[0];
+                    let (maps, imgs, warnings) =
+                        material_images(&entry.drawable, tex.as_ref(), 128);
+                    assert!(
+                        maps.iter().any(|m| m.external_diffuse.is_some()
+                            && m.diffuse
+                                .as_ref()
+                                .is_some_and(|name| imgs.contains_key(name))),
+                        "{gender}/{model}: {warnings:?}"
+                    );
+                }
+            }
+            let parts = e.freemode(gender, Appearance::default(), &[]).unwrap();
             assert_eq!(parts.len(), 6);
             for p in parts {
                 println!(
