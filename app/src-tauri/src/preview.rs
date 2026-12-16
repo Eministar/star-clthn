@@ -182,6 +182,11 @@ pub(crate) async fn static_crossings(s:State<'_,AppState>,ids:Vec<i64>,path:Opti
 #[derive(serde::Deserialize)]
 pub(crate) struct Body{gender:String,#[serde(flatten)] appearance:clothing_core::preview::freemode::Appearance,exclude:Vec<String>}
 #[tauri::command]
+pub(crate) async fn freemode_skeleton(s:State<'_,AppState>,gender:String)->Res<Vec<clothing_core::preview::freemode::Joint>> {
+    let e=s.engine.clone();
+    preview_task(move||e.freemode_skeleton(&gender)).await
+}
+#[tauri::command]
 pub(crate) async fn freemode(s:State<'_,AppState>,body:Body)->Res<Vec<clothing_core::preview::freemode::BodyPart>>{
  let e=s.engine.clone();
  preview_task(move||e.freemode(&body.gender,body.appearance,&body.exclude)).await

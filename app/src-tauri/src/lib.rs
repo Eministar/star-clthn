@@ -965,7 +965,7 @@ pub fn run() {
             preview::open_clothing_preview,
             preview::clothing_model_info,
             preview::clothing_model_geometry,
-            preview::freemode, preview::static_crossings,
+            preview::freemode, preview::freemode_skeleton, preview::static_crossings,
             preview::clothing_model_textures,
             preview::clothing_thumbnail,
             preview::regenerate_thumbnails,

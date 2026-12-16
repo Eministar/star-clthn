@@ -8,6 +8,34 @@ import { api, errorMessage, PreviewGeometry, PreviewMaterials } from "../api";
 import type { Part } from "../pages/Outfits";
 import { useI18n } from "../i18n";
 
+type Joint = {parent: number; tag: number; translation: number[]; rotation: number[]; scale: number[]};
+
+function bindLines(joints: Joint[]) {
+  const transforms: THREE.Matrix4[] = [];
+  const vertices: number[] = [];
+  for (const joint of joints) {
+    const matrix = new THREE.Matrix4().compose(
+      new THREE.Vector3().fromArray(joint.translation),
+      new THREE.Quaternion().fromArray(joint.rotation).normalize(),
+      new THREE.Vector3().fromArray(joint.scale),
+    );
+    if (joint.parent >= 0) {
+      const parent = transforms[joint.parent];
+      matrix.premultiply(parent);
+      vertices.push(...parent.elements.slice(12, 15), ...matrix.elements.slice(12, 15));
+    }
+    transforms.push(matrix);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
+    color: 0x52efff, depthTest: false, depthWrite: false, transparent: true,
+  }));
+  lines.rotation.x = -Math.PI / 2;
+  lines.renderOrder = 9999;
+  return lines;
+}
+
 type Crossings = {
   models: string[];
   triangles: number;
@@ -95,6 +123,32 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
       v.refresh();
     };
   }, [analysis]);
+  const [bones, setBones] = useState(false);
+  const [jointStatus, setJointStatus] = useState("");
+  const gender = body?.gender;
+  useEffect(() => {
+    const v = viewer.current;
+    setJointStatus("");
+    if (!v || !ready || !bones || !gender) return;
+    let live = true;
+    let lines: ReturnType<typeof bindLines> | undefined;
+    invoke<Joint[]>("freemode_skeleton", { gender }).then(joints => {
+      if (!live) return;
+      lines = bindLines(joints);
+      v.group.add(lines);
+      v.refresh();
+      setJointStatus(String(joints.length));
+    }).catch(e => { if (live) setJointStatus(errorMessage(e)); });
+    return () => {
+      live = false;
+      if (lines) {
+        v.group.remove(lines);
+        lines.geometry.dispose();
+        lines.material.dispose();
+        v.refresh();
+      }
+    };
+  }, [ready, bones, gender, parts, head, torso, hair, skin]);
   const [wire, setWire] = useState(false);
   const { lang } = useI18n();
   const de = lang === "de";
@@ -281,6 +335,8 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
         />
         {useBody && (
           <>
+            <Checkbox label={de ? "Skelett" : "Skeleton"} checked={bones} onChange={() => setBones(!bones)} />
+            {bones && <span data-testid="joint-count">{jointStatus}</span>}
             {([
               ["head", de ? "Kopf" : "Head", head, chooseHead, 46],
               ["hair", de ? "Haare" : "Hair", hair, chooseHair, 16],
