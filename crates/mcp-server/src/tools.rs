@@ -1618,7 +1618,7 @@ fn t_apply_plan(ctx: &CallCtx, a: &Value) -> R {
 }
 fn t_render_outfit(ctx:&CallCtx,a:&Value)->R{
  let picks:Vec<clothing_core::outfits::Pick>=serde_json::from_value(a["picks"].clone()).map_err(|e|e.to_string())?;
- let (png,warnings)=ctx.server.engine.render_outfit(&picks,a_bool(a,"body",false),a_i64(a,"torso").unwrap_or(0) as u16,a_i64(a,"skin").unwrap_or(0) as u8,a_str(a,"view").unwrap_or("front")).map_err(err)?;
+ let (png,warnings)=ctx.server.engine.render_outfit(&picks,a_bool(a,"body",false),serde_json::from_value(a.clone()).map_err(|e|e.to_string())?,a_str(a,"view").unwrap_or("front")).map_err(err)?;
  Ok(ToolOutput{data:json!({"warnings":warnings,"pose":"rest","propAnchors":false}),images:vec![(png,"Outfit".into())]})
 }
 fn t_crossings(ctx:&CallCtx,a:&Value)->R{
@@ -1632,7 +1632,7 @@ fn t_crossings(ctx:&CallCtx,a:&Value)->R{
        if item.gender.as_deref()!=Some(gender){return Err("gender".into())}
        slots.push(item.slot_code);
     }
-    ctx.server.engine.freemode(gender,a_i64(a,"torso").unwrap_or(0) as u16,a_i64(a,"skin").unwrap_or(0) as u8,&slots).map_err(err)?
+    ctx.server.engine.freemode(gender,serde_json::from_value(a.clone()).map_err(|e|e.to_string())?,&slots).map_err(err)?
  }else{vec![]};
  let report=ctx.server.engine.crossings_with_body(&ids,body).map_err(err)?;
  ok(json!(report))
@@ -1755,8 +1755,8 @@ pub fn all() -> Vec<ToolDef> {
             let settings=ctx.server.engine.settings();
             ok(json!({"installed":clothing_core::settings::gta_installation(settings.gta_dir.as_deref()).is_some(),"archiveRendering":"open-rpf7 / CodeWalker","indexedEntries":ctx.server.engine.legacy_count().ok(),"customSource":settings.freemode_dir.is_some()}))
         }),
-        def("render_outfit","Outfit als PNG",Read,true,false,"Gemeinsame statische Szene, optional mit lokalem Freemode-Körper. Keine Prop-Anker.",obj(json!({"picks":arr("Teile",obj(json!({"itemId":int("Item",1,i64::MAX),"variantId":int("YTD",1,i64::MAX)}),&["itemId"]),16),"body":bool_("Freemode"),"torso":int("Torso",0,999),"skin":int("YTD letter index",0,25),"view":en("View",&["front","back","left","right","iso"])}),&["picks"]),t_render_outfit),
-        def("analyze_clipping","Statische Schnittlinien",Read,true,false,"Prüft 2 bis 16 YDD-Datei-IDs in Originalposition. Geometrische Schnitte sind keine bestätigten Darstellungsfehler.",obj(json!({"ids":arr("YDD IDs",int("ID",1,i64::MAX),16),"gender":en("Freemode",&["male","female"]),"torso":int("Torso",0,999),"skin":int("YTD letter index",0,25)}),&["ids"]),t_crossings),
+        def("render_outfit","Outfit als PNG",Read,true,false,"Gemeinsame statische Szene, optional mit lokalem Freemode-Körper. Keine Prop-Anker.",obj(json!({"picks":arr("Teile",obj(json!({"itemId":int("Item",1,i64::MAX),"variantId":int("YTD",1,i64::MAX)}),&["itemId"]),16),"body":bool_("Freemode"),"torso":int("Torso",0,999),"skin":int("YTD letter index (lowr/feet)",0,25),"head":int("Kopf",0,999),"hair":int("Haare",0,999),"view":en("View",&["front","back","left","right","iso"])}),&["picks"]),t_render_outfit),
+        def("analyze_clipping","Statische Schnittlinien",Read,true,false,"Prüft 2 bis 16 YDD-Datei-IDs in Originalposition. Geometrische Schnitte sind keine bestätigten Darstellungsfehler.",obj(json!({"ids":arr("YDD IDs",int("ID",1,i64::MAX),16),"gender":en("Freemode",&["male","female"]),"torso":int("Torso",0,999),"skin":int("YTD letter index (lowr/feet)",0,25),"head":int("Kopf",0,999),"hair":int("Haare",0,999)}),&["ids"]),t_crossings),
         def("list_outfits","Outfits",Read,true,false,"Gespeicherte Kombinationen. Null markiert veränderte Teile.",none(),t_outfits),
         def("preview_outfit","Outfit prüfen",Read,true,false,"Kombination aus Item- und YTD-Datei-IDs prüfen.",obj(json!({"name":s("Name"),"picks":arr("Teile",obj(json!({"itemId":int("Item",1,i64::MAX),"variantId":int("YTD",1,i64::MAX)}),&["itemId"]),32)}),&["name","picks"]),t_plan_outfit),
         def("create_outfit","Outfit speichern",Edit,false,true,"Geprüftes Outfit speichern.",apply_props(),t_save_outfit),

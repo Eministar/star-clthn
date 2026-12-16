@@ -89,6 +89,9 @@ try {
     for(const gender of ["male","female"]){
       const base=await invoke("freemode",{body:{gender,torso:0,skin:0,exclude:[]}});
       assert.equal(base.length,6);
+      const alternate = await invoke("freemode", { body: { gender, head: 2, hair: 3, torso: 4, exclude: ["feet","lowr","jbib"] } });
+      assert.deepEqual(alternate.map(p=>p.model), ["head_002_r.ydd","hair_003_u.ydd","uppr_004_r.ydd"]);
+      assert(alternate.every(p=>Object.keys(p.maps.images).length>0));
       assert(base.every(p=>p.geometry.meshes.length>0&&Object.keys(p.maps.images).length>0));
     }
     const shoes=(await invoke("list_items",{filter:{slotCode:"feet"},limit:1,offset:0})).rows[0];

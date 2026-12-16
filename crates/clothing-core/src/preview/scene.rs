@@ -7,8 +7,7 @@ impl Engine {
         &self,
         picks: &[Pick],
         body: bool,
-        torso: u16,
-        skin: u8,
+        appearance: freemode::Appearance,
         view: &str,
     ) -> Result<(Vec<u8>, Vec<String>)> {
         let _gate = RENDER_GATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -72,7 +71,7 @@ impl Engine {
             append(entries.remove(0), dict)?;
         }
         if body {
-            for (_, _, entry, dict) in self.base_assets(&gender, torso, skin, &slots)? {
+            for (_, _, entry, dict) in self.base_assets(&gender, appearance, &slots)? {
                 append(entry, dict)?
             }
         }
