@@ -22,7 +22,7 @@ function decode(base64: string) {
   return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer;
 }
 
-function createMesh(source: PreviewGeometry["meshes"][number]) {
+function createMesh(source: PreviewGeometry["meshes"][number], skeleton?: THREE.Skeleton) {
   const geo = new THREE.BufferGeometry();
   const data = new THREE.InterleavedBuffer(new Float32Array(decode(source.vertices)), 12);
   for (const [name, size, offset] of [["position", 3, 0], ["normal", 3, 3], ["uv", 2, 6], ["tangent", 4, 8]] as const) {
@@ -34,7 +34,26 @@ function createMesh(source: PreviewGeometry["meshes"][number]) {
   geo.setIndex(new THREE.BufferAttribute(new Uint32Array(decode(source.indices)), 1));
   if (!geo.hasAttribute("normal")) geo.computeVertexNormals();
   const material = new THREE.MeshPhongMaterial({ side: THREE.DoubleSide, color: 0xbbbec4, shininess: 12, specular: 0x151515 });
-  const mesh = new THREE.Mesh(geo, material);
+  let mesh: THREE.Mesh;
+  const skin = (source as typeof source & {skin?:string}).skin;
+  if (skeleton && skin) {
+    const packed = new Uint8Array(decode(skin));
+    if (packed.length !== data.count * 8) throw Error("Skin buffer");
+    const joints = new Uint8Array(data.count*4);
+    const weights = new Float32Array(data.count*4);
+    for(let i=0;i<packed.length;i+=8) {
+      joints.set(packed.subarray(i,i+4), i/2);
+      weights.set(packed.subarray(i+4,i+8), i/2);
+    }
+    geo.setAttribute("skinIndex", new THREE.BufferAttribute(joints,4));
+    geo.setAttribute("skinWeight", new THREE.BufferAttribute(weights,4));
+    const skinned = new THREE.SkinnedMesh(geo,material);
+    skinned.bindMode = THREE.DetachedBindMode;
+    skinned.bind(skeleton, new THREE.Matrix4());
+    skinned.normalizeSkinWeights();
+    skinned.frustumCulled = false;
+    mesh = skinned;
+  } else mesh = new THREE.Mesh(geo, material);
   mesh.userData = { shader: source.shader, hasUv: source.hasUv };
   return mesh;
 }
@@ -148,10 +167,10 @@ export function createViewer(host: HTMLDivElement, lost: () => void) {
       controls.update();
       refresh();
     },
-    setGeometry(geometry: PreviewGeometry) {
+    setGeometry(geometry: PreviewGeometry, skeleton?: THREE.Skeleton) {
       // GTA Z-up to Three Y-up, preserving handedness and the UV winding.
       for (const source of geometry.meshes) {
-        const mesh = createMesh(source);
+        const mesh = createMesh(source, skeleton);
         mesh.rotation.x = -Math.PI / 2;
         group.add(mesh);
       }
