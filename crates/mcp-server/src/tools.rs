@@ -29,6 +29,7 @@ pub struct ToolDef {
 }
 
 pub enum PlanPayload {
+    SafeSync(String,String,String,bool),
     Inspector(Value),
     Outfit(String,clothing_core::outfits::Outfit),
     Fix(Box<FixPlan>),
@@ -287,6 +288,13 @@ fn plan_reply(
 fn apply_payload(ctx: &CallCtx, p: crate::StoredPlan, a: &Value) -> R {
     let e = &ctx.server.engine;
     let id = match p.payload {
+        PlanPayload::SafeSync(root,id,digest,probe)=>{
+            let project=e.current().map_err(err)?;
+            if root!=project.root.display().to_string(){return Err("Projekt gewechselt".into())}
+            let link=clothing_core::sync::find(&project.root,&id).map_err(err)?;
+            if probe{return ok(json!({"hardlinks":clothing_core::deploy::probe_link(&link)?}))}
+            return ok(clothing_core::deploy::stage(&link,&[],&digest,&clothing_core::jobs::JobCtx::detached())?)
+        }
         PlanPayload::Inspector(plan) => return ok(crate::inspector::submit(e, plan)?),
         PlanPayload::Outfit(project,doc) => {
             let current=e.current().map_err(err)?;
@@ -1911,6 +1919,21 @@ pub fn all() -> Vec<ToolDef> {
         def("apply_plan", "Plan ausführen", Edit, false, true, "Führt einen beliebigen bestätigten Plan aus (planId + confirmationToken). Destruktive Pläne brauchen Erweiterten Zugriff.", apply_props(), t_apply_plan),
     ]
     .into_iter()
+    .chain([def("safe_sync","Safe Sync",McpPermission::Full,true,false,
+        "Ohne linkId Verknüpfungen lesen. status prüft die Integrität, probe plant einen Kompatibilitätstest und stage plant den Upload neben die Resource. Änderungen nur nach apply_plan. Aktivierung separat beim Serverstart.",
+        obj(json!({"linkId":s("Verknüpfung"),"action":en("Aktion",&["status","probe","stage"])}),&[]),
+        |ctx,a|{
+          let e=&ctx.server.engine;
+          let Some(id)=a_str(a,"linkId") else{return ok(e.sync_links().map_err(err)?)};
+          let project=e.current().map_err(err)?;
+          let link=clothing_core::sync::find(&project.root,id).map_err(err)?;
+          let action=a_str(a,"action").unwrap_or("status");
+          let probe=action=="probe";
+          let report=if probe{None}else{Some(clothing_core::deploy::plan(&link,&[],&clothing_core::jobs::JobCtx::detached())?)};
+          if action=="status"{return ok(report)}
+          let digest=report.as_ref().map(|p|p.digest.clone()).unwrap_or_default();
+          plan_reply(ctx,"safe_sync",true,PlanPayload::SafeSync(project.root.display().to_string(),id.into(),digest,probe),json!({"action":action,"target":link.remote,"plan":report}),&[],"apply_plan")
+        })])
     .chain(inspector_defs())
     .map(|mut t| {
         // restoring a backup is the only full-only preview consumer; all apply tools check per plan

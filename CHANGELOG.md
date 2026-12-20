@@ -1,6 +1,16 @@
 # Changelog
 
-## Unveröffentlicht
+## v0.3.0-rc.2
+
+**Vorabversion für Tests mit Kopien.** Stable bleibt bei 0.2.9. Vor einem Downgrade Projekt und Daten sichern und den Installer für die Rückkehr speichern.
+
+- Safe Sync lädt neben die aktive Resource. [Anleitung und Testgrenzen](https://github.com/Eministar/star-clthn/blob/v0.3.0-rc.2/docs/SAFE_SYNC.md). Aktivierung nur mit star-deploy vor dem Serverstart. Kein Nachweis für echte Client-Downloads oder SMB. Keine Produktionsfreigabe.
+- Transaktionen prüfen Sicherung und Austausch. Push und Rücksicherung schützen bestehende Hardlinks im lokalen Test.
+- ZIP- und Ordner-Schnellansicht, einzelne YDD/YTD über Öffnen mit, getrennter Import.
+- Signierter Versionswechsel mit optionalen Release Candidates.
+- Lokale Freemode-Basisteile, gewichtete Posen, Zeitleiste und Ebenenentwürfe mit Gruppen, Masken und Verlauf.
+- Streaming-Bericht und experimenteller FiveM Inspector. Der Inspector ist im Spiel noch nicht abgenommen.
+
 
 - Statische Schnittlinien zwischen YDD-Modellen mit JSON-Bericht, Materialtests im Einzelmodell.
 - Resource Explorer mit Gruppierung, Filterung, Sortierung und geprüftem ZIP-Export für reine Clothing-Resources.

@@ -396,11 +396,26 @@ function SyncLinkCard({
     const j = app.jobs.find((x) => x.id === id);
     if (j && j.status !== "running") {
       jobRef.current = null;
+      if(j.title==="Safe Sync") void inspectSafe(false);
       check();
       onSynced();
     }
   }, [app.jobs]);
 
+  const [safe,setSafe]=useState<Awaited<ReturnType<typeof api.safePlan>>>();
+  const [planning,setPlanning]=useState(false);
+  const de=lang==="de";
+  const inspectSafe=async(probe:boolean)=>{
+    setPlanning(true);
+    try{setSafe(await api.safePlan(link.id,take("local"),probe))}
+    catch(e){setSafe(undefined);app.notify("error",errorMessage(e))}
+    finally{setPlanning(false)}
+  };
+  const uploadSafe=async()=>{
+    if(!safe||!await ask(de?"Geprüfte Änderungen für den nächsten Start bereitstellen? Der Server benötigt star-deploy prestart vor dem Start.":"Stage verified changes? The server must run star-deploy prestart before starting.",{title:"Safe Sync",kind:"warning"}))return;
+    try{jobRef.current=await api.safeStage(link.id,take("local"),safe.digest);setSafe(undefined)}
+    catch(e){app.notify("error",errorMessage(e))}
+  };
   const running = jobRef.current != null;
   const busyChecking = loading || progress != null;
   const entries = status?.entries ?? [];
@@ -472,12 +487,15 @@ function SyncLinkCard({
             {t("pull")}
             {pullN > 0 ? ` (${pullN})` : ""}
           </Button>
+          <Button appearance="primary" disabled={planning||running||busyChecking} onClick={()=>inspectSafe(true)}>
+            {planning?<Spinner size="tiny"/>:"Safe Sync"}
+          </Button>
           <Button
             icon={<ArrowUpload20Regular />}
             disabled={pushN === 0 || busyChecking || running || !!status?.remoteLockedBy}
             onClick={() => setConfirm("push")}
           >
-            {t("push")}
+            {de?"Direkt kopieren":"Direct copy"}
             {pushN > 0 ? ` (${pushN})` : ""}
           </Button>
           <Button
@@ -496,6 +514,16 @@ function SyncLinkCard({
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
       )}
+      <div className="card-desc">{de?"Laufender FiveM-Server? Safe Sync lässt die aktive Resource bis zum Restart unverändert. Direktes Kopieren kann Downloads beschädigen.":"Live FiveM server? Safe Sync preserves served files until restart. Direct copy can break downloads."}</div>
+      {safe && <div className="card">
+        <strong>Safe Sync · {safe.phase==="pending"?(de?"Upload geprüft · Aktivierung ausstehend":"Verified · awaiting activation"):safe.phase|| (de?"Plan geprüft":"Plan verified")}</strong>
+        <div>{safe.added.length} {de?"neu":"new"} · {safe.replaced.length} {de?"geändert":"changed"} · {safe.removed.length} {de?"gelöscht":"deleted"}</div>
+        <div>{safe.hardlinks?(de?"Dateiaustausch mit Hardlink geprüft":"Hardlink replacement tested"):(de?"Hardlinks nicht bestätigt":"Hardlinks unverified")} · {de?"Nur mit Start-Agent. Keine Live-Aktivierung.":"Requires startup agent. No live activation."}</div>
+        <code className="selectable">star-deploy prestart &quot;{link.remote}&quot;</code>
+        <details><summary>{de?"Dateien und Verlauf":"Files and history"}</summary>
+        {[...safe.added.map(x=>"+ "+x),...safe.replaced.map(x=>"~ "+x),...safe.removed.map(x=>"− "+x),...safe.history].map((x,i)=><div className="selectable" key={i}>{x}</div>)}</details>
+        {!["pending","applying","rollingBack"].includes(safe.phase)&&safe.added.length+safe.removed.length+safe.replaced.length>0&&<Button disabled={running||planning} onClick={uploadSafe}>{de?"Für Restart bereitstellen":"Stage for restart"}</Button>}
+      </div>}
       {status?.remoteLockedBy && (
         <MessageBar intent="warning">
           <MessageBarBody>{t("lockedBy", { who: status.remoteLockedBy })}</MessageBarBody>
@@ -751,6 +779,7 @@ function ConfirmDialog({
   onConfirm: () => void;
 }) {
   const t = useT();
+  const {lang}=useI18n();
   const src = (e: SyncEntry) => (dir === "pull" ? e.remote : e.local);
   const copies = entries.filter((e) => src(e));
   const deletes = entries.length - copies.length;
@@ -762,6 +791,7 @@ function ConfirmDialog({
         <DialogBody>
           <DialogTitle>{dir === "pull" ? t("confirmPullTitle") : t("confirmPushTitle")}</DialogTitle>
           <DialogContent className="stack">
+            {dir==="push"&&<strong>{lang==="de"?"Nur für inaktive Ziele. Auf laufenden Servern Safe Sync verwenden, sonst können Downloads fehlschlagen.":"Offline targets only. Use Safe Sync on running servers to avoid broken downloads."}</strong>}
             <div>{t(text, { n: copies.length, d: deletes, bytes: formatBytes(bytes) })}</div>
             <div className="sync-confirm-list">
               {entries.map((e) => (

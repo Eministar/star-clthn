@@ -630,6 +630,8 @@ export const api = {
   forgetRecent: (path: string) => invoke<void>("forget_recent", { path }),
   /** Opens an existing folder in Explorer (folders only, never files). */
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
+  safePlan:(id:string, resolve:string[],probe:boolean)=>invoke<{digest:string;phase:string;added:string[];removed:string[];replaced:string[];hardlinks:boolean|null;history:string[]}>("safe_plan",{id,resolve,probe}),
+  safeStage:(id:string,resolve:string[],digest:string)=>invoke<number>("safe_stage",{id,resolve,digest}),
   syncLinks: () => invoke<SyncLinkInfo[]>("sync_links"),
   syncAddLink: (name: string, local: string, remote: string) =>
     invoke<SyncLinkInfo>("sync_add_link", { name, local, remote }),
