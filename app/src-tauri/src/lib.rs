@@ -208,6 +208,24 @@ fn sync_cancel(id: String) {
 }
 
 #[tauri::command]
+async fn safe_plan(s: State<'_,AppState>,id:String,resolve:Vec<String>,probe:bool)->Res<Value>{
+ let root=map(s.engine.current())?.root.clone();
+ tauri::async_runtime::spawn_blocking(move||{
+ let link=map(clothing_core::sync::find(&root,&id))?;
+ let mut plan=map(clothing_core::deploy::plan(&link,&resolve,&clothing_core::jobs::JobCtx::detached()).map_err(clothing_core::CoreError::Invalid))?;
+ if probe{plan.hardlinks=Some(map(clothing_core::deploy::probe_link(&link).map_err(clothing_core::CoreError::Invalid))?)}
+ Ok(serde_json::json!(plan))
+ }).await.unwrap_or_else(|e|map(Err(clothing_core::CoreError::Invalid(e.to_string()))))
+}
+#[tauri::command]
+fn safe_stage(s:State<AppState>,id:String,resolve:Vec<String>,digest:String)->Res<u64>{
+ let link=map(clothing_core::sync::find(&map(s.engine.current())?.root,&id))?;
+ Ok(s.engine.jobs.spawn("sync","Safe Sync",move|ctx|{
+ let result=clothing_core::deploy::stage(&link,&resolve,&digest,ctx).map_err(clothing_core::CoreError::Invalid)?;
+ Ok(serde_json::json!(result))
+ }))
+}
+#[tauri::command]
 fn start_sync(s: State<AppState>, request: clothing_core::sync::SyncRequest) -> Res<u64> {
     map(s.engine.start_sync(request))
 }
@@ -946,7 +964,7 @@ pub fn run() {
             recent_projects,
             forget_recent,
             open_folder,
-            sync_links,
+            safe_plan, safe_stage, sync_links,
             sync_add_link,
             sync_remove_link,
             sync_status,

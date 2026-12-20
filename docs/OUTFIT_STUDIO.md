@@ -2,7 +2,7 @@
 
 Ein Projekt öffnen, dann in Kleidung über „+ Outfit Studio“ ein Teil übernehmen oder im Studio direkt suchen. Weitere Teile links auswählen. Pro Kategorie bleibt ein Teil aktiv. Ein anderes Geschlecht erfordert ein neues Outfit. Die Häkchen blenden Teile ausschließlich in der Vorschau aus. Vor einem Seitenwechsel speichern.
 
-Die Szene kombiniert die echten YDD-Geometrien in ihrem gemeinsamen Koordinatensystem und ordnet jedem Modell seine eigenen YTD-Materialien zu. Im Entwicklungsbranch sind die Freemode-Basisteile aus GTA V Legacy in Ruhepose verfügbar. Skelettsteuerung, Prop-Anker und YCD-Animation fehlen noch. Unter Einstellungen prüft STAR den GTA-V-Legacy-Pfad über FiveM, Standardordner oder manuelle Auswahl. Es werden keine Spielarchive kopiert.
+Die Szene kombiniert die echten YDD-Geometrien in ihrem gemeinsamen Koordinatensystem und ordnet jedem Modell seine eigenen YTD-Materialien zu. Im Entwicklungsbranch sind die Freemode-Basisteile aus GTA V Legacy in Ruhepose verfügbar. Prop-Anker und YCD-Animation fehlen noch. Unter Einstellungen prüft STAR den GTA-V-Legacy-Pfad über FiveM, Standardordner oder manuelle Auswahl. Es werden keine Spielarchive kopiert.
 
 Speichern legt projektlokale Daten in der zusätzlichen SQLite-Tabelle star_outfits ab. Nach einem Reimport prüft STAR die Zuordnung und die beim Import erfassten Inhalts-Hashes. Bei Änderungen muss das Teil erneut gewählt werden. JSON enthält Collection, lokalen Drawable-Index und den aus dem Buchstaben abgeleiteten Texturindex. Die tatsächliche Verfügbarkeit im Spiel ist ungeprüft. PNG exportiert die sichtbare Kombination. Beide Exporte erhalten keine globalen IDs.
 
@@ -16,7 +16,7 @@ Text, Rechteck, Ellipse und PNG-, JPEG- oder WebP-Bilder hinzufügen. Die gewäh
 
 ## Skelett in der Freemode-Vorschau
 
-„Skelett“ zeigt die Knochen der lokalen YFT in der Grundpose als türkisfarbene Linien. Die Zahl daneben gibt die Anzahl geladener Knochen an. Bei der getesteten Steam-Legacy-Installation sind es jeweils 128. STAR liest die Hierarchie und berechnet die Positionen aus den lokalen Drehungen, Verschiebungen und Skalierungen. Die Anzeige verformt keine Kleidung. Die Schnittprüfung bleibt statisch.
+„Skelett“ zeigt die Knochen der lokalen YFT in der Grundpose als türkisfarbene Linien. Die Zahl daneben gibt die Anzahl geladener Knochen an. Bei der getesteten Steam-Legacy-Installation sind es jeweils 128. STAR liest die Hierarchie und berechnet die Positionen aus den lokalen Drehungen, Verschiebungen und Skalierungen. Die Linien dienen der Orientierung. Bei vorhandenen Gewichten steuert das Rig die Kleidung mit prozeduralen Posen und einer Zeitleiste. Die Schnittprüfung bleibt statisch.
 
 Für die Steam-Installation genügt der lokale CodeWalker-Index. Bei einer eigenen entpackten Quelle gehören `mp_m_freemode_01.yft` und `mp_f_freemode_01.yft` direkt neben die gleichnamigen Modellordner im konfigurierten Freemode-Verzeichnis.
 
@@ -44,7 +44,7 @@ Unter „Rendering und Materialien“ im Einzelmodell einen Shader auswählen. A
 
 Unter Einstellungen einen lokalen Ordner mit streamedpeds_mp.rpf (offen) oder den Unterordnern mp_m_freemode_01 und mp_f_freemode_01 auswählen. Ohne separate Quelle wird mods/x64v.rpf oder x64v.rpf aus Legacy geprüft. Der Leser unterstützt offene RPF7-Verzeichnisse und unkomprimierte Unterarchive. Verschlüsselte Verzeichnisse werden abgelehnt.
 
-Im Outfit Studio „Freemode“ aktivieren. Der erste Artikel bestimmt das Geschlecht. head, uppr, lowr und feet werden ergänzt, sofern kein sichtbarer Artikel den Slot belegt. Beispiel für das erwartete Format ist head_000_r.ydd mit head_diff_000_a_whi.ytd. Torso wählt den lokalen uppr-Index, YTD den Variantenbuchstaben. Dies ersetzt keine Hauttönung. Die Ansicht zeigt die Ruhepose ohne Skelett- und Prop-Transformationen. Das Fadenkreuz zentriert jeweils den nächsten Schnitt. Körperoptionen gelten nur für die Vorschau. Die Darstellung mit echten Basiskörpern ist noch nicht bestätigt.
+Im Outfit Studio „Freemode“ aktivieren. Der erste Artikel bestimmt das Geschlecht. head, uppr, lowr und feet werden ergänzt, sofern kein sichtbarer Artikel den Slot belegt. Beispiel für das erwartete Format ist head_000_r.ydd mit head_diff_000_a_whi.ytd. Torso wählt den lokalen uppr-Index, YTD den Variantenbuchstaben. Dies ersetzt keine Hauttönung. Für kompatible Teile gibt es Stand, T-Pose, Sitzen, Gehen und Sprint. Prop-Anker fehlen. Das Fadenkreuz zentriert jeweils den nächsten Schnitt. Körperoptionen gelten nur für die Vorschau. Die lokale Legacy-Vorschau wurde mit echten Basisteilen geprüft.
 
 ## Steam Legacy und CodeWalker
 

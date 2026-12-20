@@ -17,7 +17,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
         uuid::Uuid::new_v4().simple()
     ));
     let res = (|| -> std::io::Result<()> {
-        let mut f = fs::File::create(&tmp)?;
+        let mut f = fs::File::create_new(&tmp)?;
         f.write_all(data)?;
         f.sync_all()?;
         drop(f);

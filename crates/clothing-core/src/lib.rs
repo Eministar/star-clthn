@@ -24,6 +24,7 @@ pub mod report;
 pub mod settings;
 pub mod shopmeta;
 pub mod streaming;
+pub mod deploy;
 pub mod sync;
 pub mod testkit;
 pub mod texstudio;

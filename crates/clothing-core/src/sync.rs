@@ -878,6 +878,7 @@ pub fn apply(
 ) -> Result<SyncOutcome> {
     let link = find(project_root, &req.link_id)?;
     let (lroot, rroot) = (PathBuf::from(&link.local), PathBuf::from(&link.remote));
+    let _safe = crate::deploy::check_busy(&rroot).map_err(CoreError::Invalid)?;
     let _drive_lock = match req.direction {
         Direction::Push => Some(lock_drive(&rroot)?),
         Direction::Pull => {
@@ -1144,6 +1145,25 @@ mod tests {
         assert_eq!(action(&st(&e), "fxmanifest.lua"), SyncAction::DeleteRemote);
         run(&e, Direction::Push, &[]).unwrap();
         assert!(!e.remote.join("fxmanifest.lua").exists());
+    }
+
+    #[test]
+    fn push_and_undo_preserve_both_stream_cache_links() {
+        let e = env();
+        let live = e.remote.join("feet.ytd");
+        let source = e.local.join("feet.ytd");
+        write(&source, "old");
+        run(&e, Direction::Push, &[]).unwrap();
+        let old = e.project.join("cache-old");
+        fs::hard_link(&live, &old).unwrap();
+        write(&source, "new texture");
+        let result=run(&e, Direction::Push, &[]).unwrap();
+        assert_eq!(fs::read(&old).unwrap(), b"old");
+        let new = e.project.join("cache-new");
+        fs::hard_link(&live, &new).unwrap();
+        assert!(txn::undo(Path::new(&result.change.backup_dir)).unwrap().skipped.is_empty());
+        assert_eq!(fs::read(&new).unwrap(), b"new texture");
+        assert_eq!(fs::read(&live).unwrap(), b"old");
     }
 
     #[test]
