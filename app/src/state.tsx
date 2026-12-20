@@ -25,6 +25,8 @@ interface AppState {
   settings: Settings | null;
   setSettings: (s: Settings) => Promise<void>;
   project: ProjectInfo | null;
+  openingPath: string | null;
+  openProject: (path: string) => Promise<void>;
   refreshProject: () => Promise<void>;
   setProject: (p: ProjectInfo | null) => void;
   page: PageId;
@@ -58,7 +60,14 @@ export function AppStateProvider({
 }) {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettingsState] = useState<Settings | null>(null);
-  const [project, setProject] = useState<ProjectInfo | null>(null);
+  const [project, updateProject] = useState<ProjectInfo | null>(null);
+  const [openingPath, setOpeningPath] = useState<string | null>(null);
+  const opening = useRef(false);
+  const revision = useRef(0);
+  const setProject = useCallback((next: ProjectInfo | null) => {
+    revision.current++;
+    updateProject(next);
+  }, []);
   const [page, setPage] = useState<PageId>("home");
   const [pageParams, setPageParams] = useState<Record<string, any>>({});
   const [jobs, setJobs] = useState<JobInfo[]>([]);
@@ -68,7 +77,9 @@ export function AppStateProvider({
 
   const refreshProject = useCallback(async () => {
     try {
-      setProject(await api.projectInfo());
+      const requested = ++revision.current;
+      const next = await api.projectInfo();
+      if (requested === revision.current) updateProject(next);
     } catch (e) {
       notify("error", errorMessage(e));
     }
@@ -131,6 +142,27 @@ export function AppStateProvider({
     setPageParams(params ?? {});
   }, []);
 
+  const openProject = useCallback(async (path: string) => {
+    if (opening.current) return;
+    if (path === project?.path) {
+      navigate("clothing");
+      return;
+    }
+    opening.current = true;
+    setOpeningPath(path);
+    try {
+      const next = await api.openProject(path);
+      setProject(next);
+      setDataVersion(v => v + 1);
+      navigate("clothing");
+    } catch (e) {
+      notify("error", errorMessage(e));
+    } finally {
+      opening.current = false;
+      setOpeningPath(null);
+    }
+  }, [project?.path, navigate, notify, setProject]);
+
   const importPaths = useCallback(
     async (paths: string[]) => {
       if (paths.length === 0) return;
@@ -162,6 +194,8 @@ export function AppStateProvider({
     setSettings,
     project,
     refreshProject,
+    openingPath,
+    openProject,
     setProject,
     page,
     navigate,

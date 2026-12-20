@@ -1,5 +1,6 @@
 import { ReactElement, useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Dialog, DialogSurface, DialogTitle, Spinner,
   FluentProvider,
   Toast,
   ToastBody,
@@ -187,7 +188,7 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
 
 function Shell() {
   const app = useApp();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   useUpdateNotifications();
   useSyncNotifications();
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1000);
@@ -197,6 +198,7 @@ function Shell() {
   useEffect(() => {
     const un = getCurrentWebview().onDragDropEvent((ev) => {
       const p = ev.payload;
+      if (app.openingPath) { setDragging(false); return; }
       if (p.type === "enter" || p.type === "over") setDragging(true);
       else if (p.type === "leave") setDragging(false);
       else if (p.type === "drop") {
@@ -216,7 +218,7 @@ function Shell() {
       un.then((f) => f());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [app.project, app.importPaths]);
+  }, [app.project, app.importPaths, app.openingPath]);
 
   useEffect(() => {
     const onResize = () => {
@@ -261,11 +263,25 @@ function Shell() {
         </Tooltip>
         {NAV.filter((n) => !n.footer).map(renderItem)}
         <div className="nav-spacer" />
+        {app.project && <button className="nav-item active-project"
+          title={app.project.path} aria-label={t("home.current") + ": " + app.project.name}
+          onClick={() => app.navigate("projects")}>
+          <Folder24Regular />
+          {!collapsed && <span><small>{t("home.current")}</small><strong>{app.project.name}</strong></span>}
+        </button>}
         {NAV.filter((n) => n.footer).map(renderItem)}
       </nav>
       <main className="content">
         <JobsBar />
         <PageView page={app.page} />
+        {app.openingPath && <Dialog open>
+          <DialogSurface>
+            <DialogTitle>{lang === "de" ? "Projekt wird geöffnet …" : "Opening project…"}</DialogTitle>
+            <div className="toolbar" role="status"><Spinner size="small" />
+              <span style={{overflowWrap: "anywhere"}}>{app.openingPath}</span>
+            </div>
+          </DialogSurface>
+        </Dialog>}
       </main>
     </div>
   );
