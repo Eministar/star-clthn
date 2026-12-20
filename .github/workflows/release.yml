@@ -126,7 +126,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Compress-Archive -Path fivem/star_inspector -DestinationPath star_inspector.zip
           $files = @($files) + @(Get-Item target/release/star-deploy.exe,star_inspector.zip)
-          $lines = $files | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
+          $lines = $files | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name.Replace(' ', '.'))" }
           $lines | Set-Content -Encoding utf8 SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
           gh release upload $env:TAG SHA256SUMS.txt target/release/star-deploy.exe star_inspector.zip --clobber
