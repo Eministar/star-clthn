@@ -27,7 +27,7 @@ import { api, BackupInfo, errorMessage, formatBytes, SourceRow } from "../api";
 import { formatDate, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { Card, PageTitle } from "../components/common";
-import { IssueSummary } from "./Home";
+import { IssueSummary, OpenProjectButton, RecentProjects } from "./Home";
 import { SyncPanel } from "../components/SyncPanel";
 
 export function ProjectsPage() {
@@ -57,21 +57,25 @@ export function ProjectsPage() {
   return (
     <div className="page">
       <PageTitle
-        actions={
+        actions={<>
+          <OpenProjectButton />
           <Button appearance={p ? "secondary" : "primary"} icon={<Add24Regular />} onClick={() => setCreateOpen(true)}>
             {t("home.newProject")}
           </Button>
-        }
+        </>}
       >
         {t("projects.title")}
       </PageTitle>
 
-      {!p && <div className="muted">{t("common.noProjectHint")}</div>}
+      {!p && <RecentProjects />}
 
       {p && (
         <>
           <Card icon={<Database24Regular />} title={p.name} description={<span className="selectable">{p.path}</span>}>
             <IssueSummary issues={p.issues} />
+            <Button appearance="primary" onClick={() => app.navigate("clothing")}>
+              {lang === "de" ? "Kleidung anzeigen" : "View clothing"}
+            </Button>
           </Card>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "12px 0" }}>
             <Button icon={<ArrowImport24Regular />} onClick={() => app.pickAndImport(true)}>
@@ -108,6 +112,7 @@ export function ProjectsPage() {
             </Button>
           </div>
 
+          <RecentProjects />
           <div className="section-title">{t("projects.info")}</div>
           <div className="card stack">
             <div className="kv selectable">
@@ -250,7 +255,7 @@ function CreateDialog({ open: isOpen, onClose }: { open: boolean; onClose: () =>
       app.bumpData();
       onClose();
       setName("");
-      app.navigate("home");
+      app.navigate("clothing");
     } catch (e) {
       app.notify("error", errorMessage(e));
     } finally {

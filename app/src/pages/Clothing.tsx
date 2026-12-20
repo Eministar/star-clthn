@@ -205,7 +205,12 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
               <Spinner size="small" />
             </div>
           ) : rows.total === 0 ? (
-            <div className="empty">{app.project.items === 0 ? t("clothing.emptyProject") : t("clothing.empty")}</div>
+            <div className="empty">{app.project.items === 0 ? <>
+              <strong>{app.project.name}</strong>
+              <p>{t("clothing.emptyProject")}</p>
+              <Button appearance="primary" onClick={() => app.pickAndImport(true)}>{t("home.importFolder")}</Button>
+              <Button onClick={() => app.pickAndImport(false)}>{t("home.importFiles")}</Button>
+            </> : t("clothing.empty")}</div>
           ) : layout === "gallery" ? (
             <ClothingGallery total={rows.total} get={rows.get} selected={selected}
               select={setSelected} open={open} contextMenu={contextMenu}

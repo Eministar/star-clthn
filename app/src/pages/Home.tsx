@@ -15,30 +15,8 @@ import { useApp } from "../state";
 import { Card, PageTitle } from "../components/common";
 
 export function HomePage() {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const app = useApp();
-  const [recent, setRecent] = useState<RecentProject[]>([]);
-
-  const reload = () => api.recentProjects().then(setRecent).catch(() => {});
-  useEffect(() => {
-    reload();
-  }, [app.project?.id]);
-
-  const openPath = async (path: string) => {
-    try {
-      app.setProject(await api.openProject(path));
-      app.bumpData();
-      app.navigate("clothing");
-    } catch (e) {
-      app.notify("error", errorMessage(e));
-    }
-  };
-
-  const browse = async () => {
-    const sel = await open({ directory: true, multiple: false });
-    if (typeof sel === "string") openPath(sel);
-  };
-
   const p = app.project;
   return (
     <div className="page">
@@ -72,9 +50,7 @@ export function HomePage() {
             {t("home.newProject")}
           </Button>
         )}
-        <Button icon={<FolderOpen24Regular />} onClick={browse}>
-          {t("home.openProject")}
-        </Button>
+        <OpenProjectButton />
       </div>
 
       {p && (
@@ -88,46 +64,13 @@ export function HomePage() {
             )} · ${formatBytes(p.indexedBytes)}`}
             onClick={() => app.navigate("clothing")}
           >
+            <Button appearance="primary">{t("nav.clothing")}</Button>
             <IssueSummary issues={p.issues} />
           </Card>
         </>
       )}
 
-      <div className="section-title">{t("home.recent")}</div>
-      {recent.length === 0 && <div className="muted">{t("home.noRecent")}</div>}
-      {recent.map((r) => (
-        <Card
-          key={r.path}
-          icon={<History24Regular />}
-          title={
-            <>
-              {r.name}
-              {!r.exists && (
-                <span style={{ color: tokens.colorPaletteRedForeground1, fontSize: 12, marginLeft: 8 }}>
-                  {t("home.missing")}
-                </span>
-              )}
-            </>
-          }
-          description={
-            <>
-              <span className="selectable">{r.path}</span> · {formatDate(lang, r.lastOpened)}
-            </>
-          }
-          onClick={r.exists ? () => openPath(r.path) : undefined}
-        >
-          <Button
-            appearance="subtle"
-            icon={<Dismiss20Regular />}
-            aria-label={t("common.remove")}
-            title={t("common.remove")}
-            onClick={(e) => {
-              e.stopPropagation();
-              api.forgetRecent(r.path).then(reload);
-            }}
-          />
-        </Card>
-      ))}
+      <RecentProjects />
 
       <div className="section-title">{t("home.workflow")}</div>
       <ol className="muted" style={{ margin: 0, paddingLeft: 20, lineHeight: "24px" }}>
@@ -162,4 +105,65 @@ export function IssueSummary({ issues }: { issues: number[] }) {
       )}
     </div>
   );
+}
+
+export function OpenProjectButton() {
+  const { t, lang } = useI18n();
+  const app = useApp();
+  const browse = async () => {
+    try {
+      const path = await open({
+        directory: true,
+        multiple: false,
+        title: lang === "de" ? "Projektordner mit project.json auswählen" : "Choose the folder containing project.json",
+        defaultPath: app.settings?.projectsDir || app.appInfo?.defaultProjectsDir,
+      });
+      if (typeof path === "string") await app.openProject(path);
+    } catch (e) {
+      app.notify("error", errorMessage(e));
+    }
+  };
+  return <Button icon={<FolderOpen24Regular />} disabled={!!app.openingPath} onClick={browse}>
+    {t("home.openProject")}
+  </Button>;
+}
+
+export function RecentProjects() {
+  const app = useApp();
+  const { t, lang } = useI18n();
+  const [recent, setRecent] = useState<RecentProject[] | null>(null);
+  const active = app.project?.path;
+  useEffect(() => {
+    let current = true;
+    api.recentProjects().then(rows => {
+      if (current) setRecent(rows);
+    }).catch(e => { if (current) app.notify("error", errorMessage(e)); });
+    return () => { current = false; };
+  }, [active, app.dataVersion]);
+  const rows = recent?.filter(r => r.path !== active);
+  if (!rows || (!rows.length && active)) return null;
+  return <>
+    <div className="section-title">{t("home.recent")}</div>
+    {!rows.length && <div className="muted">{t("home.noRecent")}</div>}
+    {rows.map(r => <div className="card recent-project" key={r.path}>
+      <button className="project-target" disabled={!r.exists || !!app.openingPath}
+        onClick={() => app.openProject(r.path)}>
+        <History24Regular />
+        <span className="card-text">
+          <strong>{r.name}</strong>
+          <span className="card-desc" title={r.path}>{r.path} · {formatDate(lang, r.lastOpened)}</span>
+        </span>
+        {r.exists ? <span className="open-label">{lang === "de" ? "Öffnen" : "Open"}</span>
+          : <span style={{color: tokens.colorPaletteRedForeground1}}>{t("home.missing")}</span>}
+      </button>
+      <Button appearance="subtle" icon={<Dismiss20Regular />}
+        aria-label={t("common.remove") + " · " + r.name} title={t("common.remove")}
+        onClick={async () => {
+          try {
+            await api.forgetRecent(r.path);
+            setRecent(prev => prev?.filter(x => x.path !== r.path) ?? null);
+          } catch (e) { app.notify("error", errorMessage(e)); }
+        }} />
+    </div>)}
+  </>;
 }
