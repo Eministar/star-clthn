@@ -35,6 +35,12 @@ try {
   for (const [width,mode] of [[1350,"back"],[1350,"wide"],[920,"escape"]]) {
     await page.setViewportSize({width,height:780});
     await grid.locator(".gallery-open").first().waitFor();
+    // Wait for ResizeObserver to repaginate the virtual grid before picking a tile.
+    await page.waitForFunction(() => {
+      const grid = document.querySelector(".clothing-gallery");
+      const row = grid?.querySelector(".gallery-row");
+      return row && row.childElementCount === Math.max(1, Math.floor(grid.clientWidth / (row.offsetHeight - 20)));
+    });
     await grid.evaluate(el=>el.scrollTop=2413);
     await page.waitForFunction(()=>document.querySelector(".clothing-gallery").scrollTop===2413);
     await page.waitForFunction(()=> {
