@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Lang } from "./i18n";
 
 export interface UpdatePrefs {
+  candidates: boolean;
   autoCheck: boolean;
   autoInstall: boolean;
   lastCheck: string | null;
@@ -17,6 +18,7 @@ export interface AvailableUpdate {
 
 export interface UpdateStatus {
   currentVersion: string;
+  catalog: boolean;
   configured: boolean;
   endpoint: string | null;
   prefs: UpdatePrefs;
@@ -36,6 +38,9 @@ export interface UpdateProgress {
 }
 
 export const updaterApi = {
+  versions: () => invoke<string[]>("update_versions"),
+  channel: (candidates:boolean) => invoke<UpdateStatus>("update_channel",{candidates}),
+  switchTo: (target:string, save:string|null) => invoke<void>("update_switch",{target,save}),
   status: () => invoke<UpdateStatus>("update_status"),
   check: () => invoke<UpdateStatus>("update_check"),
   install: () => invoke<void>("update_install"),

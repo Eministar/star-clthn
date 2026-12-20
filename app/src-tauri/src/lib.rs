@@ -775,6 +775,8 @@ pub fn run() {
         std::process::exit(mcp_server::run_cli(&args));
     }
     let paths = AppPaths::default_location();
+    #[cfg(debug_assertions)]
+    let paths = std::env::var_os("STAR_TEST_DATA_DIR").map(AppPaths::at).unwrap_or(paths);
     let _guard = init_logging(&paths);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting");
     let engine = Arc::new(Engine::new(paths));
@@ -930,6 +932,9 @@ pub fn run() {
             mcp_client_configs,
             mcp_close_session,
             mcp_test,
+            updater::update_versions,
+            updater::update_switch,
+            updater::update_channel,
             update_status,
             update_check,
             update_install,

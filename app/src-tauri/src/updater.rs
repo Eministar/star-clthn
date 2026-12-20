@@ -49,6 +49,7 @@ fn is_repo_slug(r: &str) -> bool {
 pub struct UpdatePrefs {
     /// Check for updates when the app starts.
     pub auto_check: bool,
+    pub candidates: bool,
     /// Download and install found updates without asking.
     pub auto_install: bool,
     /// RFC 3339 time of the last successful check.
@@ -59,6 +60,7 @@ impl Default for UpdatePrefs {
     fn default() -> Self {
         Self {
             auto_check: true,
+            candidates: false,
             auto_install: false,
             last_check: None,
         }
@@ -93,13 +95,15 @@ impl UpdaterState {
     }
 
     fn save(&self, p: &UpdatePrefs) -> Result<(), String> {
-        *self.prefs.lock().unwrap() = p.clone();
+        let mut current = self.prefs.lock().unwrap();
         let tmp = self.prefs_path.with_extension("json.tmp");
         if let Some(dir) = self.prefs_path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         std::fs::write(&tmp, serde_json::to_vec_pretty(p).unwrap()).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.prefs_path).map_err(|e| e.to_string())
+        std::fs::rename(&tmp, &self.prefs_path).map_err(|e| e.to_string())?;
+        *current = p.clone();
+        Ok(())
     }
 }
 
@@ -109,6 +113,7 @@ pub struct UpdateStatus {
     current_version: String,
     /// False for local builds without an update source.
     configured: bool,
+    catalog: bool,
     endpoint: Option<String>,
     prefs: UpdatePrefs,
     available: Option<AvailableUpdate>,
@@ -126,7 +131,9 @@ pub struct AvailableUpdate {
 fn available(u: &Update) -> AvailableUpdate {
     AvailableUpdate {
         version: u.version.clone(),
-        date: u.date.map(|d| time_rfc3339(d.unix_timestamp().max(0) as u64)),
+        date: u
+            .date
+            .map(|d| time_rfc3339(d.unix_timestamp().max(0) as u64)),
         notes: u.body.clone().filter(|b| !b.trim().is_empty()),
     }
 }
@@ -141,6 +148,7 @@ pub fn status(app: &AppHandle, st: &UpdaterState) -> UpdateStatus {
     UpdateStatus {
         current_version: app.package_info().version.to_string(),
         configured: endpoint().is_some(),
+        catalog: repository().is_some(),
         endpoint: endpoint(),
         prefs: st.prefs(),
         available: st.pending.lock().unwrap().as_ref().map(available),
@@ -209,6 +217,16 @@ pub async fn check(app: &AppHandle) -> Result<UpdateStatus, UpdateError> {
         ));
     };
     let _busy = begin(&st)?;
+    let target = if st.prefs().candidates && repository().is_some() {
+        releases().await?.into_iter().next()
+    } else {
+        None
+    };
+    let url = if let Some(v) = &target {
+        manifest(v)?
+    } else {
+        url
+    };
     let url = url
         .parse()
         .map_err(|e| simple("badEndpoint", format!("{url}: {e}")))?;
@@ -220,6 +238,9 @@ pub async fn check(app: &AppHandle) -> Result<UpdateStatus, UpdateError> {
         .build()
         .map_err(|e| classify(&e))?;
     let found = updater.check().await.map_err(|e| classify(&e))?;
+    if let (Some(target), Some(update)) = (&target, &found) {
+        validate_target(update, target)?;
+    }
     tracing::info!(
         found = found.as_ref().map(|u| u.version.as_str()),
         "update check"
@@ -283,6 +304,15 @@ pub async fn install(app: &AppHandle) -> Result<(), UpdateError> {
             "Kein Update gefunden. Bitte zuerst nach Updates suchen.",
         )
     })?;
+    apply(app, &st, update, None).await
+}
+
+async fn apply(
+    app: &AppHandle,
+    st: &UpdaterState,
+    update: Update,
+    save: Option<PathBuf>,
+) -> Result<(), UpdateError> {
     let jobs_running = app
         .try_state::<crate::AppState>()
         .map(|s| {
@@ -293,10 +323,10 @@ pub async fn install(app: &AppHandle) -> Result<(), UpdateError> {
                 .any(|j| j.status == clothing_core::jobs::JobStatus::Running)
         })
         .unwrap_or(false);
-    if jobs_running {
+    if save.is_none() && (jobs_running || unsafe_to_restart(app)) {
         return Err(simple(
             "jobsRunning",
-            "Es laufen noch Aufgaben (z. B. Import oder Build). Bitte warten, bis sie fertig sind.",
+            "Bitte offene Texture-Studio-Änderungen speichern und laufende Aufgaben abschließen.",
         ));
     }
     let handle = app.clone();
@@ -337,6 +367,27 @@ pub async fn install(app: &AppHandle) -> Result<(), UpdateError> {
             err
         })?;
     // `download` has verified the signature at this point.
+    if let Some(path) = save {
+        use std::io::Write;
+        let io = |e: std::io::Error| simple("io", e.to_string());
+        let mut tmp =
+            tempfile::NamedTempFile::new_in(path.parent().ok_or_else(|| simple("io", "Path"))?)
+                .map_err(io)?;
+        tmp.write_all(&bytes).map_err(io)?;
+        tmp.persist_noclobber(&path).map_err(|e| io(e.error))?;
+        return Ok(());
+    }
+    if unsafe_to_restart(app) {
+        return Err(simple(
+            "jobsRunning",
+            "Bitte laufende Aufgaben abschließen.",
+        ));
+    }
+    if semver::Version::parse(&update.version).is_ok_and(|v| v < app.package_info().version) {
+        let mut p = st.prefs();
+        p.auto_install = false;
+        st.save(&p).map_err(|e| simple("io", e))?;
+    }
     tracing::info!(version = %update.version, bytes = bytes.len(), "update downloaded and verified, installing");
     let _ = app.emit(
         "update-progress",
@@ -356,6 +407,180 @@ pub async fn install(app: &AppHandle) -> Result<(), UpdateError> {
     app.restart();
 }
 
+fn unsafe_to_restart(app: &AppHandle) -> bool {
+    let s = app.state::<crate::AppState>();
+    s.engine
+        .studio_info()
+        .ok()
+        .flatten()
+        .is_some_and(|x| x.dirty)
+        || s.engine
+            .jobs
+            .list()
+            .iter()
+            .any(|j| j.status == clothing_core::jobs::JobStatus::Running)
+}
+fn repository() -> Option<&'static str> {
+    if option_env!("STAR_UPDATE_ENDPOINT").is_some_and(|s| !s.trim().is_empty()) {
+        return None;
+    }
+    option_env!("STAR_UPDATE_REPO")
+        .map(str::trim)
+        .filter(|s| is_repo_slug(s))
+}
+fn version(raw: &str) -> Option<semver::Version> {
+    let v = semver::Version::parse(raw).ok()?;
+    if !v.build.is_empty()
+        || (!v.pre.is_empty()
+            && !v
+                .pre
+                .as_str()
+                .strip_prefix("rc.")
+                .is_some_and(|n| n.parse::<u32>().is_ok()))
+    {
+        return None;
+    }
+    Some(v)
+}
+fn parse_releases(value: serde_json::Value) -> Vec<String> {
+    let mut list = std::collections::BTreeSet::new();
+    for row in value.as_array().into_iter().flatten() {
+        if row["draft"] != false {
+            continue;
+        }
+        let Some(v) = row["tag_name"]
+            .as_str()
+            .and_then(|x| x.strip_prefix('v'))
+            .and_then(version)
+        else {
+            continue;
+        };
+        if row["prerelease"] != !v.pre.is_empty() {
+            continue;
+        }
+        let Some(assets) = row["assets"].as_array() else {
+            continue;
+        };
+        let exe = format!("STAR.Clothing.Manager_{v}_x64-setup.exe");
+        if ["latest.json", &exe, &format!("{exe}.sig")]
+            .iter()
+            .all(|n| assets.iter().any(|a| a["name"] == *n))
+        {
+            list.insert(v);
+        }
+    }
+    list.into_iter().rev().map(|v| v.to_string()).collect()
+}
+async fn releases() -> Result<Vec<String>, UpdateError> {
+    let repo = repository().ok_or_else(|| simple("notConfigured", "GitHub"))?;
+    let network = |e: reqwest::Error| simple("network", e.to_string());
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = reqwest::Client::builder()
+        .user_agent("STAR-Clothing-Manager")
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(network)?;
+    let mut data = client
+        .get(format!(
+            "https://api.github.com/repos/{repo}/releases?per_page=100"
+        ))
+        .send()
+        .await
+        .map_err(network)?
+        .error_for_status()
+        .map_err(network)?;
+    let mut body = Vec::new();
+    while let Some(chunk) = data.chunk().await.map_err(network)? {
+        if body.len() + chunk.len() > 8 * 1024 * 1024 {
+            return Err(simple("network", "Release catalog exceeds limit"));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let list = parse_releases(
+        serde_json::from_slice(&body).map_err(|e| simple("network", e.to_string()))?,
+    );
+    if list.is_empty() {
+        return Err(simple("network", "No compatible Windows releases"));
+    }
+    Ok(list)
+}
+fn manifest(v: &str) -> Result<String, UpdateError> {
+    let repo = repository().ok_or_else(|| simple("notConfigured", "GitHub"))?;
+    let v = version(v).ok_or_else(|| simple("badEndpoint", "Version"))?;
+    Ok(format!(
+        "https://github.com/{repo}/releases/download/v{v}/latest.json"
+    ))
+}
+fn validate_target(update: &Update, v: &str) -> Result<(), UpdateError> {
+    let expected = manifest(v)?.replace(
+        "latest.json",
+        &format!("STAR.Clothing.Manager_{v}_x64-setup.exe"),
+    );
+    if update.version != v
+        || update.download_url.as_str() != expected
+        || update.signature.is_empty()
+    {
+        return Err(simple("signature", "Unexpected version or package"));
+    }
+    Ok(())
+}
+#[tauri::command]
+pub async fn update_versions() -> Result<Vec<String>, UpdateError> {
+    releases().await
+}
+
+#[tauri::command]
+pub fn update_channel(app: AppHandle, candidates: bool) -> Result<UpdateStatus, UpdateError> {
+    let st = app.state::<UpdaterState>();
+    let guard = begin(&st)?;
+    let mut p = st.prefs();
+    p.candidates = candidates;
+    p.auto_install = false;
+    p.last_check = None;
+    st.save(&p).map_err(|e| simple("io", e))?;
+    *st.pending.lock().unwrap() = None;
+    drop(guard);
+    Ok(status(&app, &st))
+}
+
+#[tauri::command]
+pub async fn update_switch(
+    app: AppHandle,
+    target: String,
+    save: Option<PathBuf>,
+) -> Result<(), UpdateError> {
+    let st = app.state::<UpdaterState>();
+    let _guard = begin(&st)?;
+    if save.as_ref().is_some_and(|p| {
+        !p.is_absolute()
+            || p.exists()
+            || p.extension().is_none_or(|x| !x.eq_ignore_ascii_case("exe"))
+    }) {
+        return Err(simple("io", "Choose a new installer path"));
+    }
+    if !releases().await?.contains(&target) {
+        return Err(simple("noUpdate", "Release unavailable"));
+    }
+    let url = manifest(&target)?
+        .parse()
+        .map_err(|_| simple("badEndpoint", "URL"))?;
+    let wanted = target.clone();
+    let update = app
+        .updater_builder()
+        .endpoints(vec![url])
+        .map_err(|e| classify(&e))?
+        .version_comparator(move |_, remote| remote.version.to_string() == wanted)
+        .timeout(Duration::from_secs(90))
+        .build()
+        .map_err(|e| classify(&e))?
+        .check()
+        .await
+        .map_err(|e| classify(&e))?
+        .ok_or_else(|| simple("noUpdate", "Release unavailable"))?;
+    validate_target(&update, &target)?;
+    apply(&app, &st, update, save).await
+}
+
 pub fn set_prefs(
     st: &UpdaterState,
     auto_check: bool,
@@ -371,6 +596,22 @@ pub fn set_prefs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stable_rc_and_rollback_catalog() {
+        let row=|v:&str|serde_json::json!({"tag_name":format!("v{v}"),"draft":false,"prerelease":v.contains("-rc."),"assets":[
+            {"name":"latest.json"},{"name":format!("STAR.Clothing.Manager_{v}_x64-setup.exe")},{"name":format!("STAR.Clothing.Manager_{v}_x64-setup.exe.sig")}
+        ]});
+        let mut hidden=row("1.0.0");
+        hidden["draft"]=serde_json::json!(true);
+        let mut unsigned=row("2.0.0");
+        unsigned["assets"].as_array_mut().unwrap().pop();
+        assert_eq!(parse_releases(serde_json::json!([hidden,unsigned,row("0.3.0-rc.2"),row("0.2.9"),row("0.3.0-rc.10"),row("0.3.0"),row("0.3.0-beta.1")])),
+            ["0.3.0","0.3.0-rc.10","0.3.0-rc.2","0.2.9"]);
+        assert!(version("../v1").is_none());
+        let old:UpdatePrefs=serde_json::from_str(r#"{"autoCheck":true,"autoInstall":true}"#).unwrap();
+        assert!(!old.candidates && old.auto_install);
+    }
 
     #[test]
     fn repo_slugs() {

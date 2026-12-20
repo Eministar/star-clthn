@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.10
+
+- Projekte direkt von der Startseite und unter „Projekte“ öffnen. Das aktive Projekt bleibt in der Navigation sichtbar. Neue Projekte bieten sofort den Import an.
+- In Einstellungen → Updates lassen sich jetzt stabile Versionen und optional Release Candidates auswählen. Standardmäßig bleibt der stabile Kanal aktiv.
+- Installer direkt herunterladen oder die Version wechseln. STAR prüft die Update-Signatur vor dem Speichern oder Installieren.
+- Vor einem Downgrade Projekte sichern und den Installer für die Rückkehr speichern. Versionen bis einschließlich 0.2.9 enthalten keine Versionsauswahl.
+
 Alle Funktionen sind technisch implementiert und automatisiert getestet. **Nicht im Spiel (FiveM) getestet.** Vor dem Einsatz auf einem Server bitte mit Kopien testen (siehe `docs/FIVEM_TESTPLAN.md`).
 
 ## v0.2.9
