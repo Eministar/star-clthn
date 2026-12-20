@@ -117,10 +117,10 @@ export function OpenProjectButton() {
       const path = await open({
         directory: true,
         multiple: false,
-        title: lang === "de" ? "Projektordner mit project.json auswählen" : "Choose the folder containing project.json",
+        title: lang === "de" ? "STAR-Projekt oder Clothing-Pack auswählen" : "Choose a STAR project or clothing pack",
         defaultPath: app.settings?.projectsDir || app.appInfo?.defaultProjectsDir,
       });
-      if (typeof path === "string") await app.openProject(path);
+      if (typeof path === "string") await app.openProject(path, true);
     } catch (e) {
       app.notify("error", errorMessage(e));
     }

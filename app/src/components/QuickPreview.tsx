@@ -11,7 +11,7 @@ import { ClothingPreview } from "./ClothingPreview";
 import { usePreviewRequest } from "./previewRequests";
 import { usePagedRows } from "./VirtualList";
 
-export const launchPreview = (path:string) => invoke("quick_launch",{path});
+export const launchPreview = api.launchPreview;
 export function QuickButtons() {
   const de=useI18n().lang==="de";
   const app=useApp();

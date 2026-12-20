@@ -19,7 +19,37 @@ fn ext(p: &Path) -> String {
         .to_ascii_lowercase()
 }
 pub fn supported(p: &Path) -> bool {
-    p.is_dir() || matches!(ext(p).as_str(), "zip" | "ydd" | "ytd" | "yld")
+    p.is_dir() || (p.is_file() && asset(p)) || archive_source(p).is_some()
+}
+
+// Explorer may expose a virtual ZIP folder with or without the .zip suffix.
+// Never guess past an existing directory, or widen a subfolder to the whole ZIP.
+fn archive_source(path: &Path) -> Option<(PathBuf, PathBuf)> {
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    for parent in path.ancestors() {
+        if parent.is_dir() {
+            break;
+        }
+        let archive = if ext(parent) == "zip" {
+            parent.to_owned()
+        } else {
+            if parent.exists() {
+                break;
+            }
+            let mut name = parent.file_name()?.to_owned();
+            name.push(".zip");
+            parent.with_file_name(name)
+        };
+        if archive.is_file() {
+            return Some((archive, path.strip_prefix(parent).ok()?.to_owned()));
+        }
+    }
+    None
 }
 fn asset(p: &Path) -> bool {
     matches!(ext(p).as_str(), "ydd" | "ytd" | "yld")
@@ -49,7 +79,7 @@ fn safe_path(s: &str) -> Result<PathBuf> {
     }
     Ok(s.into())
 }
-fn unpack(path: &Path, root: &Path, ctx: &JobCtx) -> Result<Vec<PathBuf>> {
+fn unpack(path: &Path, scope: &Path, root: &Path, ctx: &JobCtx) -> Result<Vec<PathBuf>> {
     let file = fs::File::open(path).map_err(|e| CoreError::io(path, e))?;
     let mut zip = zip::ZipArchive::new(file).map_err(bad)?;
     let total = zip.len();
@@ -70,6 +100,9 @@ fn unpack(path: &Path, root: &Path, ctx: &JobCtx) -> Result<Vec<PathBuf>> {
             continue;
         }
         let relative = safe_path(&name)?;
+        if !relative.starts_with(scope) {
+            continue;
+        }
         if !entry.is_file()
             || entry.is_symlink()
             || entry.encrypted()
@@ -113,10 +146,10 @@ pub(crate) fn inputs(
     let mut result = vec![];
     let mut dirs = vec![];
     for path in paths {
-        if ext(path) != "zip" || path.is_dir() {
+        let Some((archive, scope)) = archive_source(path) else {
             result.push(path.clone());
             continue;
-        }
+        };
         let base = dd.join("imports");
         fs::create_dir_all(&base).map_err(|e| CoreError::io(&base, e))?;
         let name = crate::fsutil::sanitize_file_name(
@@ -126,7 +159,7 @@ pub(crate) fn inputs(
             .prefix(&format!("{}-", name.chars().take(40).collect::<String>()))
             .tempdir_in(&base)
             .map_err(|e| CoreError::io(&base, e))?;
-        result.extend(unpack(path, dir.path(), ctx)?);
+        result.extend(unpack(&archive, &scope, dir.path(), ctx)?);
         dirs.push(dir);
     }
     Ok((result, dirs))
@@ -173,8 +206,8 @@ pub fn quick(engine: &Engine, path: &Path) -> Result<Value> {
     }
     let ctx = JobCtx::detached();
     let root = &engine.paths().data_dir;
-    let files = if ext(path) == "zip" && !path.is_dir() {
-        unpack(path, &root.join("files"), &ctx)?
+    let files = if let Some((archive, scope)) = archive_source(path) {
+        unpack(&archive, &scope, &root.join("files"), &ctx)?
     } else {
         loose(path)?
     };
@@ -236,6 +269,26 @@ pub fn quick(engine: &Engine, path: &Path) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn explorer_zip_folders() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().join("Goldstein_Shirt_FiveM");
+        let archive = base.with_extension("zip");
+        fs::File::create(&archive).unwrap();
+        for path in [&base, &archive] {
+            let folder = path.join("goldstein_shirt");
+            assert!(supported(&folder));
+            assert_eq!(
+                archive_source(&folder),
+                Some((archive.clone(), "goldstein_shirt".into()))
+            );
+            assert!(!supported(&folder.join("../outside")));
+        }
+        fs::create_dir(&base).unwrap();
+        assert_eq!(archive_source(&base), None);
+        assert_eq!(archive_source(&base.join("missing")), None);
+    }
+
     #[test]
     fn archive_paths() {
         for x in [

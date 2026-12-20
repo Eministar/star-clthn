@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 #[tauri::command]
 pub(super) fn quick_launch(path: PathBuf) -> Result<(), String> {
-    if !path.is_absolute() || !path.exists() || !clothing_core::packs::supported(&path) {
+    if !path.is_absolute() || !clothing_core::packs::supported(&path) {
         return Err("ZIP / YDD / YTD / YLD".into());
     }
     std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)

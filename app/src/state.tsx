@@ -26,7 +26,7 @@ interface AppState {
   setSettings: (s: Settings) => Promise<void>;
   project: ProjectInfo | null;
   openingPath: string | null;
-  openProject: (path: string) => Promise<void>;
+  openProject: (path: string, previewPack?: boolean) => Promise<void>;
   refreshProject: () => Promise<void>;
   setProject: (p: ProjectInfo | null) => void;
   page: PageId;
@@ -142,7 +142,7 @@ export function AppStateProvider({
     setPageParams(params ?? {});
   }, []);
 
-  const openProject = useCallback(async (path: string) => {
+  const openProject = useCallback(async (path: string, previewPack = false) => {
     if (opening.current) return;
     if (path === project?.path) {
       navigate("clothing");
@@ -151,7 +151,12 @@ export function AppStateProvider({
     opening.current = true;
     setOpeningPath(path);
     try {
-      const next = await api.openProject(path);
+      const next = await api.openProject(path).catch(async (error) => {
+        if (!previewPack || error?.code !== "not_a_project") throw error;
+        await api.launchPreview(path);
+        return null;
+      });
+      if (!next) return;
       setProject(next);
       setDataVersion(v => v + 1);
       navigate("clothing");

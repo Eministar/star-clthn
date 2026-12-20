@@ -642,6 +642,7 @@ export const api = {
     invoke<number>("start_sync", { request }),
   createProject: (name: string, parent?: string) =>
     invoke<ProjectInfo>("create_project", { name, parent: parent ?? null }),
+  launchPreview: (path: string) => invoke<void>("quick_launch", { path }),
   openProject: (path: string) => invoke<ProjectInfo>("open_project", { path }),
   closeProject: () => invoke<void>("close_project"),
   projectInfo: () => invoke<ProjectInfo | null>("project_info"),
