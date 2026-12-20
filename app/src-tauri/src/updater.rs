@@ -474,6 +474,7 @@ fn parse_releases(value: serde_json::Value) -> Vec<String> {
 async fn releases() -> Result<Vec<String>, UpdateError> {
     let repo = repository().ok_or_else(|| simple("notConfigured", "GitHub"))?;
     let network = |e: reqwest::Error| simple("network", e.to_string());
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let client = reqwest::Client::builder()
         .user_agent("STAR-Clothing-Manager")
         .timeout(Duration::from_secs(20))
