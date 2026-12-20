@@ -78,6 +78,25 @@ try {
       ),
     );
   }
+  if (process.env.STAR_INSPECTOR_TEST) {
+    const control=(action,input)=>invoke("inspector_control",{action,input});
+    const {token}=await control("start");
+    try {
+      const queued=await control("queue",{action:"check",photo:false,picks:outfit.picks,projectId:project.id});
+      const post=(route,data,key=token)=>fetch("http://127.0.0.1:47946/"+route,{method:"POST",headers:{authorization:"Bearer "+key},body:JSON.stringify(data)});
+      const request={action:"check",photo:false};
+      assert.equal((await post("next",request,"wrong")).status,403);
+      assert.equal((await post("next",{...request,action:"apply"})).status,409);
+      const sent=await (await post("next",request)).json();
+      assert.equal(sent.id,queued.id);
+      assert.equal(sent.parts.length,2);
+      const sample={id:sent.id,status:"invalid_variation",gender:"female",failedPart:1};
+      assert.equal((await post("result",sample)).status,200);
+      assert.equal((await post("result",sample)).status,409);
+      assert.equal((await control("status")).report.failedPart,1);
+      console.log("Inspector loopback passed.");
+    } finally {await control("stop");}
+  }
   await btn("Clipping").click();
   const report = page.getByTestId("crossings");
   await report.waitFor();
@@ -89,6 +108,14 @@ try {
     for(const gender of ["male","female"]){
       const base=await invoke("freemode",{body:{gender,torso:0,skin:0,exclude:[]}});
       assert.equal(base.length,6);
+      if(gender==="female")for (const part of base){
+        const ids = new Set();
+        for(const m of part.geometry.meshes) {
+          const buf=Buffer.from(m.skin,"base64");
+          for(let k=0;k<buf.length;k+=8)for(let j=0;j<4;j++) if(buf[k+4+j])ids.add(buf[k+j]);
+        }
+        if(part.slot==="uppr" || part.slot==="lowr") assert(ids.size>3,part.slot+" has only "+ids.size+" weighted bone(s)");
+      }
       const alternate = await invoke("freemode", { body: { gender, head: 2, hair: 3, torso: 4, exclude: ["feet","lowr","jbib"] } });
       assert.deepEqual(alternate.map(p=>p.model), ["head_002_r.ydd","hair_003_u.ydd","uppr_004_r.ydd"]);
       assert(alternate.every(p=>Object.keys(p.maps.images).length>0));
@@ -141,6 +168,21 @@ try {
     await page.locator('[data-testid="joint-count"]:text-is("128")').waitFor();
     if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.screenshot({path:join(process.env.STAR_PREVIEW_SCREENSHOTS,"skeleton.png")});
     await bones.click();
+    const pose = page.getByTestId("pose");
+    await bones.click();
+    await pose.selectOption("t");
+    await delay(1500);
+    if(process.env.STAR_PREVIEW_SCREENSHOTS) await page.screenshot({path:join(process.env.STAR_PREVIEW_SCREENSHOTS,"t-pose.png")});
+    await bones.click();
+    await pose.selectOption("walk");
+    await delay(800);
+    if(process.env.STAR_PREVIEW_SCREENSHOTS) await page.screenshot({path:join(process.env.STAR_PREVIEW_SCREENSHOTS,"walk.png")});
+    await btn("Play").click();
+    await page.waitForFunction(()=> document.querySelector('[data-testid="frame"]')?.innerText !== "0/60");
+    await btn("Pause").click();
+    await page.getByLabel("Frame",{exact:true}).fill("15");
+    assert.equal(await page.getByTestId("frame").innerText(), "15/60");
+    await pose.selectOption("bind");
     await btn("Clipping").click();
     await report.waitFor();
     console.log("Legacy",status.count,await report.innerText());
@@ -149,7 +191,15 @@ try {
   await btn(/^(3D Preview|3D-Vorschau)$/).click();
   await btn("Resource Explorer").click();
   await page.locator("summary").filter({ hasText: resource.resourceName }).first().click();
-  await page.locator("summary").filter({ hasText: outfit.document.parts[0].collection }).first().click();
+  await btn("Streaming").click();
+  await page.getByTestId("streaming-results").waitFor();
+  const stats=(await invoke("list_jobs")).find(j=>j.kind==="streaming").result;
+  assert.equal(stats.items,2);
+  assert(stats.estimatedGeometryBytes>0 && stats.estimatedTextureBytes>0, JSON.stringify(stats));
+  assert.equal(stats.incomplete,0);
+  assert(stats.top.every(i=>i.models.length===1 && Object.keys(i.models[0][1].lods).length));
+  console.log("Streaming estimates", stats.estimatedGeometryBytes, stats.estimatedTextureBytes);
+  await page.locator("summary").filter({ hasText: outfit.document.parts[0].collection + " ·" }).first().click();
   await page.getByRole("button", { name: /feet · 1 YDD · [1-9]\d* YTD/ }).click();
   await page.waitForFunction(() => document.querySelectorAll(".gallery-open").length === 1);
   await page.getByRole("searchbox").fill("feet_000");
@@ -180,6 +230,7 @@ try {
   await page.locator(".model-canvas canvas").waitFor();
   await btn("+ Text").click();
   await btn("+ ●").click();
+  await (await import("./test-paint.mjs")).testPaint(page);
   await btn(/^(Save layers|Ebenen speichern)$/).click();
   await btn("← Studio").click();
   await btn(/^(Layer editor|Ebeneneditor)$/).click();

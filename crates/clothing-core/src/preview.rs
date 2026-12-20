@@ -119,7 +119,15 @@ pub fn data_url(png: &[u8]) -> String {
 }
 
 type Stamp = (PathBuf, u64, SystemTime);
-type CachedModel = (Stamp, u64, Arc<Vec<DrawableEntry>>);
+struct ParsedModel {
+    entries: Vec<DrawableEntry>,
+    palettes: Vec<ydd_guard::Palettes>,
+}
+impl std::ops::Deref for ParsedModel {
+    type Target = [DrawableEntry];
+    fn deref(&self) -> &Self::Target { &self.entries }
+}
+type CachedModel = (Stamp, u64, Arc<ParsedModel>);
 #[derive(Default)]
 pub(crate) struct ModelCache(Mutex<VecDeque<CachedModel>>);
 
@@ -132,23 +140,30 @@ fn stamp(path: &Path) -> Result<Stamp> {
     ))
 }
 
+pub(crate) fn indexed_model(bytes: Vec<u8>) -> Result<Vec<DrawableEntry>> {
+    parse_model(validate_resource(bytes, rsc7::VERSION_YDD)?)
+}
 pub fn read_ydd(path: &Path) -> Result<Vec<DrawableEntry>> {
     let bytes = resource_bytes(path, rsc7::VERSION_YDD)?;
     parse_model(bytes)
 }
 fn parse_model(bytes:Vec<u8>)->Result<Vec<DrawableEntry>>{
-    ydd_guard::check(&bytes)?;
+    Ok(parse_rigged(bytes)?.entries)
+}
+fn parse_rigged(bytes: Vec<u8>) -> Result<ParsedModel> {
+    let palettes = ydd_guard::check(&bytes)?;
     let entries = std::panic::catch_unwind(|| ydd::parse_ydd(&bytes))
         .map_err(|_| invalid("Beschädigte oder unbekannte YDD-Struktur."))?
         .map_err(invalid)?;
     if entries.is_empty() {
         return Err(invalid("Das YDD enthält keine Drawables."));
     }
-    Ok(entries)
+    if palettes.len() != entries.len() { return Err(invalid("YDD palette mismatch")); }
+    Ok(ParsedModel {entries,palettes})
 }
 
 impl ModelCache {
-    fn load(&self, path: &Path) -> Result<Arc<Vec<DrawableEntry>>> {
+    fn load(&self, path: &Path) -> Result<Arc<ParsedModel>> {
         let key = stamp(path)?;
         let mut entries = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(index) = entries.iter().position(|(id, _, _)| id == &key) {
@@ -157,7 +172,7 @@ impl ModelCache {
             entries.push_front(entry);
             return Ok(model);
         }
-        let model = Arc::new(read_ydd(path)?);
+        let model = Arc::new(parse_rigged(resource_bytes(path, rsc7::VERSION_YDD)?)?);
         let weight = model
             .iter()
             .map(|entry| {
@@ -179,7 +194,7 @@ impl ModelCache {
                             .index_buffer
                             .as_ref()
                             .map_or(0, |i| i.indices.len() as u64 * 4);
-                        vb + ib + 256
+                        vb + ib + 792
                     })
                     .sum::<u64>();
                 4096 + textures + buffers
@@ -267,6 +282,9 @@ pub struct LodInfo {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Mesh {
+    // Per vertex: 4 palette-resolved u8 joint indices, 4 normalized u8 weights.
+    #[serde(skip_serializing_if="Option::is_none")]
+    skin: Option<String>,
     // Interleaved float32 little-endian: position, normal, UV0 and tangent.
     vertices: String,
     // Triangle list, uint32 little-endian.
@@ -489,15 +507,52 @@ fn material_images(
 }
 
 fn geometry(d: &Drawable, level: LodLevel) -> Result<Geometry> {
+    weighted_geometry(d,level,None)
+}
+
+fn skin_stream(buffer: &ydd::VertexBuffer, vertices: &[ydd::UnifiedVertex], palette: &[u16]) -> Option<String> {
+    // Legacy ped declarations may store blend indices as Colour. The unified
+    // vertex reader only populates them for UByte4. These bytes are indices.
+    let indices = buffer.declaration.as_ref()?.components.iter()
+        .find(|c| c.semantic == ydd::VertexSemantic::BlendIndices)?;
+    if !matches!(indices.component_type, ydd::VertexComponentType::Colour | ydd::VertexComponentType::UByte4) {
+        return None;
+    }
+    let stride = usize::from(buffer.vertex_stride);
+    let offset = usize::from(indices.offset);
+    if offset + 4 > stride { return None; }
+    let mut bytes=Vec::with_capacity(vertices.len()*8);
+    for (number, v) in vertices.iter().enumerate() {
+        let start = number.checked_mul(stride)?.checked_add(offset)?;
+        let joint_ids = buffer.data.get(start..start+4)?;
+        let w=v.blend_weights;
+        let weights=[w.x,w.y,w.z,w.w];
+        let sum: f32=weights.iter().sum();
+        if !(0.98..=1.02).contains(&sum) || weights.iter().any(|&x| x<0.0) { return None; }
+        for (&idx,weight) in joint_ids.iter().zip(weights) {
+            let joint = if weight>0.0 { *palette.get(idx as usize)? } else {0};
+            if joint>=128 { return None; }
+            bytes.push(joint as u8);
+        }
+        bytes.extend(weights.map(|x|(255.0*x/sum).round() as u8));
+    }
+    Some(STANDARD.encode(bytes))
+}
+
+fn weighted_geometry(d:&Drawable,level:LodLevel,palettes:Option<&ydd_guard::Palettes>)->Result<Geometry>{
+    let ordinal = match level {
+        LodLevel::High=>0, LodLevel::Medium=>1, LodLevel::Low=>2, LodLevel::VeryLow=>3,
+    };
     let mut meshes = Vec::new();
     let mut warnings = Vec::new();
     let mut vertex_count = 0;
     let mut index_count = 0;
-    for g in d
+    for (number,g) in d
         .lod(level)
         .into_iter()
         .flat_map(|l| &l.models)
         .flat_map(|m| &m.geometries)
+        .enumerate()
     {
         let (Some(v), Some(i)) = (&g.vertex_buffer, &g.index_buffer) else {
             if warnings.is_empty() {
@@ -525,6 +580,8 @@ fn geometry(d: &Drawable, level: LodLevel) -> Result<Geometry> {
                 .iter()
                 .any(|c| c.semantic == ydd::VertexSemantic::TexCoord0)
         });
+        let skin = palettes.and_then(|table|table[ordinal].get(number))
+            .and_then(|ids|skin_stream(v,&vertices,ids));
         let mut vb = Vec::with_capacity(vertices.len() * 48);
         for x in vertices {
             let p = x.position;
@@ -540,6 +597,7 @@ fn geometry(d: &Drawable, level: LodLevel) -> Result<Geometry> {
         }
         let ib: Vec<_> = i.indices.iter().flat_map(|x| x.to_le_bytes()).collect();
         meshes.push(Mesh {
+            skin,
             vertices: STANDARD.encode(vb),
             indices: STANDARD.encode(ib),
             shader: g.shader_id,
@@ -634,6 +692,23 @@ impl Engine {
             .collect())
     }
 
+    pub fn rig_summary(&self, model_id:i64) -> Result<serde_json::Value> {
+        let geo = self.model_geometry(model_id,0,None)?;
+        let meshes = geo.meshes.iter().map(|m|{
+            let mut used = std::collections::BTreeSet::new();
+            if let Some(data) = &m.skin {
+                let bytes = STANDARD.decode(data).map_err(invalid)?;
+                for v in bytes.chunks_exact(8) {
+                    for i in 0..4 {
+                        if v[4+i] != 0 { used.insert(v[i]); }
+                    }
+                }
+            }
+            Ok(serde_json::json!({"weighted":m.skin.is_some(),"boneIndices":used,"shader":m.shader}))
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"modelId":model_id,"drawable":0,"lod":geo.lod,"meshes":meshes}))
+    }
+
     pub fn model_geometry(
         &self,
         model_id: i64,
@@ -643,7 +718,7 @@ impl Engine {
         let (path, _) = self.preview_files(model_id, None, false)?;
         let entries = self.preview_models.load(&path)?;
         let (d, level) = choose(&entries, drawable, lod)?;
-        geometry(d, level)
+        weighted_geometry(d, level, entries.palettes.get(drawable))
     }
 
     pub fn model_textures(

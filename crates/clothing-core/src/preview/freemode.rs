@@ -302,10 +302,10 @@ impl Engine {
     ) -> Result<Vec<BodyPart>> {
         let mut result = Vec::new();
         let mut budget = 128 * 1024 * 1024usize;
-        for (slot, model, entry, dictionary) in self.base_assets(gender, appearance, exclude)? {
+        for (slot, model, entry, dictionary, palettes) in self.base_assets(gender, appearance, exclude)? {
             let d = &entry.drawable;
             let lod = d.best_lod().ok_or_else(|| invalid("LOD"))?.level;
-            let geometry = geometry(d, lod)?;
+            let geometry = weighted_geometry(d, lod, Some(&palettes))?;
             let letter = if matches!(slot, "feet" | "lowr") {
                 char::from(b'a' + appearance.skin)
             } else {
@@ -325,7 +325,7 @@ impl Engine {
             let size = geometry
                 .meshes
                 .iter()
-                .map(|m| m.vertices.len() + m.indices.len())
+                .map(|m| m.vertices.len() + m.indices.len() + m.skin.as_ref().map_or(0,String::len))
                 .sum::<usize>()
                 + images.values().map(String::len).sum::<usize>();
             budget = budget
@@ -349,7 +349,7 @@ impl Engine {
         gender: &str,
         appearance: Appearance,
         exclude: &[String],
-    ) -> Result<Vec<(&'static str, String, DrawableEntry, Option<Dictionary>)>> {
+    ) -> Result<Vec<(&'static str, String, DrawableEntry, Option<Dictionary>, ydd_guard::Palettes)>> {
         let ped = match gender {
             "male" => "mp_m_freemode_01",
             "female" => "mp_f_freemode_01",
@@ -387,7 +387,7 @@ impl Engine {
                 .into_iter()
                 .find(|f| source.has(f))
                 .ok_or_else(|| invalid(format!("{ped}/{slot}_{index:03} missing")))?;
-            let entries = parse_model(source.read(&model, rsc7::VERSION_YDD)?)?;
+            let mut entries = parse_rigged(source.read(&model, rsc7::VERSION_YDD)?)?;
             if entries.len() != 1 {
                 return Err(invalid("Ambiguous Freemode drawable"));
             }
@@ -408,7 +408,7 @@ impl Engine {
                         .and_then(|bytes| Dictionary::read_preview(&bytes).map_err(invalid))
                 })
                 .transpose()?;
-            result.push((slot, model, entries.into_iter().next().unwrap(), dictionary));
+            result.push((slot, model, entries.entries.pop().unwrap(), dictionary, entries.palettes.pop().unwrap()));
         }
         Ok(result)
     }
@@ -527,7 +527,7 @@ mod tests {
                         .base_assets(gender, look, &excluded)
                         .unwrap_or_else(|err| panic!("{gender}/{slot}/{i}: {err}"));
                     assert_eq!(entries.len(), 1);
-                    let (_, model, entry, tex) = &entries[0];
+                    let (_, model, entry, tex, _) = &entries[0];
                     let (maps, imgs, warnings) =
                         material_images(&entry.drawable, tex.as_ref(), 128);
                     assert!(
@@ -551,6 +551,7 @@ mod tests {
                     p.maps.warnings
                 );
                 assert!(!p.geometry.meshes.is_empty());
+                assert!(p.geometry.meshes.iter().all(|m|m.skin.is_some()),"{} {}",gender,p.model);
             }
         }
     }

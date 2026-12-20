@@ -12,6 +12,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage, formatBytes, RecentProject } from "../api";
 import { formatDate, useI18n } from "../i18n";
 import { useApp } from "../state";
+import { QuickButtons } from "../components/QuickPreview";
 import { Card, PageTitle } from "../components/common";
 
 export function HomePage() {
@@ -43,6 +44,7 @@ export function HomePage() {
   return (
     <div className="page">
       <PageTitle>{t("home.welcome")}</PageTitle>
+      <QuickButtons />
       <p className="muted" style={{ marginTop: -12, marginBottom: 20 }}>
         {t("home.subtitle")}
       </p>

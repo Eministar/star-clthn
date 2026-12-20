@@ -13,3 +13,4 @@
 *.pfx
 *.p12
 *password*.txt
+graphify-out/

@@ -12,6 +12,7 @@ export function errorMessage(e: unknown): string {
 }
 
 export interface AppInfo {
+  quickPath?: string | null;
   version: string;
   dataDir: string;
   logsDir: string;

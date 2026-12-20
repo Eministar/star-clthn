@@ -1,3 +1,4 @@
+import { Streaming } from "./Streaming";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
   Button,
@@ -61,6 +62,7 @@ function Branch({ source, pick }: { source: SourceRow; pick: (p: Path) => void }
           <div className="muted" style={{ overflowWrap: "anywhere" }}>
             {source.rootPath}
           </div>
+          <Streaming source={source} />
           {error || (!groups && <Spinner size="small" />)}
           {[...collections].map(([collection, rows]) => (
             <details key={collection}>

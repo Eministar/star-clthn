@@ -29,6 +29,7 @@ pub struct ToolDef {
 }
 
 pub enum PlanPayload {
+    Inspector(Value),
     Outfit(String,clothing_core::outfits::Outfit),
     Fix(Box<FixPlan>),
     Variants {
@@ -286,6 +287,7 @@ fn plan_reply(
 fn apply_payload(ctx: &CallCtx, p: crate::StoredPlan, a: &Value) -> R {
     let e = &ctx.server.engine;
     let id = match p.payload {
+        PlanPayload::Inspector(plan) => return ok(crate::inspector::submit(e, plan)?),
         PlanPayload::Outfit(project,doc) => {
             let current=e.current().map_err(err)?;
             let id=clothing_core::outfits::write(&current,&project,None,0,Some(&doc)).map_err(err)?;
@@ -884,6 +886,24 @@ fn t_batch_thumbnails(ctx: &CallCtx, a: &Value) -> R {
     let job = ctx.server.engine.start_thumbnails(req_str(a,"projectId")?, ids,
         a_str(a, "mode").unwrap_or("auto").into(), a_bool(a,"variants",false), out);
     started(ctx, job, a)
+}
+
+#[path = "layer_tools.rs"]
+mod layer_tools;
+include!("inspector_tools.rs");
+
+fn t_model_rig(ctx: &CallCtx, a: &Value) -> R {
+    ok(ctx.server.engine.rig_summary(a_i64(a,"fileId").ok_or("fileId")?).map_err(err)?)
+}
+
+fn t_rig(ctx: &CallCtx, a: &Value) -> R {
+    let joints=ctx.server.engine.freemode_skeleton(req_str(a,"gender")?).map_err(err)?;
+    ok(json!({"joints":joints}))
+}
+
+fn t_stream(ctx: &CallCtx, a: &Value) -> R {
+    let out = a_str(a,"outputPath").map(|p|check_path(ctx,p)).transpose()?;
+    started(ctx,ctx.server.engine.start_streaming(req_str(a,"projectId")?,a_i64(a,"resourceId").ok_or("resourceId")?,out),a)
 }
 
 fn t_set_cover(ctx: &CallCtx, a: &Value) -> R {
@@ -1845,6 +1865,10 @@ pub fn all() -> Vec<ToolDef> {
         ]), &["planId"]), t_compare_fix),
         def("fix_errors", "Korrekturen ausführen", Edit, false, true, "Führt einen Korrekturplan aus (Sicherung, erneute Analyse, Rückgängig möglich). Verlustbehaftete Pläne brauchen Erweiterten Zugriff.", apply_props(), t_fix_errors),
         def("optimize_project", "Optimierung ausführen", Edit, false, true, "Führt einen Plan aus preview_optimization aus.", apply_props(), t_fix_errors),
+        layer_tools::read_tool(), layer_tools::save_tool(),
+        def("get_model_rig","Modellbindung",Read,true,false,"Gewichte und Knochenzuordnung eines YDD.",obj(json!({"fileId":int("YDD",1,i64::MAX)}),&["fileId"]),t_model_rig),
+        def("get_freemode_rig","Freemode-Skelett",Read,true,false,"Lokale YFT-Hierarchie in Ruhepose mit Knochen-IDs.",obj(json!({"gender":en("Freemode",&["male","female"])}),&["gender"]),t_rig),
+        def("streaming_report","Streaming",Edit,false,false,"Geschätzter Speicher, LODs, Duplikate, 15 größte Einträge. Optional vollständiger JSON-Export.",obj(props([("projectId",s("Projekt-ID")),("resourceId",int("Resource",1,i64::MAX)),("outputPath",s("Neuer JSON-Pfad"))].into_iter().chain(wait_props()).collect()),&["projectId","resourceId"]),t_stream),
         def("get_build_report", "Build-Bericht", Read, true, false, "Bericht über Projekt, Quellen, Texturformate, Slots und Probleme.", none(), t_build_report),
         def("export_build_report", "Bericht exportieren", Edit, false, false, "Bericht als .html, .json oder .csv speichern.", obj(props(vec![("outputPath", s("Zieldatei"))]), &["outputPath"]), t_export_report),
         // ---- builder
@@ -1887,6 +1911,7 @@ pub fn all() -> Vec<ToolDef> {
         def("apply_plan", "Plan ausführen", Edit, false, true, "Führt einen beliebigen bestätigten Plan aus (planId + confirmationToken). Destruktive Pläne brauchen Erweiterten Zugriff.", apply_props(), t_apply_plan),
     ]
     .into_iter()
+    .chain(inspector_defs())
     .map(|mut t| {
         // restoring a backup is the only full-only preview consumer; all apply tools check per plan
         if t.name == "preview_restore_backup" {

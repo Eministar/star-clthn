@@ -86,6 +86,7 @@
 .clothing-preview:fullscreen, .detached-preview { background: var(--fallback-bg); padding: 16px; overflow: auto; }
 .clothing-preview:fullscreen { --stage-height: max(220px, calc(100dvh - 245px)); }
 .detached-preview { height: 100%; box-sizing: border-box; }
+.detached-preview section .clothing-preview:not(:fullscreen) { --stage-height: max(240px, calc(100dvh - 445px)); }
 .detached-preview h1 { margin: 0 0 8px; font-size: 20px; }
 .detached-preview .clothing-preview:not(:fullscreen) { --stage-height: max(240px, calc(100dvh - 290px)); }
 .preview-cache-limit { display: flex; align-items: center; gap: 8px; }
