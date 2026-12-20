@@ -38,7 +38,7 @@ import { usePreviewRequest } from "../components/previewRequests";
 
 const COMPONENT_SLOTS = ["head", "berd", "hair", "uppr", "lowr", "hand", "feet", "teef", "accs", "task", "decl", "jbib"];
 const PROP_SLOTS = ["p_head", "p_eyes", "p_ears", "p_mouth", "p_lhand", "p_rhand", "p_lwrist", "p_rwrist", "p_hip", "p_lfoot", "p_rfoot", "ph_lhand", "ph_rhand"];
-const COLS = "24px 92px minmax(90px, 1.3fr) minmax(90px, 1fr) 72px 40px";
+const COLS = "var(--clothing-columns)";
 /** "mp_f_neroclothing_6" → "neroclothing_6" (the ped is shown separately). */
 const shortCollection = (c: string | null) => (c ? c.replace(/^mp_[mf]_/i, "") : "–");
 
@@ -67,6 +67,23 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
   const [focus, setFocus] = useState(0);
   const [layout, setLayout] = useState(previews ? "gallery" : "compact");
   const [widePreview, setWidePreview] = useState(false);
+  const closePreview = () => {
+    setSelected(null);
+    setWidePreview(false);
+    if (layout !== "gallery") searchInput.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (selected === null) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat ||
+          document.fullscreenElement || document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+      if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      event.preventDefault();
+      closePreview();
+    };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [selected, layout]);
   const [thumbMode, setThumbMode] = useState<ThumbnailMode>("auto");
   const [clearing, setClearing] = useState(false);
   const q = useDebounced(search, 200);
@@ -306,8 +323,8 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
                         <Cube20Regular />
                       )}
                     </span>
-                    <span className="mono">{itemName(r)}</span>
-                    <span className="truncate" title={r.label ?? undefined}>
+                    <span className="mono truncate" title={[itemName(r), r.collection, genderLabel(r.gender)].filter(Boolean).join(" · ")}>{itemName(r)}</span>
+                    <span className={r.label ? "truncate" : "truncate empty-label"} data-collection={shortCollection(r.collection)} title={r.label ?? r.collection ?? undefined}>
                       {r.label ?? <span className="tertiary">–</span>}
                     </span>
                     <span className="truncate muted" title={r.collection ?? undefined}>
@@ -331,7 +348,9 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
           {selected === null ? <div className="empty">{t("clothing.select")}</div> : <>
             <div className="clothing-preview-navigation">
               <Button className="clothing-back" appearance="subtle" size="small" icon={<ArrowLeft20Regular />}
-                onClick={() => { setSelected(null); setWidePreview(false); searchInput.current?.focus(); }}>{t("preview.backToList")}</Button>
+                onClick={closePreview} aria-keyshortcuts="Escape" title="Esc">
+                {layout === "gallery" ? t("preview.backToGallery") : t("preview.backToList")}
+              </Button>
               <Button className="clothing-toggle-list" appearance="subtle" size="small" icon={<PanelLeft20Regular />}
                 aria-expanded={!widePreview} onClick={() => setWidePreview((value) => !value)}>
                 {t(widePreview ? "preview.showList" : "preview.hideList")}

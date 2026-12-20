@@ -31,6 +31,33 @@ export function SettingsPage() {
   if (!s) return null;
 
   const update = (patch: Partial<Settings>) => app.setSettings({ ...s, ...patch });
+  const chooseGame = async (auto: boolean) => {
+    try {
+      const path = auto ? null : await open({ directory: true });
+      if (!auto && !path) return;
+      const gtaDir = await invoke<string | null>("gta_installation", { path });
+      if (gtaDir) await update({ gtaDir });
+      else app.notify("error", de ? "Keine passende Installation gefunden" : "No matching installation found");
+    } catch (e) {
+      app.notify("error", String(e));
+    }
+  };
+
+  const readGame = async () => {
+    working(true);
+    try {
+      const count = await invoke<number | null>("index_game");
+      if (count) {
+        setIndex({ available: true, count });
+        if (s.freemodeDir) await update({ freemodeDir: null });
+      }
+    } catch (e) {
+      app.notify("error", String((e as Error).message ?? e));
+    } finally {
+      working(false);
+    }
+  };
+
   const autoWorkers = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
 
   return (
@@ -38,32 +65,45 @@ export function SettingsPage() {
       <PageTitle>{t("settings.title")}</PageTitle>
 
       <UpdatePanel />
-      <Card icon={<DocumentFolder24Regular />} title="GTA V · PC Legacy">
-        <div className="stack">
-          <span>{s.gtaDir || (de ? "Kein Spielordner ausgewählt" : "No game folder selected")}</span>
-          {index?.available&&<><div className="muted">{de?"Freemode direkt aus GTA V lesen. Wähle nur eine vertrauenswürdige CodeWalker.Core.dll aus deiner CodeWalker-Installation. Benötigt .NET 8.":"Read Freemode directly from GTA V. Select only a trusted CodeWalker.Core.dll from your CodeWalker installation. Requires .NET 8."}</div>
-          <Button disabled={indexing} onClick={async()=>{working(true);try{
-            const count=await invoke<number|null>("index_game");
-            if(count){setIndex({available:true,count});if(s.freemodeDir)await update({freemodeDir:null});}
-          }catch(e){app.notify("error",String((e as Error).message??e))}finally{working(false)}}}>
-          {indexing?"…":index.count?"CodeWalker · "+index.count+" · "+(de?"Aktualisieren":"Refresh"):(de?"Mit CodeWalker einlesen":"Index with CodeWalker")}</Button></>}
-          <div className="muted">{de?"Optionaler Freemode-Ordner hat Vorrang.":"An optional Freemode folder overrides the game index."}</div>
-          <div>
-            {[true,false].map(auto=><Button key={String(auto)} onClick={async()=>{
-              try {
-                const path=auto?null:await open({directory:true});
-                if(!auto&&!path)return;
-                const gtaDir=await invoke<string|null>("gta_installation",{path});
-                if(gtaDir)await update({gtaDir});
-                else app.notify("error",de?"Keine passende Installation gefunden":"No matching installation found");
-              }catch(e){app.notify("error",String(e))}
-            }}>{auto?(de?"Automatisch erkennen":"Detect"):(de?"Auswählen":"Browse")}</Button>)}
-            <Button onClick={async()=>{const dir=await open({directory:true});if(dir)await update({freemodeDir:dir})}}>{de?"Freemode-Ordner":"Freemode folder"}</Button>
-            {s.freemodeDir&&<Button onClick={()=>update({freemodeDir:null})}>× {s.freemodeDir}</Button>}
-            {s.gtaDir&&<Button onClick={()=>update({gtaDir:null})}>{de?"Entfernen":"Clear"}</Button>}
+      <section className="legacy-settings" aria-labelledby="legacy-heading">
+        <h2 className="section-title" id="legacy-heading">GTA V · PC Legacy</h2>
+        <Card title={de ? "Spielordner" : "Game folder"}
+          description={s.gtaDir || (de ? "Kein Spielordner ausgewählt" : "No game folder selected")}>
+          <div className="legacy-actions">
+            <Button disabled={indexing} onClick={() => chooseGame(true)}>{de ? "Automatisch erkennen" : "Detect"}</Button>
+            <Button disabled={indexing} onClick={() => chooseGame(false)}>{de ? "Auswählen" : "Browse"}</Button>
+            {s.gtaDir && <Button disabled={indexing} onClick={() => update({ gtaDir: null })}>{de ? "Entfernen" : "Clear"}</Button>}
           </div>
-        </div>
-      </Card>
+        </Card>
+        {index?.available && (
+          <Card title={de ? "Freemode aus GTA V" : "Freemode from GTA V"}
+            description={<>
+              {de ? "Wähle nur eine vertrauenswürdige CodeWalker.Core.dll aus deiner CodeWalker-Installation. Benötigt .NET 8."
+                : "Select only a trusted CodeWalker.Core.dll from your CodeWalker installation. Requires .NET 8."}
+              {index.count != null && <span className="legacy-status">{de ? "Indexierte Dateien" : "Indexed files"} · {index.count}</span>}
+              {s.freemodeDir && <span className="legacy-status">{de ? "Nach erfolgreichem Einlesen wird der optionale Ordner abgewählt." : "A successful import clears the optional folder selection."}</span>}
+            </>}>
+            <Button disabled={indexing} onClick={readGame}>
+              {indexing ? (de ? "Wird eingelesen …" : "Reading…") : index.count
+                ? (de ? "Index aktualisieren" : "Refresh index")
+                : (de ? "Mit CodeWalker einlesen" : "Index with CodeWalker")}
+            </Button>
+          </Card>
+        )}
+        <Card title={de ? "Freemode-Ordner (optional)" : "Freemode folder (optional)"}
+          description={<>
+            {de ? "Dieser Ordner hat Vorrang vor den Spieldateien." : "This folder takes priority over game files."}
+            {s.freemodeDir && <span className="legacy-status">{s.freemodeDir}</span>}
+          </>}>
+          <div className="legacy-actions">
+            <Button disabled={indexing} onClick={async () => {
+              const dir = await open({ directory: true });
+              if (dir) await update({ freemodeDir: dir });
+            }}>{de ? "Ordner auswählen" : "Browse folder"}</Button>
+            {s.freemodeDir && <Button disabled={indexing} onClick={() => update({ freemodeDir: null })}>{de ? "Entfernen" : "Clear"}</Button>}
+          </div>
+        </Card>
+      </section>
 
       <div className="section-title">
         {t("settings.appearance")}

@@ -254,19 +254,22 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
     }
   };
   return (
-    <div className="stack" style={{ minHeight: 0, minWidth:0 }}>
+    <div className="stack outfit-stage">
+      <div className="outfit-viewport">
+      {!visible.length && <div className="outfit-empty">{parts.length ? (de ? "Alle Teile ausgeblendet" : "All items hidden") : (de ? "Vorschau" : "Preview")}</div>}
       <div
         className="outfit-host" aria-busy={!ready&&!!visible.length&&!error}
         ref={host}
         style={{
           position: "relative",
           flex: 1,
-          minHeight: 250,
+          minHeight: 0,
           overflow: "hidden",
           background: bg,
           borderRadius: 6,
         }}
       />
+      </div>
       {!ready&&!!visible.length&&!error&&<div role="status">{de?"Modelle werden geladen…":"Loading models…"}</div>}
       {analysis && (
         <div role="status" data-testid="crossings">
@@ -303,9 +306,9 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
         </div>
       )}
       {error && (
-        <details open={!ready} style={{ maxHeight: 90, overflow: "auto" }}><summary>{de?"Modellhinweise":"Model notes"}</summary><div role="alert">{error}</div></details>
+        <details open={!ready}><summary>{de?"Modellhinweise":"Model notes"}</summary><div role="alert">{error}</div></details>
       )}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+      <div className="outfit-tools outfit-camera">
         {(["front", "back", "left", "right", "reset"] as const).map((view, i) => (
           <Button size="small" key={view} onClick={() => viewer.current?.setView(view)}>
             {de ? ["Vorne", "Hinten", "Links", "Rechts", "Zurücksetzen"][i] : view}
@@ -314,6 +317,8 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
         <Button size="small" disabled={!ready} onClick={screenshot}>
           PNG
         </Button>
+      </div>
+      <div className="outfit-tools">
         <Button
           size="small"
           disabled={checking || !ready || (!!rig && pose!=="bind") || visible.length < (body ? 1 : 2) || visible.length > 16}
@@ -375,6 +380,9 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
             </label>
           </>
         )}
+        <details className="outfit-display">
+          <summary>{de ? "Darstellung" : "Display"}</summary>
+          <div className="outfit-tools">
         <Checkbox label="Ortho" checked={ortho} onChange={() => setOrtho(!ortho)} />
         <Checkbox label="Wireframe" checked={wire} onChange={() => setWire(!wire)} />
         <Slider
@@ -384,7 +392,9 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
           onChange={(_, d) => setLight(d.value)}
           aria-label={de ? "Licht" : "Light"}
         />
-        <input type="color" value={bg} onChange={(e) => setBg(e.target.value)} />
+        <input type="color" aria-label={de ? "Hintergrund" : "Background"} value={bg} onChange={(e) => setBg(e.target.value)} />
+          </div>
+        </details>
       </div>
     </div>
   );

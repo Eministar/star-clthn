@@ -1,4 +1,7 @@
-import { Button, Input, Select, Checkbox, Spinner } from "@fluentui/react-components";
+import { Add20Regular, Checkmark20Regular, ClothesHanger24Regular, Delete20Regular, MoreHorizontal20Regular, ChevronLeft20Regular, ChevronRight20Regular } from "@fluentui/react-icons";
+import { useVisible } from "../components/ClothingPreview";
+import { usePreviewRequest } from "../components/previewRequests";
+import { Button, Input, Select, Checkbox, Spinner, Menu, MenuTrigger, MenuPopover, MenuList, MenuItem } from "@fluentui/react-components";
 import { invoke } from "@tauri-apps/api/core";
 import { ask, save } from "@tauri-apps/plugin-dialog";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
@@ -15,6 +18,16 @@ type Saved = {
   document: { name: string; parts: { slot: string; drawable: number }[] };
   picks: (Pick | null)[];
 };
+
+function Thumbnail({ item }: {item: ItemRow}) {
+  const app = useApp();
+  const { ref, visible } = useVisible<HTMLSpanElement>();
+  const result = usePreviewRequest(visible ? JSON.stringify([app.project?.id, app.dataVersion, item.id, "auto"]) : null,
+    () => api.clothingThumbnail(item.id, "auto"), true);
+  return <span ref={ref} className="outfit-thumb" aria-hidden>
+    {result?.value ? <img src={result.value.url} alt="" /> : <ClothesHanger24Regular />}
+  </span>;
+}
 
 export function OutfitPage() {
   const app = useApp();
@@ -137,10 +150,11 @@ function Editor({ project }: { project: string }) {
     ) ?? [];
   const blocked = busy || !name.trim() || !parts.length || !!missing.length;
   return (
-    <div className="page stack" style={{ height: "100%", overflow: "auto" }}>
-      <h1>Outfit Studio</h1>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+    <div className="page stack outfit-page">
+      <header className="outfit-actions">
+        <h1 className="page-title">Outfit Studio</h1>
         <Select
+          aria-label={de ? "Gespeichertes Outfit" : "Saved outfit"}
           disabled={busy}
           value={active?.id ?? ""}
           onChange={(_, d) => load(saved.find((x) => x.id === d.value))}
@@ -153,122 +167,107 @@ function Editor({ project }: { project: string }) {
             </option>
           ))}
         </Select>
-        <Input placeholder="Name" value={name} onChange={(_, d) => setName(d.value)} />
+        <Input className="outfit-name" aria-label={de ? "Outfitname" : "Outfit name"} placeholder="Name" value={name} onChange={(_, d) => setName(d.value)} />
         <Button appearance="primary" disabled={blocked} onClick={() => write("save")}>
           {de ? "Speichern" : "Save"}
         </Button>
-        <Button disabled={blocked} onClick={() => write("copy")}>
-          {de ? "Duplizieren" : "Duplicate"}
-        </Button>
-        <Button disabled={blocked} onClick={exportJson}>
-          JSON
-        </Button>
-        <Button disabled={busy || !active} onClick={() => write("delete")}>
-          {de ? "Löschen" : "Delete"}
-        </Button>
-        <Button disabled={busy} onClick={() => load()}>
+        <Button icon={<Add20Regular />} disabled={busy} onClick={() => load()}>
           {de ? "Neu" : "New"}
         </Button>
-      </div>
+        <Menu>
+          <MenuTrigger disableButtonEnhancement>
+            <Button icon={<MoreHorizontal20Regular />} aria-label={de ? "Weitere Aktionen" : "More actions"} />
+          </MenuTrigger>
+          <MenuPopover><MenuList>
+            <MenuItem disabled={blocked} onClick={() => write("copy")}>{de ? "Duplizieren" : "Duplicate"}</MenuItem>
+            <MenuItem disabled={blocked} onClick={exportJson}>{de ? "JSON exportieren" : "Export JSON"}</MenuItem>
+            <MenuItem disabled={busy || !active} onClick={() => write("delete")}>{de ? "Löschen" : "Delete"}</MenuItem>
+          </MenuList></MenuPopover>
+        </Menu>
+      </header>
       {missing.length > 0 && (
         <div role="alert">
           {de ? "Fehlt oder geändert. Bitte neu zuordnen" : "Missing or changed. Reassign"} —{" "}
           {missing.map((x) => x.slot + " " + x.drawable).join(", ")}
         </div>
       )}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(210px,26%) minmax(340px,1fr) minmax(180px,23%)",
-          gap: 12,
-          flex: 1,
-          minHeight: 420,
-        }}
-      >
-        <div className="stack" style={{ minHeight: 0 }}>
+      <div className="outfit-workspace">
+        <aside className="outfit-sidebar">
+          <h2>{de ? "Katalog" : "Catalog"} <span>{total}</span></h2>
           <Input
-            placeholder={de ? "Kategorie, Name, Resource" : "Slot, name, resource"}
+            aria-label={de ? "Katalog durchsuchen" : "Search catalog"}
+            placeholder={de ? "Slot, Name, Resource" : "Slot, name, resource"}
             value={q}
-            onChange={(_, d) => {
-              setQ(d.value);
-              setOffset(0);
-            }}
+            onChange={(_, d) => { setQ(d.value); setOffset(0); }}
           />
-          <div style={{ overflowY: "auto", flex: 1 }}>
-            {rows.map((i) => (
-              <Button
-                key={i.id}
-                style={{ width: "100%", justifyContent: "start", textAlign: "left" }}
-                appearance="subtle"
-                disabled={busy || !i.gender || !i.hasModel}
-                onClick={() => add(i.id)}
-              >
-                <div>
-                  {i.gender === "male" ? "♂" : "♀"} {i.label || itemName(i)}
-                  <div className="muted">
-                    {i.sourceName} · {i.collection}
-                  </div>
-                </div>
-              </Button>
-            ))}
+          <div className="outfit-list" key={offset + "/" + q}>
+            {rows.map(item => {
+              const selected = parts.some(p => p.detail.item.id === item.id);
+              const replaces = parts.find(p => p.detail.item.slotCode === item.slotCode);
+              const sub = [item.sourceName, item.collection?.replace(/^mp_[mf]_/, "")].filter(Boolean);
+              const hint = !selected && replaces
+                ? (de ? "Ersetzt " : "Replaces ") + itemName(replaces.detail.item)
+                : item.collection;
+              return <button key={item.id} className="outfit-choice" aria-pressed={selected}
+                disabled={busy || !item.gender || !item.hasModel}
+                title={[itemName(item), hint].filter(Boolean).join(" · ")}
+                onClick={() => { if (!selected) void add(item.id); }}>
+                <Thumbnail item={item} />
+                <span className="outfit-caption">
+                  <strong>{item.label || itemName(item)}</strong>
+                  <small>{item.gender === "male" ? "♂" : item.gender === "female" ? "♀" : ""} {[...new Set(sub)].join(" · ")}</small>
+                </span>
+                {selected ? <Checkmark20Regular /> : <Add20Regular />}
+              </button>;
+            })}
+            {!rows.length && <p className="muted">{de ? "Keine Treffer" : "No results"}</p>}
           </div>
-          <div>
-            <Button disabled={!offset} onClick={() => setOffset(offset - 40)}>
-              ‹
-            </Button>{" "}
-            {Math.min(offset + 1, total)}–{Math.min(offset + 40, total)} / {total}{" "}
-            <Button disabled={offset + 40 >= total} onClick={() => setOffset(offset + 40)}>
-              ›
-            </Button>
+          <div className="outfit-pager">
+            <Button size="small" icon={<ChevronLeft20Regular />} aria-label={de ? "Zurück" : "Previous"}
+              disabled={!offset} onClick={() => setOffset(offset - 40)} />
+            <span>{Math.min(offset + 1, total)}–{Math.min(offset + 40, total)} / {total}</span>
+            <Button size="small" icon={<ChevronRight20Regular />} aria-label={de ? "Weiter" : "Next"}
+              disabled={offset + 40 >= total} onClick={() => setOffset(offset + 40)} />
           </div>
-        </div>
+        </aside>
         <Suspense fallback={<Spinner />}>
           <Scene parts={parts} />
         </Suspense>
-        <div style={{ overflowY: "auto" }}>
-          <b>
-            {de ? "Kombination" : "Combination"} · {parts.length}
-          </b>
-          {parts.map(({ detail, variantId, hidden }, i) => {
-            const update = (patch: Partial<Part>) =>
-              setParts((prev) => prev.map((p, j) => (j === i ? { ...p, ...patch } : p)));
-            return (
-              <div key={detail.item.id} style={{ marginTop: 12 }}>
-                <Checkbox
-                  label={itemName(detail.item)}
-                  checked={!hidden}
-                  onChange={() => update({ hidden: !hidden })}
-                />
-                <div className="muted">{detail.item.collection}</div>
-                {!!detail.variations.length && (
-                  <Select
-                    style={{ maxWidth: "100%" }}
-                    value={String(variantId)}
-                    onChange={(_, d) => update({ variantId: Number(d.value) })}
-                  >
-                    {detail.variations.map(({ file }) => (
-                      <option key={file.id} value={file.id}>
-                        {file.textureLetter} · {file.race}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-                <Button
-                  size="small"
-                  appearance="subtle"
-                  onClick={() => setParts(parts.filter((_, j) => j !== i))}
-                >
-                  {de ? "Entfernen" : "Remove"}
-                </Button>
-              </div>
-            );
-          })}
-          <p className="muted">
-            {de
-              ? "Sichtbarkeit gilt nur für die Vorschau. Posen sind prozedural. Clipping nur in Grundpose. Keine Prop-Verankerung."
-              : "Visibility affects preview only. Procedural poses. Bind pose clipping only. No prop anchors."}
-          </p>
-        </div>
+        <aside className="outfit-sidebar outfit-parts">
+          <h2>{de ? "Im Outfit" : "In outfit"} <span>{parts.length}</span></h2>
+          <div className="outfit-list">
+            {!parts.length && <p className="muted">{de ? "Wähle links ein Teil aus. Pro Slot kannst du ein Modell tragen." : "Choose an item from the catalog. Each slot holds one model."}</p>}
+            {parts.map(({ detail, variantId, hidden }, i) => {
+              const update = (patch: Partial<Part>) =>
+                setParts(prev => prev.map((p, j) => j === i ? { ...p, ...patch } : p));
+              const label = itemName(detail.item);
+              return <section className="outfit-part" key={detail.item.id}>
+                <div className="outfit-part-head">
+                  <Checkbox label={label} checked={!hidden} onChange={() => update({ hidden: !hidden })} />
+                  <Button size="small" appearance="subtle" icon={<Delete20Regular />}
+                    aria-label={(de ? "Entfernen" : "Remove") + " " + label}
+                    title={de ? "Aus Outfit entfernen" : "Remove from outfit"}
+                    onClick={() => setParts(parts.filter((_, j) => j !== i))} />
+                </div>
+                <small className="truncate muted" title={detail.item.collection ?? undefined}>{detail.item.collection}</small>
+                {!!detail.variations.length && <Select
+                  aria-label={(de ? "Variante " : "Variant ") + label}
+                  value={String(variantId)} onChange={(_, d) => update({ variantId: Number(d.value) })}>
+                  {detail.variations.map(({ file }) => (
+                    <option key={file.id} value={file.id}>
+                      {de ? "Variante" : "Variant"} {file.textureLetter?.toUpperCase()} · {file.race}
+                    </option>
+                  ))}
+                </Select>}
+              </section>;
+            })}
+          </div>
+          <details className="outfit-help">
+            <summary>{de ? "Hinweise zur Vorschau" : "Preview notes"}</summary>
+            <p>{de ? "Die Häkchen steuern nur die Vorschau. Posen sind prozedural. Clipping nur in Grundpose. Keine Prop-Verankerung."
+              : "Visibility affects preview only. Procedural poses. Bind pose clipping only. No prop anchors."}</p>
+          </details>
+        </aside>
       </div>
     </div>
   );
