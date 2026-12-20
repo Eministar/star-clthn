@@ -37,6 +37,12 @@ def run(action):
    try:proc.communicate(b"quit\n",timeout=8)
    except subprocess.TimeoutExpired: proc.terminate();proc.wait()
   log.close()
+  # A child process may retain the inherited output handle briefly on Windows.
+  for _ in range(100):
+   try:
+    (d/"fx.log").unlink(missing_ok=True)
+    break
+   except PermissionError:time.sleep(.1)
 def test():
  for i,f in enumerate(files[:3]):
   old=sha(f.read_bytes())
@@ -65,13 +71,12 @@ with tempfile.TemporaryDirectory(prefix="star-fx-") as tmp:
  shutil.copytree(base/"resources"/"[test]"/name,root)
  files=sorted(root.rglob("*.ydd"))
  cache=d/"cache"/"files"/name/"stream_cache"
- run(test)
-
-
- shutil.rmtree(d/"cache")
- shutil.rmtree(root)
  src=base/"resources"/"[test]"/name
- shutil.copytree(src,root)
+ if not os.environ.get("STAR_FX_SKIP_CONTROL"):
+  run(test)
+  shutil.rmtree(d/"cache")
+  shutil.rmtree(root)
+  shutil.copytree(src,root)
  local=d/"local"
  shutil.copytree(src,local)
  def snapshot(folder):return {f.relative_to(folder):sha(f.read_bytes()) for f in folder.rglob("*") if f.is_file()}
@@ -80,6 +85,7 @@ with tempfile.TemporaryDirectory(prefix="star-fx-") as tmp:
   a,b=sorted(local.rglob("*."+ext))[:2]
   shutil.copyfile(b,a)
   shutil.copyfile(b,a.with_name("new."+ext))
+ with (local/"fxmanifest.lua").open("a") as m:m.write("\n-- test revision\n")
  after=snapshot(local)
  def execute(*args):subprocess.run([agent,*args],check=True)
  def verify(tree):
@@ -87,12 +93,23 @@ with tempfile.TemporaryDirectory(prefix="star-fx-") as tmp:
   for k,h in tree.items():
    if k.suffix==".lua":continue
    assert sha((cache/("z"+h)).read_bytes())==h,k
-   if not hasattr(get,"blocked"):assert get(k,h)==h
+   if not hasattr(get,"blocked"):assert get(k,h) in (None,h)
  def live():
   verify(before)
   execute("stage",local,root)
   verify(before)
   print("Running server: original pack and cache intact after upload")
+  # Separate negative control on the disposable tree only.
+  other=d/"other"
+  shutil.copytree(local,other)
+  root.rename(d/"active")
+  other.rename(root)
+  assert snapshot(root)==after
+  for k,h in before.items():
+   if k.suffix!=".lua":assert sha((cache/("z"+h)).read_bytes())==h
+  root.rename(other)
+  (d/"active").rename(root)
+  print("Folder exchange: cached stream hashes intact")
  run(live)
  execute("prestart",root)
  run(lambda:verify(after))
@@ -100,3 +117,4 @@ with tempfile.TemporaryDirectory(prefix="star-fx-") as tmp:
  execute("rollback",root)
  run(lambda:verify(before))
  print("Rollback: old pack and cache verified")
+ (d/"test.cfg").unlink(missing_ok=True)

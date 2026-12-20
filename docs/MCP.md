@@ -275,3 +275,9 @@ render_outfit nimmt picks wie preview_outfit entgegen und liefert ein echtes 768
 
 - `batch_thumbnails` benötigt `projectId` und `itemIds` mit bis zu 500 Einträgen. Der Modus `auto`, `model` oder `texture` steuert die Darstellung. Mit `variants: true` werden alle Varianten einzeln erzeugt. Ohne `outputDir` wird nur der Cache befüllt. Der Ausgabeordner muss bereits existieren. Vorhandene PNGs bleiben erhalten. Mit `wait: false` gibt der Aufruf sofort die Auftrags-ID zurück.
 - `set_cover` benötigt `projectId`, `itemId` und die aktuelle `annotation.revision` aus `get_clothing`. Genau eine Aktion wählen, entweder den absoluten PNG- oder JPEG-Pfad in `path` oder `clear: true`. Danach die Revision erneut abrufen. `get_clothing_thumbnail` meldet bei eigenen Titelbildern `kind: custom`.
+
+## RC2
+
+safe_sync verwendet bestehende Links des geöffneten Projekts. Ohne linkId werden diese aufgelistet. status prüft den Plan oder ein ausstehendes Paket. probe und stage benötigen Full, Nutzerzustimmung und apply_plan. Konflikte zuerst in STAR lösen. Weitere Hinweise in [Safe Sync](SAFE_SYNC.md).
+
+preview_fivem plant einen einmaligen Test. get_fivem_result liest die Rückmeldung. Für die Einrichtung siehe [Inspector](../fivem/star_inspector/README.md). get_layer_document und save_layer_document arbeiten auf den Ebenenentwürfen. Die Revision verhindert das versehentliche Überschreiben eines neueren Standes.

@@ -11,3 +11,7 @@ Dieser Explorer ist lesend. Verschieben, Aufteilen und die automatische Anpassun
 Resources mit Manifest neu importieren, damit der Index auch dessen BLAKE3-Prüfsumme enthält. Im Resource Explorer die gewünschten Resources anhaken und ZIP auswählen. Jede Resource erhält ihren eigenen Unterordner im Archiv. Die Filter der Galerie beschränken den Export nicht.
 
 Der Export unterstützt reine Clothing-Resources mit fxmanifest.lua oder __resource.lua sowie YDD, YTD, YLD, YMT und META. Er speichert die vorhandenen Bytes ohne erneute Kompression. Zusätzliche Skripte und nicht indexierte Dateien blockieren den Vorgang. Quelldateien bleiben unverändert. Bereits erfasste kritische Befunde und Fehler, abweichende Hashes, fehlende Dateien und doppelte Resource-Namen führen zum Abbruch. Die temporäre Datei wird erst nach Abschluss als neues ZIP bereitgestellt. Vor dem Export eine aktuelle Validierung ausführen. Die Prüfung ersetzt keinen Start in FiveM.
+
+## Schnellansicht in RC2
+
+Über die Startseite, Drag-and-drop oder nach Installation im Explorer über Öffnen mit lassen sich ZIP, YDD und YTD separat prüfen. Bei einer einzelnen Datei sucht STAR im selben Ordner passende Varianten. Das geöffnete Projekt wird dabei nicht zusammengeführt. Luan und VOID enthielten je zwei sichtbare Modelle mit insgesamt zwei bzw. drei Varianten. Der explizite ZIP-Import legt eine Arbeitskopie der unterstützten Clothing-Dateien an. Ordner mit entpackten Dateien sind ebenfalls möglich. RAR und 7z vorher entpacken.

@@ -1,17 +1,17 @@
 # Abnahme 0.3.0 · codex/v030
 
-Der stabile Kanal bleibt bei 0.2.9. RC1 enthält den ersten Stand von Outfits, Suche, Organisation und Ebenen. Spätere Änderungen stehen im Entwicklungsbranch.
+Der stabile Kanal bleibt bei 0.2.9. RC1 enthält den ersten Stand von Outfits, Suche, Organisation und Ebenen. RC2 ergänzt gewichtete Freemode-Posen, Gruppen und Masken, Schnellansicht, Streaming-Bericht, Inspector, Versionswahl und [Safe Sync](SAFE_SYNC.md). Keine Produktionsfreigabe.
 
 | Bereich | Bereits vorhanden | Offene Abnahme |
 |---|---|---|
-| 1, 3, 4 | Legacy-Pfadsuche, offene RPF7-Archive, lokale YDD-Basisteile mit Kopf-, Haar- und Torsowahl, YFT-Skelett in Ruhepose, gemeinsame Szene, Outfit-Revisionen, JSON und PNG | Haut, weitere Torso-Kombinationen, Prop-Anker, Gewichte, YCD und Posen |
+| 1, 3, 4 | Legacy-Pfadsuche, offene RPF7-Archive, lokale YDD-Basisteile mit Kopf-, Haar- und Torsowahl, YFT mit Gewichten und prozeduralen Posen, gemeinsame Szene, Outfit-Revisionen, JSON und PNG | Haut, weitere Torso-Kombinationen, Prop-Anker und YCD |
 | 2 | Virtuelle Galerie, Größenwahl, Mehrfachauswahl, eigene Bilder, PNG-Export, CPU-Renderer, Cache und Warteschlange | Interaktiver Lasttest mit 25.000 Teilen |
 | 5 | Statische Schnittlinien, Körperoption, Fokus und Bericht | animierte Geometrie und Einordnung |
-| 6 | Ebenen, Texte, Bilder, Formen, PNG, Live-Diffuse und Studio-Übernahme | Gruppen, Masken, Malwerkzeuge, Vorlagen, UV und Varianten |
+| 6 | Ebenen, Texte, Bilder, Formen, PNG, Live-Diffuse und Studio-Übernahme, Gruppen, Masken, Malwerkzeuge | Vorlagen, UV und Varianten |
 | 7–10 | Gruppierte Katalogansicht, Merge-Pläne, ZIP mit Hashprüfung | Verwaltung, eigenständige Splits, Konfliktvergleich, persistente Builds, XML-YMT und Undo |
-| 11–14 | Dateigrößen, Einzelmodellstatistik, grundlegender Sync | Streaming-Bericht, Profile, Fortsetzung, Git/LFS und autorisierter Inspector |
+| 11–14 | Streaming-Bericht, Safe Sync mit Journal, Inspector-Sitzung | Profile, Git/LFS, echte Client-Abnahme |
 | 15–16 | MCP-Tools, Fluent UI, Suchpalette | vollständige Aufgabenabdeckung, Panelsteuerung und Übersetzungen |
-| 17–20 | Rust-Tests, WebView2-Test, signierter RC1 und Datenübernahme aus 0.2.9 | 100-GB-Test, Laufzeitdaten, FiveM, Installer-Upgrade und Freigabe |
+| 17–20 | Rust-Tests, WebView2-Test, Versionswechsel, 0.2.9-Projektkopie zweimal geöffnet | 100-GB-Test, Laufzeitdaten, FiveM, Installer-Upgrade und Freigabe |
 
 ## Archivprüfung
 

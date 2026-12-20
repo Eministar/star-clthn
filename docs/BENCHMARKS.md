@@ -14,3 +14,7 @@ Zwei lokale Release-Läufe mit `cargo run --release --locked -p clothing-core --
 | Datenbank | 203 MiB | 203 MiB |
 
 25.000 synthetische Modelldateien und 250.000 synthetische Texturdateien. Der Test misst Indexierung und Cache mit kleinen, einfachen Ressourcen. Er belegt weder flüssiges Scrollen bei realer Geometrie noch die Verarbeitung von 100 GB. GPU, Netzwerk, FiveM und automatische Upgrades wurden hier nicht gemessen.
+
+## RC2 unter Windows
+
+`cargo run --release --locked -p clothing-core --example bench_import -- 25000 10 8 --preview` erzeugte 275.000 kleine synthetische Dateien in 120,31 s. Import 23,79 s, Validierung 2,15 s mit vier Befunden, unveränderter Folgeimport 8,35 s. Katalogseite mit 100 Zeilen 21,83 ms, Suche 528,35 ms, SQLite 203 MB. Streaming-Bericht 3,53 s. 40 Modell-Thumbnails kalt 72,55 ms, warm 32,30 ms. Das misst weder 100 GB echter Inhalte noch die Bildrate der Galerie.

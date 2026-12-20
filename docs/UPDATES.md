@@ -143,3 +143,7 @@ Protokoll: `%APPDATA%\StarClothingManager\logs\app.log` (Einträge `update check
 Testaufbau lokal: Testbuilds mit `productName` "STAR Update Test" und eigener `identifier` (die echte Installation blieb unberührt), Update-Quelle `STAR_UPDATE_ENDPOINT=http://127.0.0.1:47950/latest.json` mit `dangerousInsecureTransportProtocol` nur in diesen Testbuilds. Offizielle Builds erlauben ausschließlich HTTPS.
 
 Hinweis: Der Installer beendet beim Update alle laufenden Prozesse namens `star-clothing-app.exe`, auch Entwicklungs-Builds (`npx tauri dev`). Für Endnutzer ist das gewollt (die App muss geschlossen sein); beim Entwickeln vor einem Update-Test die Dev-App schließen.
+
+## Versionswahl ab RC2
+
+In den Einstellungen Versionen laden und die gewünschte stabile Version oder einen Release Candidate wählen. Der Katalog berücksichtigt bis zu 100 GitHub-Releases mit Windows-Installer, Signatur und latest.json. Der Download wird vor dem Speichern oder Installieren mit dem integrierten Update-Schlüssel geprüft. Die Wahl des RC-Kanals schaltet automatische Installation aus. Vor einem Downgrade eine Projektkopie und den aktuellen Installer aufbewahren. Alte Versionen verfügen teilweise über keine Versionswahl. Die Signatur betrifft das Tauri-Update. Für separat veröffentlichte Werkzeuge die Prüfsummen vergleichen.
