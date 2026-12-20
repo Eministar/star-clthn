@@ -86,7 +86,7 @@ export function AppStateProvider({
         return [j, ...others].sort((a, b) => b.id - a.id).slice(0, 20);
       });
       if (j.status !== "running") {
-        if (j.kind !== "thumbnails") {
+        if (!["thumbnails","streaming"].includes(j.kind)) {
           setDataVersion((v) => v + 1);
           refreshProject();
         }
@@ -148,7 +148,7 @@ export function AppStateProvider({
       const sel = await open({
         directory: folders,
         multiple: true,
-        filters: folders ? undefined : [{ name: "GTA clothing", extensions: ["ydd", "ytd", "yld", "ymt", "meta"] }],
+        filters: folders ? undefined : [{ name: "GTA clothing", extensions: ["zip", "ydd", "ytd", "yld", "ymt", "meta"] }],
       });
       if (!sel) return;
       await importPaths(Array.isArray(sel) ? sel : [sel]);

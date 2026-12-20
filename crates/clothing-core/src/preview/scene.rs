@@ -71,7 +71,7 @@ impl Engine {
             append(entries.remove(0), dict)?;
         }
         if body {
-            for (_, _, entry, dict) in self.base_assets(&gender, appearance, &slots)? {
+            for (_, _, entry, dict, _) in self.base_assets(&gender, appearance, &slots)? {
                 append(entry, dict)?
             }
         }

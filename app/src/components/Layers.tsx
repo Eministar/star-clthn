@@ -7,10 +7,19 @@ import { useI18n } from "../i18n";
 import { useApp } from "../state";
 
 const Model = lazy(() => import("./ModelViewer"));
+type Stroke = { width:number; color:string; erase:boolean; points:[number,number][] };
+type Tool = "move" | "brush" | "eraser" | "picker" | "mask" | "restore";
 type Layer = {
+  paint?: Stroke[];
+  mask?: Stroke[];
+  group?: string;
+  italic?: boolean;
+  bold?: boolean;
+  stroke?: string;
+  shadow?: boolean;
   id: string;
   name: string;
-  kind: "text" | "image" | "rect" | "ellipse";
+  kind: "text" | "image" | "paint" | "rect" | "ellipse";
   text: string;
   color: string;
   src?: string;
@@ -33,6 +42,27 @@ type Props = {
   close: () => void;
   applied: () => Promise<void>;
 };
+function trace(ctx: CanvasRenderingContext2D, strokes: Stroke[]) {
+  ctx.save();
+  ctx.lineCap = ctx.lineJoin = "round";
+  for (const stroke of strokes) {
+    ctx.globalCompositeOperation = stroke.erase ? "destination-out" : "source-over";
+    ctx.lineWidth = stroke.width;
+    ctx.strokeStyle = ctx.fillStyle = stroke.color;
+    ctx.beginPath();
+    const [x,y] = stroke.points[0];
+    ctx.moveTo(x,y);
+    if (stroke.points.length === 1) {
+      ctx.arc(x,y,stroke.width/2,0,Math.PI*2);
+      ctx.fill();
+    } else {
+      for (const [px,py] of stroke.points) ctx.lineTo(px,py);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 async function image(src: string) {
   const img = new Image();
   img.src = src;
@@ -81,6 +111,18 @@ export function Layers({ tex, path, options, close, applied }: Props) {
   const [dirty, mark] = useState(false);
   const cache = useRef(new Map<string, Promise<HTMLImageElement>>());
   const drag = useRef<{ x: number; y: number; before: Layer[] } | undefined>(undefined);
+  const [tool, choose] = useState<Tool>("move");
+  const [width, setWidth] = useState(12);
+  const [ink, setInk] = useState("#ffffff");
+  const revision = useRef<number | null>(null);
+  const readDraft = () => invoke<{document: string|null; revision:number}>("layer_read",{key});
+  const saveDraft = async () => {
+    const rev = revision.current ?? (await readDraft()).revision;
+    if (revision.current === null && rev && !(await ask(de ? "Vorhandenen Entwurf ersetzen?" : "Replace existing draft?"))) return false;
+    revision.current = await invoke<number>("layer_save",{ key, revision:rev, document:JSON.stringify(layers) });
+    return true;
+  };
+  const stroke = useRef<{ id:string; field:"mask"|"paint"; path: Stroke } | undefined>(undefined);
   const current = layers.find((l) => l.id === selected);
   const report = (e: unknown) => app.notify("error", errorMessage(e));
   const run = async (f: () => Promise<void>) => {
@@ -128,6 +170,7 @@ export function Layers({ tex, path, options, close, applied }: Props) {
       change(layers.map((l) => (l === current ? { ...l, ...delta } : l)));
   }
   function add(kind: Layer["kind"], src?: string) {
+    choose(kind === "paint" ? "brush" : "move");
     const id = crypto.randomUUID();
     change([
       ...layers,
@@ -140,7 +183,7 @@ export function Layers({ tex, path, options, close, applied }: Props) {
         color: "#ffffff",
         x: w / 2,
         y: h / 2,
-        size: Math.round(w / (kind === "text" ? 12 : 4)),
+        size: kind === "paint" ? w : Math.max(1, Math.round(w / (kind === "text" ? 12 : 4))),
         angle: 0,
         opacity: 100,
         hidden: false,
@@ -169,28 +212,45 @@ export function Layers({ tex, path, options, close, applied }: Props) {
         }),
       );
       if (!active) return;
-      const ctx = canvas.current!.getContext("2d")!;
+      const output = canvas.current!.getContext("2d")!;
+      const scratch = document.createElement("canvas");
+      scratch.width=w; scratch.height=h;
+      const ctx = output;
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(base!, 0, 0);
       if (!original)
         layers.forEach((l, i) => {
           if (l.hidden) return;
+          const isolated = !!l.mask?.length || l.kind === "paint";
+          const ctx = isolated ? scratch.getContext("2d")! : output;
+          if (isolated) ctx.clearRect(0,0,w,h);
           ctx.save();
           ctx.translate(l.x, l.y);
           ctx.rotate((l.angle * Math.PI) / 180);
           ctx.scale(l.flip ? -1 : 1, 1);
-          ctx.globalAlpha = l.opacity / 100;
-          ctx.globalCompositeOperation = l.blend;
+          if (!isolated) {
+            ctx.globalAlpha = l.opacity / 100;
+            ctx.globalCompositeOperation = l.blend;
+          }
+          if (l.shadow && l.kind !== "paint") {
+            ctx.shadowColor="#000b";
+            ctx.shadowBlur=6;
+            ctx.shadowOffsetX=ctx.shadowOffsetY=3;
+          }
           ctx.fillStyle = l.color;
           const s = l.size,
             img = imgs[i];
-          if (img) {
+          if (l.kind === "paint") {
+            ctx.scale(s/w,s/w);
+            trace(ctx, l.paint ?? []);
+          } else if (img) {
             const height = (s * img.height) / img.width;
             ctx.drawImage(img, -s / 2, -height / 2, s, height);
           } else if (l.kind === "text") {
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
-            ctx.font = "bold " + s + "px " + l.font;
+            ctx.font = (l.italic ? "italic " : "") + (l.bold === false ? "" : "bold ") + s + "px " + l.font;
+            ctx.strokeStyle=l.stroke ?? "#000000";
             if (l.outline) {
               ctx.lineWidth = l.outline;
               ctx.strokeText(l.text, 0, 0);
@@ -202,8 +262,30 @@ export function Layers({ tex, path, options, close, applied }: Props) {
             ctx.ellipse(0, 0, s / 2, s / 2, 0, 0, Math.PI * 2);
             ctx.fill();
           }
+          if (l.mask?.length) {
+            const mask = document.createElement("canvas");
+            mask.width=w; mask.height=h;
+            const m=mask.getContext("2d")!;
+            m.fillRect(0,0,w,h);
+            if (l.kind !== "paint") ctx.scale(s/w,s/w);
+            m.setTransform(ctx.getTransform());
+            trace(m,l.mask);
+            ctx.resetTransform();
+            ctx.shadowColor="transparent";
+            ctx.globalCompositeOperation="destination-in";
+            ctx.drawImage(mask,0,0);
+            mask.width=0;
+          }
           ctx.restore();
+          if (isolated) {
+            output.save();
+            output.globalAlpha = l.opacity / 100;
+            output.globalCompositeOperation = l.blend;
+            output.drawImage(scratch,0,0);
+            output.restore();
+          }
         });
+      scratch.width=0;
       rendered(true);
     }
     void draw().catch(report);
@@ -229,6 +311,10 @@ export function Layers({ tex, path, options, close, applied }: Props) {
     return Array.from(new Uint8Array(await blob.arrayBuffer()));
   }
   const discard = () => !dirty || ask(de ? "Ungespeicherte Ebenen verwerfen?" : "Discard unsaved layers?");
+  function localPoint(l:Layer,x:number,y:number):[number,number] {
+    const a= -l.angle*Math.PI/180, k=w/Math.max(1,l.size);
+    return [((x-l.x)*Math.cos(a)-(y-l.y)*Math.sin(a))*k*(l.flip?-1:1),((x-l.x)*Math.sin(a)+(y-l.y)*Math.cos(a))*k];
+  }
   const move = (step: number) => {
     const i = layers.findIndex((l) => l === current),
       j = i + step;
@@ -292,6 +378,7 @@ export function Layers({ tex, path, options, close, applied }: Props) {
         >
           ↷
         </Button>
+        <Button onClick={() => add("paint")}>{de ? "+ Malebene" : "+ Paint layer"}</Button>
         <Button onClick={() => add("text")}>+ Text</Button>
         <Button onClick={() => add("rect")}>+ ▬</Button>
         <Button onClick={() => add("ellipse")}>+ ●</Button>
@@ -324,7 +411,7 @@ export function Layers({ tex, path, options, close, applied }: Props) {
           disabled={busy}
           onClick={() =>
             run(async () => {
-              await documentStore(key, layers);
+              if (!(await saveDraft())) return;
               mark(false);
               app.notify("success", de ? "Ebenen lokal gespeichert" : "Layers saved locally");
             })
@@ -337,8 +424,12 @@ export function Layers({ tex, path, options, close, applied }: Props) {
           onClick={() =>
             run(async () => {
               if (!(await discard())) return;
-              const doc = await documentStore(key);
+              const saved = await readDraft();
+              const doc: Layer[] | undefined = saved.document ? JSON.parse(saved.document) : await documentStore(key);
               if (!doc) throw Error(de ? "Keine Ebenen für dieses Original" : "No layers for this original");
+              revision.current = saved.revision;
+              choose("move");
+              compare(false);
               set(doc);
               history([]);
               redo([]);
@@ -376,7 +467,7 @@ export function Layers({ tex, path, options, close, applied }: Props) {
                 ))
               )
                 return;
-              await documentStore(key, layers);
+              if (!(await saveDraft())) return;
               await invoke("studio_composite", {
                 index: tex.index,
                 name: tex.name,
@@ -390,6 +481,16 @@ export function Layers({ tex, path, options, close, applied }: Props) {
         >
           {de ? "Ins Studio übernehmen" : "Apply to Studio"}
         </Button>
+      </div>
+      <div style={{display:"flex", gap:6, flexWrap:"wrap", alignItems:"center"}}>
+        {(["move","brush","eraser","picker","mask","restore"] as Tool[]).map((id,i)=>
+          <Button size="small" key={id} appearance={tool===id?"primary":"secondary"}
+            disabled={original || busy || (id!=="picker" && (!current || current.locked || current.hidden || ((id==="brush"||id==="eraser") && current.kind!=="paint")))}
+            onClick={()=>choose(id)}>
+            {(de ? ["Verschieben","Pinsel","Radierer","Pipette","Maskieren","Freilegen"] : ["Move","Brush","Eraser","Pick color","Mask","Reveal"])[i]}
+          </Button>)}
+        <input type="color" aria-label={de?"Pinselfarbe":"Brush color"} value={ink} onChange={e=>setInk(e.target.value)}/>
+        <Slider min={1} max={256} aria-label={de?"Pinselgröße":"Brush width"} value={width} onChange={(_,v)=>setWidth(v.value)} /> {width} px
       </div>
       <div
         style={{
@@ -408,9 +509,28 @@ export function Layers({ tex, path, options, close, applied }: Props) {
               ref={canvas}
               width={w}
               height={h}
-              style={{ width: "100%", touchAction: "none", cursor: "move", background: "#333" }}
+              style={{ width: "100%", touchAction: "none", cursor: tool === "move" ? "move" : "crosshair", background: "#333" }}
               onPointerDown={(e) => {
-                if (!current || current.locked || original) return;
+                if (busy || original || drag.current || e.button !== 0 || !ready) return;
+                const rect=e.currentTarget.getBoundingClientRect();
+                const x=(e.clientX-rect.left)*w/rect.width,y=(e.clientY-rect.top)*h/rect.height;
+                if (tool==="picker") {
+                  const rgb=e.currentTarget.getContext("2d")!.getImageData(x,y,1,1).data;
+                  const color="#" + Array.from(rgb.slice(0,3)).map(v=>v.toString(16).padStart(2,"0")).join("");
+                  setInk(color);
+                  if (current && !current.src && current.kind !== "paint") patch({color});
+                  choose(current?.kind==="paint"?"brush":"move");
+                  return;
+                }
+                if (!current || current.locked || current.hidden) return;
+                if (tool !== "move") {
+                  const field=tool==="brush"||tool==="eraser"?"paint":"mask";
+                  if (field==="paint" && current.kind!=="paint") return;
+                  const path:Stroke={points:[localPoint(current,x,y)],erase:tool==="eraser"||tool==="mask",width:Math.min(512,Math.max(1,width*w/Math.max(1,current.size))),color:ink};
+                  stroke.current={id:current.id,field,path};
+                  set(layers.map(l=>l===current?{...l,[field]:[...(l[field]??[]),path]}:l));
+                  mark(true);
+                }
                 e.currentTarget.setPointerCapture(e.pointerId);
                 drag.current = { x: e.clientX, y: e.clientY, before: layers };
               }}
@@ -418,9 +538,20 @@ export function Layers({ tex, path, options, close, applied }: Props) {
                 const d = drag.current;
                 if (!d) return;
                 const rect = e.currentTarget.getBoundingClientRect();
+                if (stroke.current) {
+                  const active=stroke.current;
+                  const layer=d.before.find(l=>l.id===active.id)!;
+                  const point=localPoint(layer,(e.clientX-rect.left)*w/rect.width,(e.clientY-rect.top)*h/rect.height);
+                  const last=active.path.points.at(-1)!;
+                  if (last[0]===point[0] && last[1]===point[1]) return;
+                  const path={...active.path,points:[...active.path.points,point]};
+                  active.path=path;
+                  set(d.before.map(l=>l===layer?{...l,[active.field]:[...(l[active.field]??[]),path]}:l));
+                  return;
+                }
                 set(
                   d.before.map((l) =>
-                    l.id === selected
+                    l.id === selected || (!l.locked && current?.group && l.group===current.group)
                       ? {
                           ...l,
                           x: l.x + ((e.clientX - d.x) * w) / rect.width,
@@ -437,6 +568,7 @@ export function Layers({ tex, path, options, close, applied }: Props) {
                   history((p) => [...p.slice(-39), d.before]);
                   redo([]);
                   drag.current = undefined;
+                  stroke.current = undefined;
                 }
               }}
             />
@@ -475,10 +607,10 @@ export function Layers({ tex, path, options, close, applied }: Props) {
               <Button
                 key={l.id}
                 appearance={l === current ? "primary" : "secondary"}
-                onClick={() => select(l.id)}
+                onClick={() => {select(l.id); choose("move")}}
               >
                 {l.hidden ? "○ " : ""}
-                {l.name}
+                {l.group && l.group + " / "}{l.name}
               </Button>
             ))}
           {current && (
@@ -498,6 +630,12 @@ export function Layers({ tex, path, options, close, applied }: Props) {
                 style={{ border: 0, padding: 0, display: "grid", gap: 6, minWidth: 0 }}
               >
                 <Input value={current.name} onChange={(_, d) => patch({ name: d.value })} />
+                <Input placeholder={de?"Gruppe (gemeinsam bewegen)":"Group (move together)"} value={current.group??""} maxLength={32} onChange={(_,d)=>patch({group:d.value})}/>
+                {current.group && <Button onClick={()=>change(layers.map(l=>l.group===current.group && !l.locked ? {...l,hidden:!current.hidden}:l))}>
+                  {de?"Gruppe ein-/ausblenden":"Toggle group"}
+                </Button>}
+                {!!current.mask?.length && <Button onClick={()=>patch({mask:[]})}>{de?"Maske löschen":"Clear mask"}</Button>}
+                {current.kind!=="paint" && <Checkbox label={de?"Schatten":"Shadow"} checked={!!current.shadow} onChange={()=>patch({shadow:!current.shadow})}/>}
                 {current.kind === "text" && (
                   <>
                     <Input value={current.text} onChange={(_, d) => patch({ text: d.value })} />
@@ -506,10 +644,13 @@ export function Layers({ tex, path, options, close, applied }: Props) {
                         <option key={f}>{f}</option>
                       ))}
                     </Select>
+                    <Checkbox label={de?"Fett":"Bold"} checked={current.bold!==false} onChange={()=>patch({bold:current.bold===false})}/>
+                    <Checkbox label={de?"Kursiv":"Italic"} checked={!!current.italic} onChange={()=>patch({italic:!current.italic})}/>
+                    <input type="color" aria-label={de?"Konturfarbe":"Outline color"} value={current.stroke??"#000000"} onChange={e=>patch({stroke:e.target.value})}/>
                     {range("outline", de ? "Kontur" : "Stroke", 0, 30)}
                   </>
                 )}
-                {!current.src && (
+                {!current.src && current.kind !== "paint" && (
                   <input
                     type="color"
                     value={current.color}

@@ -55,7 +55,7 @@ export function ClothingPreview({ detail, information, detached = false, focus =
   const { t } = useI18n();
   const app = useApp();
   const preferred = detail.drawables.length ? "model" : detail.variations.length ? "texture" : "info";
-  const [tab, setTab] = useState(preferred);
+  const [tab, setTab] = useState(detached && initialVariant ? "texture" : preferred);
   const [variant, setVariant] = useState(initialVariant);
   const [expanded, setExpanded] = useState(false);
   const [height, setHeight] = useState<number>();

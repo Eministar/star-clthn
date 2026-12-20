@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
-import { Button, ProgressBar, Spinner, Switch, tokens } from "@fluentui/react-components";
+import { Button, Select, ProgressBar, Spinner, Switch, tokens } from "@fluentui/react-components";
 import {
   ArrowDownload24Regular,
   ArrowSync24Regular,
@@ -11,7 +11,7 @@ import {
   Info20Regular,
 } from "@fluentui/react-icons";
 import { listen } from "@tauri-apps/api/event";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask, save } from "@tauri-apps/plugin-dialog";
 import { formatDate, Lang, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { asUpdateError, UpdateError, UpdateProgress, UpdateStatus, updaterApi, updateT } from "../updater";
@@ -29,6 +29,11 @@ export function UpdatePanel() {
   const [checking, setChecking] = useState(false);
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [error, setError] = useState<UpdateError | null>(null);
+  const [versions,list] = useState<string[]>([]);
+  const [target,select] = useState("");
+  const [loading,load] = useState(false);
+  const de = lang === "de";
+  const app = useApp();
   const [showDetails, setShowDetails] = useState(false);
 
   const refresh = useCallback(() => updaterApi.status().then(setSt).catch(() => {}), []);
@@ -80,7 +85,37 @@ export function UpdatePanel() {
   };
 
   if (!st) return null;
-  const busy = checking || !!progress || st.busy;
+  const busy = loading || checking || !!progress || st.busy;
+  const catalog = async (candidates?:boolean) => {
+    load(true);setError(null);
+    try {
+      if(candidates!==undefined) setSt(await updaterApi.channel(candidates));
+      const rows=await updaterApi.versions();
+      list(rows);
+      select(rows.find(v=>v!==st.currentVersion && ((candidates??st.prefs.candidates)===v.includes("-rc.")))??rows[0]);
+    } catch(e) {setError(asUpdateError(e));}
+    finally {load(false)}
+  };
+  const change = async (installer:boolean) => {
+    if(!target) return;
+    try {
+      let file:string|null=null;
+      if(installer){
+        file=await save({defaultPath:"STAR.Clothing.Manager_"+target+"_x64-setup.exe",filters:[{name:"Installer",extensions:["exe"]}]});
+        if(!file)return;
+      } else {
+        const warning=de ?
+          "Speichere deine Arbeit und sichere deine Projekte. Ältere Versionen können neuere Daten eventuell nicht öffnen und haben keinen Versionswechsler. Bei einem Downgrade wird die automatische Installation deaktiviert." :
+          "Save your work and back up your projects. Older versions may be unable to read newer data and lack the version switcher. Downgrading disables automatic installation.";
+        if(!await ask(warning,{title:st.currentVersion+" → "+target,kind:"warning"}))return;
+      }
+      setError(null);
+      setProgress({downloaded:0,total:null,phase:"download"});
+      await updaterApi.switchTo(target,file);
+      if(file)app.notify("success",de?"Signierter Installer gespeichert":"Signed installer saved",file);
+    } catch(e){setError(asUpdateError(e));}
+    finally{setProgress(null);refresh();}
+  };
   const av = st.available;
 
   let icon: ReactNode;
@@ -169,6 +204,24 @@ export function UpdatePanel() {
           {showDetails && <span className="card-desc mono selectable wrap">{`${error.code}: ${error.message}`}</span>}
         </div>
       )}
+      {st.catalog && <div className="card stack" style={{alignItems:"stretch",gap:10}}>
+        <div className="toolbar" style={{flexWrap:"wrap"}}>
+          <strong>{de?"Updatekanal":"Update channel"}</strong>
+          <Select aria-label={de?"Updatekanal":"Update channel"} disabled={busy} value={st.prefs.candidates?"rc":"stable"} onChange={e=>catalog(e.target.value==="rc")}>
+            <option value="stable">{de?"Stabil":"Stable"}</option>
+            <option value="rc">{de?"Stabil und Release Candidates":"Stable and release candidates"}</option>
+          </Select>
+          <Button disabled={busy} onClick={()=>catalog()}>{de?"Versionen laden":"Load versions"}</Button>
+        </div>
+        <span className="muted">{de?"Der Kanal gilt für Update-Prüfungen. Ein Wechsel deaktiviert die automatische Installation. Manuell sind beide Kanäle verfügbar.":"The channel affects update checks. Changing it disables automatic installation. Both channels are available manually."}</span>
+        {versions.length>0 && <div className="toolbar" style={{flexWrap:"wrap"}}>
+          <Select aria-label={de?"Zielversion":"Target version"} disabled={busy} value={target} onChange={e=>select(e.target.value)}>
+            {versions.map(v=><option key={v} value={v}>{v} · {v.includes("-rc.")?"RC":de?"Stabil":"Stable"}{v===st.currentVersion?(de?" (installiert)":" (installed)"):""}</option>)}
+          </Select>
+          <Button appearance="primary" disabled={busy||!target||target===st.currentVersion} onClick={()=>change(false)}>{de?"Version wechseln":"Switch version"}</Button>
+          <Button disabled={busy||!target} onClick={()=>change(true)}>{de?"Installer speichern…":"Save installer…"}</Button>
+        </div>}
+      </div>}
       {av?.notes && (
         <details className="card update-notes" open>
           <summary>{t("notes", { v: av.version })}</summary>

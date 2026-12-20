@@ -10,8 +10,11 @@ use serde_json::Value;
 use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 
+mod quick;
 mod mcp;
 mod preview;
+mod layer_store;
+mod inspector;
 mod legacy;
 mod updater;
 
@@ -32,11 +35,13 @@ fn json<T: Serialize>(r: clothing_core::Result<T>) -> Res<Value> {
 struct AppState {
     engine: Arc<Engine>,
     mcp: Arc<mcp::McpHost>,
+    quick: Option<std::path::PathBuf>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AppInfo {
+    quick_path: Option<String>,
     version: String,
     data_dir: String,
     logs_dir: String,
@@ -64,6 +69,7 @@ fn accent_color() -> Option<String> {
 fn app_info(s: State<AppState>) -> AppInfo {
     let e = &s.engine;
     AppInfo {
+        quick_path:s.quick.as_ref().map(|p|p.display().to_string()),
         version: env!("CARGO_PKG_VERSION").into(),
         data_dir: e.paths().data_dir.display().to_string(),
         logs_dir: e.paths().logs_dir().display().to_string(),
@@ -610,6 +616,10 @@ async fn export_resources(s: State<'_,AppState>,project:String,sources:Vec<i64>,
  }).await
 }
 #[tauri::command]
+async fn streaming_report(s:State<'_,AppState>,project:String,source:i64,path:Option<String>)->Res<u64>{
+    map(s.engine.start_streaming(&project,source,path.map(Into::into)))
+}
+#[tauri::command]
 async fn resource_groups(s:State<'_,AppState>,source:i64)->Res<Value>{
  let p=map(s.engine.current())?;
  json(clothing_core::catalog::resource_groups(&map(p.conn())?,source))
@@ -851,6 +861,10 @@ pub fn run() {
     let paths = std::env::var_os("STAR_TEST_DATA_DIR")
         .map(AppPaths::at)
         .unwrap_or(paths);
+    let quick=args.first().filter(|a|!a.starts_with('-')).map(std::path::PathBuf::from)
+        .and_then(|path|std::path::absolute(path).ok()).filter(|p|clothing_core::packs::supported(p));
+    let mut isolated=quick.as_ref().map(|_|tempfile::Builder::new().prefix("star-quick-").tempdir().expect("Quick preview directory"));
+    let paths=isolated.as_ref().map(|dir|AppPaths::at(dir.path().join("data"))).unwrap_or(paths);
     let _guard = init_logging(&paths);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting");
     let engine = Arc::new(Engine::new(paths));
@@ -865,6 +879,7 @@ pub fn run() {
         .manage(AppState {
             engine: engine.clone(),
             mcp: mcp_host.clone(),
+            quick:quick.clone(),
         })
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -887,6 +902,12 @@ pub fn run() {
                 .set_activity_hook(Arc::new(move |tool: &str| {
                     let _ = h2.emit("mcp-activity", tool);
                 }));
+            if let Some(path)=quick {
+                if let Some(w)=app.get_webview_window("main"){
+                    let _=w.set_title(&format!("{} · STAR Clothing Manager",path.file_name().unwrap_or_default().to_string_lossy()));
+                }
+                return Ok(());
+            }
             mcp_host.apply_settings();
             spawn_sync_watch(app.handle().clone(), engine.clone());
             // Automatic update check shortly after start (not during startup work).
@@ -918,7 +939,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            app_info,
+            app_info, quick::quick_launch, quick::quick_index,
             gta_installation, legacy::index_game, legacy::legacy_status,
             get_settings,
             save_settings,
@@ -945,6 +966,7 @@ pub fn run() {
             list_jobs,
             cancel_job,
             list_items,
+            layer_store::layer_read, layer_store::layer_save, inspector::inspector_control, streaming_report,
             batch_thumbnails, set_cover, export_resources, resource_groups, get_annotation, save_annotations,
             list_outfits, write_outfit, export_outfit,
             get_item,
@@ -1011,11 +1033,20 @@ pub fn run() {
             mcp_client_configs,
             mcp_close_session,
             mcp_test,
+            updater::update_versions, updater::update_switch, updater::update_channel,
             update_status,
             update_check,
             update_install,
             update_set_prefs
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(move |app,event| {
+            if matches!(event,tauri::RunEvent::Exit) {
+                if let Some(dir)=isolated.take() {
+                    let _=app.state::<AppState>().engine.close_project();
+                    drop(dir);
+                }
+            }
+        });
 }

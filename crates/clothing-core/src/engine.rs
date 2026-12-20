@@ -237,6 +237,9 @@ impl Engine {
         let dd = self.paths.data_dir.clone();
         Ok(self.jobs.spawn("import", "Import", move |ctx| {
             let _lock = crate::locks::try_lock(&dd, &project_key(&p), "Das Projekt")?;
+            let (inputs, dirs) = crate::packs::inputs(&inputs,&dd,ctx)?;
+            // Indexing can commit one source at a time. Never delete an already linked copy.
+            for dir in dirs { let _ = dir.keep(); }
             let report = import::import_paths(&p, &inputs, workers, ctx)?;
             // Analyse immediately so the user sees problems right after import.
             let summary = validate::validate_project(&p, &opts, ctx)?;

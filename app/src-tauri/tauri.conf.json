@@ -48,7 +48,9 @@
     "shortDescription": "Clothing-Manager für GTA V / FiveM",
     "longDescription": "Import, Analyse, Korrektur und Bau von GTA-V-/FiveM-Kleidungspaketen – lokal, ohne Cloud.",
     "windows": {
+      "allowDowngrades": true,
       "nsis": {
+        "installerHooks": "installer/hooks.nsh",
         "installerIcon": "icons/icon.ico",
         "headerImage": "installer/header.bmp",
         "sidebarImage": "installer/sidebar.bmp",

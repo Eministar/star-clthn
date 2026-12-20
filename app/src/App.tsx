@@ -26,6 +26,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { I18nContext, Key, makeT, resolveLang, useI18n } from "./i18n";
 import { buildTheme } from "./theme";
+import { QuickPreview, launchPreview } from "./components/QuickPreview";
 import { AppStateProvider, Notify, PageId, useApp } from "./state";
 import { JobsBar } from "./components/JobsBar";
 import { useUpdateNotifications } from "./components/UpdatePanel";
@@ -124,7 +125,7 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
   useEffect(() => {
     if (!lastJob) return;
     const title =
-      lastJob.kind === "thumbnails" ? "PNG" : lastJob.kind === "import"
+      lastJob.kind === "streaming" ? "Streaming" : lastJob.kind === "thumbnails" ? "PNG" : lastJob.kind === "import"
         ? t("jobs.import")
         : lastJob.kind === "merge"
           ? t("jobs.merge")
@@ -177,7 +178,7 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
   return (
     <I18nContext.Provider value={{ t, lang }}>
       <FluentProvider theme={theme} style={{ background: "transparent", height: "100%" }}>
-        {preview ? <DetachedClothingPreview key={hash} projectId={preview[1]} itemId={Number(preview[2])} /> : <Shell />}
+        {app.appInfo?.quickPath ? <QuickPreview path={app.appInfo.quickPath}/> : preview ? <DetachedClothingPreview key={hash} projectId={preview[1]} itemId={Number(preview[2])} /> : <Shell />}
         <Toaster toasterId={toasterId} position="bottom-end" />
       </FluentProvider>
     </I18nContext.Provider>
@@ -200,6 +201,10 @@ function Shell() {
       else if (p.type === "leave") setDragging(false);
       else if (p.type === "drop") {
         setDragging(false);
+        if (p.paths.length===1 && (!app.project || /\.(zip|ytd|ydd|yld)$/i.test(p.paths[0]))) {
+          void launchPreview(p.paths[0]).catch(e=>app.notify("error",String(e)));
+          return;
+        }
         if (!app.project) {
           app.notify("warning", t("common.noProject"), t("common.noProjectHint"));
           return;

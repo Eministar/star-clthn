@@ -8,33 +8,7 @@ import { api, errorMessage, PreviewGeometry, PreviewMaterials } from "../api";
 import type { Part } from "../pages/Outfits";
 import { useI18n } from "../i18n";
 
-type Joint = {parent: number; tag: number; translation: number[]; rotation: number[]; scale: number[]};
-
-function bindLines(joints: Joint[]) {
-  const transforms: THREE.Matrix4[] = [];
-  const vertices: number[] = [];
-  for (const joint of joints) {
-    const matrix = new THREE.Matrix4().compose(
-      new THREE.Vector3().fromArray(joint.translation),
-      new THREE.Quaternion().fromArray(joint.rotation).normalize(),
-      new THREE.Vector3().fromArray(joint.scale),
-    );
-    if (joint.parent >= 0) {
-      const parent = transforms[joint.parent];
-      matrix.premultiply(parent);
-      vertices.push(...parent.elements.slice(12, 15), ...matrix.elements.slice(12, 15));
-    }
-    transforms.push(matrix);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
-  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
-    color: 0x52efff, depthTest: false, depthWrite: false, transparent: true,
-  }));
-  lines.rotation.x = -Math.PI / 2;
-  lines.renderOrder = 9999;
-  return lines;
-}
+import { makeRig, type Joint, type Pose } from "./FreemodeRig";
 
 type Crossings = {
   models: string[];
@@ -124,31 +98,34 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
     };
   }, [analysis]);
   const [bones, setBones] = useState(false);
-  const [jointStatus, setJointStatus] = useState("");
-  const gender = body?.gender;
+  const [rig, setRig] = useState<ReturnType<typeof makeRig>>();
+  const [pose, setPose] = useState<Pose>("bind");
+  const [playing, play] = useState(false);
+  const [rate, setRate] = useState(1);
+  const [loop, setLoop] = useState(true);
+  const [frame, seek] = useState(0);
+  const moving = pose==="walk" || pose==="sprint";
+  const currentFrame = useRef(frame);
+  currentFrame.current = frame;
   useEffect(() => {
-    const v = viewer.current;
-    setJointStatus("");
-    if (!v || !ready || !bones || !gender) return;
-    let live = true;
-    let lines: ReturnType<typeof bindLines> | undefined;
-    invoke<Joint[]>("freemode_skeleton", { gender }).then(joints => {
-      if (!live) return;
-      lines = bindLines(joints);
-      v.group.add(lines);
-      v.refresh();
-      setJointStatus(String(joints.length));
-    }).catch(e => { if (live) setJointStatus(errorMessage(e)); });
-    return () => {
-      live = false;
-      if (lines) {
-        v.group.remove(lines);
-        lines.geometry.dispose();
-        lines.material.dispose();
-        v.refresh();
-      }
+    if (!playing || !rig || !ready || !moving) return;
+    let id=0;
+    const start=performance.now(), initial=currentFrame.current;
+    const tick=(now:number)=>{
+      const next = initial + Math.floor(Math.max(0,now-start)*rate*(pose==="walk"?60:90)/1000);
+      if (!loop && next>=60) { seek(60); play(false); return; }
+      seek(next%60);
+      id=requestAnimationFrame(tick);
     };
-  }, [ready, bones, gender, parts, head, torso, hair, skin]);
+    id=requestAnimationFrame(tick);
+    return ()=>cancelAnimationFrame(id);
+  },[playing,rig,ready,moving,rate,loop,pose]);
+  useEffect(()=>{
+    if(!rig || !ready) return;
+    rig.lines.visible=bones;
+    rig.pose(pose,frame);
+    viewer.current?.refresh();
+  },[rig,ready,bones,pose,frame]);
   const [wire, setWire] = useState(false);
   const { lang } = useI18n();
   const de = lang === "de";
@@ -176,6 +153,7 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
     request.current++;
     show(undefined);
     check(false);
+    setRig(undefined);
     setReady(false);
     setError("");
     v.clear();
@@ -216,7 +194,23 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
         meshes.push(...geo.meshes);
       }
       if (!live || !meshes.length) return;
-      v!.setGeometry({ meshes, lod: "", warnings: [] });
+      const notes = groups.flatMap((g) => g.maps.warnings);
+      let current: ReturnType<typeof makeRig> | undefined;
+      if (body && meshes.every(m => "skin" in m && m.skin)) {
+        try {
+          const joints = await invoke<Joint[]>("freemode_skeleton", {gender:body.gender});
+          if(!live) return;
+          if(joints.length!==128) throw Error("Expected 128 Freemode bones");
+          current = makeRig(joints);
+          clean.push(current.dispose);
+        } catch (e) { if(!live) return; notes.push(errorMessage(e)); }
+      } else if (body) notes.push(de?"Grundpose: Fehlende oder inkompatible Gewichte":"Bind pose: missing or incompatible weights");
+      v!.setGeometry({ meshes, lod: "", warnings: [] },current?.skeleton);
+      if (current) {
+        current.lines.visible=false;
+        v!.group.add(current.lines);
+        setRig(current);
+      }
       for (const { start, count, maps } of groups)
         clean.push(
           applyMaterials(
@@ -229,7 +223,7 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
             v!.group.children.slice(start, start + count),
           ),
         );
-      setError(groups.flatMap((g) => g.maps.warnings).join(" · "));
+      setError(notes.join(" · "));
       setReady(true);
     }
     void load().catch((e) => {
@@ -322,7 +316,7 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
         </Button>
         <Button
           size="small"
-          disabled={checking || !ready || visible.length < (body ? 1 : 2) || visible.length > 16}
+          disabled={checking || !ready || (!!rig && pose!=="bind") || visible.length < (body ? 1 : 2) || visible.length > 16}
           onClick={() => analyze()}
         >
           {checking ? "…" : "Clipping"}
@@ -335,8 +329,29 @@ export default function OutfitScene({ parts }: { parts: Part[] }) {
         />
         {useBody && (
           <>
+            {rig && <>
             <Checkbox label={de ? "Skelett" : "Skeleton"} checked={bones} onChange={() => setBones(!bones)} />
-            {bones && <span data-testid="joint-count">{jointStatus}</span>}
+            {bones && <span data-testid="joint-count">{rig.skeleton.bones.length}</span>}
+            <select data-testid="pose" aria-label="Pose" value={pose} disabled={checking} onChange={e=>{
+              setPose(e.target.value as Pose); play(false); seek(0); show(undefined);
+            }}>
+              <option value="bind">{de?"Grundpose":"Bind pose"}</option>
+              <option value="t">T-Pose</option>
+              <option value="stand">{de?"Stehen":"Standing"}</option>
+              <option value="sit">{de?"Sitzen":"Sitting"}</option>
+              <option value="walk">{de?"Gehen":"Walk"}</option>
+              <option value="sprint">Sprint</option>
+            </select>
+            {moving && <>
+              <Button size="small" onClick={()=>{ if(!playing&&frame===60) seek(0);play(!playing); }}>{playing?"Pause":"Play"}</Button>
+              <input aria-label="Frame" type="range" min={0} max={60} value={frame} onChange={e=>{play(false);seek(+e.target.value)}}/>
+              <output data-testid="frame">{frame}/60</output>
+              <select aria-label={de?"Tempo":"Speed"} value={rate} onChange={e=>setRate(+e.target.value)}>
+                {[.25,.5,1,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}
+              </select>
+              <Checkbox label="Loop" checked={loop} onChange={()=>setLoop(!loop)}/>
+            </>}
+            </>}
             {([
               ["head", de ? "Kopf" : "Head", head, chooseHead, 46],
               ["hair", de ? "Haare" : "Hair", hair, chooseHair, 16],
