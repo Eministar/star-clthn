@@ -1195,6 +1195,57 @@ fn t_preview_add_variation(ctx: &CallCtx, a: &Value) -> R {
         Ok((existing_all(i).into_iter().chain(files).collect(), None))
     })
 }
+fn described(description: &str, properties: Value, required: &[&str]) -> Value {
+    let mut o = obj(properties, required);
+    o["description"] = json!(description);
+    o
+}
+fn t_preview_generated(ctx: &CallCtx, a: &Value) -> R {
+    use clothing_core::texstudio::generate;
+    let mut recipe: generate::Recipe = serde_json::from_value(json!({
+        "colors": a.get("colors").cloned().unwrap_or_else(|| json!([])), "only": a["only"], "logo": a["logo"]
+    }))
+    .map_err(|e| e.to_string())?;
+    if let Some(logo) = &mut recipe.logo {
+        logo.path = check_path(ctx, &logo.path)?.display().to_string();
+    }
+    let chosen = letters(a, "letters");
+    let replace = a_bool(a, "replace", false);
+    if replace && recipe.colors.len() > 1 {
+        return Err("replace erlaubt höchstens eine Farbe".into());
+    }
+    let mut images = Vec::new();
+    let mut out = variant_plan(ctx, item_id(a)?, |info| {
+        let mut files = Vec::new();
+        for c in &chosen {
+            let v = info.variants.iter().find(|v| v.letter == *c);
+            files.push(PathBuf::from(
+                v.and_then(|v| v.file.as_deref())
+                    .ok_or(format!("Variante {c} gibt es nicht"))?,
+            ));
+        }
+        images = generate::preview(&files, &recipe).map_err(err)?;
+        let new = ctx.server.engine.stage_generated(&files, &recipe).map_err(err)?;
+        let mut items = existing_all(info);
+        let mut labels: Vec<_> = info.variants.iter().map(|v| v.label.clone()).collect();
+        for g in new {
+            let item = json!({ "file": g.path });
+            let i = info.variants.iter().position(|v| v.letter == chosen[g.source]).unwrap_or(0);
+            let label = [info.variants[i].label.clone().unwrap_or_default(), g.label].join(" ");
+            let label = Some(label.trim().to_string()).filter(|l| !l.is_empty());
+            if replace {
+                items[i] = item;
+                labels[i] = label;
+            } else {
+                items.push(item);
+                labels.push(label);
+            }
+        }
+        Ok((items, Some(labels)))
+    })?;
+    out.images = images.into_iter().take(8).map(|png| (png, "Vorschau".into())).collect();
+    Ok(out)
+}
 fn t_preview_delete_variation(ctx: &CallCtx, a: &Value) -> R {
     let del = letters(a, "letters");
     variant_plan(ctx, item_id(a)?, |i| {
@@ -1850,6 +1901,7 @@ pub fn all() -> Vec<ToolDef> {
         // ---- variants
         def("get_texture_mapping", "Varianten eines Teils", Read, true, false, "Texturvarianten (a–z) eines Kleidungsstücks mit Datei, Rasse, Größe, Anzeigename und freien Plätzen.", obj(props(vec![item()]), &["itemId"]), t_get_variants),
         def("preview_variant_change", "Variantenänderung planen", Read, true, false, "Allgemeine Variantenänderung: gewünschte Liste in neuer Reihenfolge angeben (vorhandene per Buchstabe, neue per Datei). Zeigt Indexänderungen, Dateioperationen, YMT/Shop-Meta-Anpassung.", obj(props(vec![item(), ("variants", variant_item), ("labels", arr("Anzeigenamen je neuer Position (optional)", s("Name"), 26))]), &["itemId", "variants"]), t_preview_variant_change),
+        def("preview_generated_variants", "Varianten erzeugen (Plan)", Read, true, false, "Farbvarianten und/oder Logo aus vorhandenen Varianten erzeugen. Je Buchstabe und Farbe entsteht eine Variante, Schattierung bleibt erhalten. Hängt hinten an, mit replace werden die gewählten Varianten ersetzt. Bilder zeigen höchstens die ersten 8 Ergebnisse.", obj(props(vec![item(), ("letters", arr("Ausgangsvarianten", s("Buchstabe"), 26)), ("colors", arr("Zielfarben; leer = nur Logo", obj(json!({"name": s("Anzeigename"), "hex": s("#rrggbb")}), &["hex"]), 26)), ("only", described("Nur eine Farbe ersetzen", json!({"hex": s("Nur Pixel nahe dieser Farbe umfärben, #rrggbb"), "tolerance": json!({"type":"number","minimum":0,"maximum":1,"description":"0 bis 1, z. B. 0.15"})}), &["hex", "tolerance"])), ("logo", described("Logo aufbringen", json!({"path": s("PNG, JPG, WEBP, TGA, BMP oder DDS"), "x": json!({"type":"number","minimum":0,"maximum":1,"description":"Mitte, Anteil der Texturbreite"}), "y": json!({"type":"number","minimum":0,"maximum":1,"description":"Mitte, Anteil der Texturhöhe"}), "width": json!({"type":"number","minimum":0.01,"maximum":1,"description":"Anteil der Texturbreite"})}), &["path", "x", "y", "width"])), ("replace", bool_("Gewählte Varianten ersetzen statt anhängen"))]), &["itemId", "letters"]), t_preview_generated),
         def("preview_add_texture_variation", "Variante hinzufügen (Plan)", Read, true, false, "Neue Varianten (YTD oder Bilder) hinten anhängen. Bestehende Indizes bleiben gleich.", obj(props(vec![item(), ("files", arr("YTD- oder Bilddateien", s("Pfad"), 26))]), &["itemId", "files"]), t_preview_add_variation),
         def("preview_replace_texture", "Variante ersetzen (Plan)", Read, true, false, "Eine Variante durch eine andere Datei ersetzen (gleicher Index, anderer Inhalt).", obj(props(vec![item(), ("letter", s("Buchstabe der Variante")), ("file", s("YTD- oder Bilddatei"))]), &["itemId", "letter", "file"]), t_preview_replace),
         def("preview_delete_texture_variation", "Varianten löschen (Plan)", Read, true, false, "Varianten entfernen; nachfolgende rücken auf (Indexänderung!).", obj(props(vec![item(), ("letters", arr("Buchstaben", s("a–z"), 26))]), &["itemId", "letters"]), t_preview_delete_variation),

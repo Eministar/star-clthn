@@ -38,20 +38,22 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 - Rückgängig ist reihenfolgesicher: Eine ältere Zusammenführung lässt sich nicht zurücknehmen, solange eine neuere dieselbe YMT verändert hat.
 - Binäre YMT lesen/schreiben: alle 9 Datenblöcke echter YMTs bleiben nach Roundtrip byteidentisch.
 - UI: Navigation, Kleidungsliste und Texturliste virtualisiert (getestet mit 10.000 Items / 100.000 Texturen), Filter, Suche, Detailansicht, eigene Bezeichnungen, native Kontextmenüs/Dialoge, Drag-and-drop, Hell/Dunkel/Akzentfarbe, Deutsch/Englisch.
+- **Varianten-Generator** (technisch implementiert, im Spiel noch nicht bestätigt): Umfärben nach Helligkeit, optional nur Pixel nahe einer Farbe (RGB-Abstand, daher werden ähnlich helle graue Teile mitgefärbt). Aufgenähte Schriftzüge in der Textur werden ohne diese Einschränkung mitgefärbt. Logo als PNG, JPG, WEBP, TGA, BMP oder DDS ohne Drehung und ohne SVG. Eine Platzierung gilt für alle gewählten Varianten. YTDs mit mehreren Texturen brauchen genau eine mit `_diff_` im Namen. Geändert wird nur die YTD, nicht eine im YDD eingebettete Normal-Map.
+- **UV-Ansicht**: zeigt UV0 der ersten LOD für die geöffnete Textur. Nur verfügbar, wenn die Textur über ein Kleidungsstück geöffnet wurde. UVs lassen sich nicht bearbeiten.
+- **Marketing Studio**, erste Stufe: feste Ansichten mit Phong-Beleuchtung und Schlagschatten. Texturen werden mit höchstens 2048 px gerendert. Props in Outfits werden ausgelassen, weil die Position am Ped fehlt. Nicht enthalten: Freemode-Ped, freie Platzierung, HDRI, Reflexionen, Kleiderbügel, 3D-Hintergründe, Animationen, 8K, Teilen von Vorlagen als Datei und MCP-Steuerung.
 
 ## Noch nicht umgesetzt
 
 | Funktion | Status | Voraussetzung |
 |---|---|---|
-| Ebenen-Editor im Texture Studio (Logos, Schriftzüge, Namensschilder) | nicht verfügbar; Ersetzen/Komprimieren/Export gehen | – |
-| Varianten verwalten im Pack (Variante löschen/umsortieren mit YMT-Anpassung) | nicht verfügbar; Hinzufügen geht, Bearbeiten einer einzelnen YTD geht im Texture Studio | Meilenstein „Varianten“ |
 | Normal-/Specular-Maps in YDD-eingebetteten Texturen | nicht bearbeitbar (YDD-Schreiben fehlt) | YDD-Writer |
 | `pedalternatevariations.meta` | wird übernommen, wenn vorhanden, aber nicht für neue Teile ergänzt (nur für Haar-/Masken-Alternativen relevant) | Eintragsformat an echten Beispielen prüfen |
 | Sammlung pro Teil manuell wählen | im Core vorhanden (`Selection.collection`), noch nicht in der UI | – |
 | Anhängen in ein Ziel mit XML-YMT | nicht verfügbar (klare Fehlermeldung) | XML-Writer |
-| Aufteilen in *mehrere Resources*, ZIP-Export | nicht verfügbar (Splitting innerhalb einer Resource geht) | – |
-| Kleidung am Freemode-Ped | offen | Basis-Ped, Körperkomponenten, Skeleton und Prop-Anker aus lokalen Spielarchiven |
-| MCP-Server, Git/GitHub | nicht verfügbar (eigene Seite) | Meilenstein 5 |
+| Aufteilen in *mehrere Resources* | nicht verfügbar (Splitting innerhalb einer Resource und ZIP-Export gehen) | – |
+| Freemode-Ped | Kopf, Haare, Torso, Beine und Füße aus lokalem GTA V Legacy mit prozeduralen Posen vorhanden. Hauttönung, Prop-Anker und echte YCD-Animationen fehlen | Prop-Anker- und YCD-Leser |
+| Git/LFS, Plugins | nicht verfügbar | – |
+| YDD schreiben, YLD-Inhalt lesen | nicht verfügbar | Roundtrip-Tests mit echten Dateien |
 | Wiederaufnahme unterbrochener Jobs | teilweise: Re-Import überspringt bereits verarbeitete Dateien automatisch | – |
 
 ## Fachliche Unsicherheiten

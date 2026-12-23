@@ -124,9 +124,10 @@ pub(crate) async fn clothing_model_textures(
     file_id: i64,
     drawable: usize,
     variant: Option<i64>,
+    edge: Option<u32>,
 ) -> Res<clothing_core::preview::ModelTextures> {
     let e = s.engine.clone();
-    preview_task(move || e.model_textures(file_id, drawable, variant)).await
+    preview_task(move || e.model_textures(file_id, drawable, variant, edge.unwrap_or(1024))).await
 }
 
 #[tauri::command]
@@ -164,6 +165,37 @@ pub(crate) async fn save_preview_png(path: String, png: Vec<u8>) -> Res<()> {
             ));
         }
         clothing_core::fsutil::write_atomic(std::path::Path::new(&path), &png)
+    })
+    .await
+}
+
+/// Marketing profiles and templates, shared by all projects.
+#[tauri::command]
+pub(crate) async fn marketing_read(s: State<'_, AppState>) -> Res<serde_json::Value> {
+    let path = s.engine.paths().data_dir.join("marketing.json");
+    preview_task(move || {
+        if !path.exists() {
+            return Ok(serde_json::Value::Null);
+        }
+        clothing_core::fsutil::read_json(&path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn marketing_save(
+    s: State<'_, AppState>,
+    document: serde_json::Value,
+) -> Res<()> {
+    let path = s.engine.paths().data_dir.join("marketing.json");
+    preview_task(move || clothing_core::fsutil::write_json_atomic(&path, &document)).await
+}
+
+#[tauri::command]
+pub(crate) async fn marketing_export(dir: String, name: String, image: String) -> Res<String> {
+    preview_task(move || {
+        let path = clothing_core::fsutil::write_new_image(std::path::Path::new(&dir), &name, &image)?;
+        Ok(path.display().to_string())
     })
     .await
 }

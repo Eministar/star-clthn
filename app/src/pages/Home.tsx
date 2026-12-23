@@ -14,6 +14,7 @@ import { formatDate, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { QuickButtons } from "../components/QuickPreview";
 import { Card, PageTitle } from "../components/common";
+import { CommunityCard } from "../components/Community";
 
 export function HomePage() {
   const { t } = useI18n();
@@ -82,6 +83,9 @@ export function HomePage() {
         <li>{t("home.step4")}</li>
         <li>{t("home.step5")}</li>
       </ol>
+
+      <div className="section-title">Community</div>
+      <CommunityCard />
     </div>
   );
 }

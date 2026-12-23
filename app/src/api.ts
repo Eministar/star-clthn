@@ -485,6 +485,13 @@ export interface MergeHistoryEntry {
 export type Profile = "quality" | "balanced" | "small";
 export type TexFormat = "Dxt1" | "Dxt5" | "Ati2" | "Bc7" | "A8R8G8B8";
 
+/** Placement and tolerance are fractions (0–1). */
+export interface GenerateRecipe {
+  colors: { name: string; hex: string }[];
+  only: { hex: string; tolerance: number } | null;
+  logo: { path: string; x: number; y: number; width: number } | null;
+}
+
 export interface EncodeOptions {
   profile: Profile;
   format: TexFormat | null;
@@ -616,8 +623,8 @@ export const api = {
   clothingModelInfo: (fileId: number) => invoke<PreviewDrawable[]>("clothing_model_info", { fileId }),
   clothingModelGeometry: (fileId: number, drawable: number, lod: string) =>
     invoke<PreviewGeometry>("clothing_model_geometry", { fileId, drawable, lod }),
-  clothingModelTextures: (fileId: number, drawable: number, variant?: number) =>
-    invoke<PreviewMaterials>("clothing_model_textures", { fileId, drawable, variant }),
+  clothingModelTextures: (fileId: number, drawable: number, variant?: number, edge?: number) =>
+    invoke<PreviewMaterials>("clothing_model_textures", { fileId, drawable, variant, edge }),
   clothingThumbnail: (itemId: number, mode: ThumbnailMode, variant?: number) =>
     invoke<{ url: string; kind: "model" | "texture" | "custom" }>("clothing_thumbnail", { itemId, mode, variant }),
   regenerateThumbnails: () => invoke<void>("regenerate_thumbnails"),
@@ -686,6 +693,9 @@ export const api = {
     invoke<{ path: string; bytes: number; backup: string | null }>("studio_save", { path }),
   startConvert: (files: string[], outDir: string, options: EncodeOptions) =>
     invoke<number>("start_convert", { files, outDir, options }),
+  previewGenerated: (files: string[], recipe: GenerateRecipe) => invoke<string[]>("preview_generated", { files, recipe }),
+  stageGenerated: (files: string[], recipe: GenerateRecipe) =>
+    invoke<{ source: number; label: string; path: string }[]>("stage_generated", { files, recipe }),
   stageTextures: (files: string[], options: EncodeOptions) => invoke<string[]>("stage_textures", { files, options }),
   planRequest: (request: MergeRequest, target: string) => invoke<MergePlan>("plan_request", { request, target }),
   scanSources: (sources: string[], target: string | null) =>

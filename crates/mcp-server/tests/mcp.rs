@@ -413,6 +413,26 @@ fn variant_plan_confirmation_and_undo() {
         )
         .contains("unbekannt"));
 
+    // generated colours are appended, replacing changes an existing index
+    let blue = json!([{ "name": "Blau", "hex": "#0000c8" }]);
+    let p = fx.ok(
+        "preview_generated_variants",
+        json!({ "itemId": fx.item_id(), "letters": ["a", "b"], "colors": blue }),
+    );
+    assert_eq!(p["destructive"], json!(false), "{p}");
+    assert_eq!(p["executable"], json!(true), "{p}");
+    let p = fx.ok(
+        "preview_generated_variants",
+        json!({ "itemId": fx.item_id(), "letters": ["a"], "colors": blue, "replace": true }),
+    );
+    assert_eq!(p["destructive"], json!(true), "{p}");
+    assert!(fx
+        .fails(
+            "preview_generated_variants",
+            json!({ "itemId": fx.item_id(), "letters": ["z"], "colors": blue })
+        )
+        .contains("Variante z"));
+
     // destructive: delete a variant needs full access
     let p = fx.ok(
         "preview_delete_texture_variation",

@@ -9,6 +9,15 @@ Status offen. Für alle Schritte Kopien und einen separaten Testserver verwenden
 5. Mit jeweils frischer Kopie für Auto-Fix, Variantenwechsel, Merge und Synchronisierung wiederholen. Die geplanten Änderungen, YMT-Referenzen und Collection-IDs mit dem Ergebnis vergleichen. Bei Abweichung Test abbrechen, Protokoll und betroffene Dateien sichern.
 6. Sicherung zurückspielen und Dateihashes sowie Darstellung erneut prüfen. Server-Build, Client-Build und Testergebnis dokumentieren.
 
+## Kurztest „In FiveM testen“
+
+1. `fivem/star_inspector` in die Resources des Testservers kopieren, `ensure star_inspector` und das zu testende Pack starten. Dem Testkonto `command.starinspect` erlauben.
+2. In STAR unter Integrationen → FiveM Inspector die lokale Sitzung starten und den kopierten Befehl in die Serverkonsole einfügen.
+3. Als passender Freemode-Charakter verbinden. In STAR ein Teil wählen, „In FiveM testen“ klicken und im Spiel `/starinspect apply` eingeben.
+4. Erwartet: Status `ok` im Inspector und sichtbar richtiges Modell mit richtiger Textur. Zweite Variante wiederholen.
+
+Automatisiert geprüft (23.12.2026): `app/tests/game-test.mjs` in der Desktop-App. Dazu ein lokaler Durchlauf App → echter FXServer → App mit **simuliertem** Spieler. Ein echter Client war nicht beteiligt.
+
 ## Bereits lokal geprüft
 
 Mit dem Core aus Tag v0.2.9 wurde ein Wegwerfprojekt mit sechs kopierten Dateien, Anzeigenamen, deutscher Sprache und dunklem Design angelegt. Der RC1-Debug-Build hat das Projekt mit derselben ID und den gespeicherten Werten geöffnet. Nach dem Speichern von Outfit und Favorit und erneutem Öffnen waren die alten und neuen Daten vorhanden. Der signierte Installer und die Darstellung im Spiel wurden damit nicht getestet.
