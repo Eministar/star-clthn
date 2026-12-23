@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CommunityCard } from "../components/Community";
 import { Button, Dropdown, Input, Option, SpinButton, Switch } from "@fluentui/react-components";
 import {
   Color24Regular,
@@ -220,6 +221,7 @@ export function SettingsPage() {
       </Card>
 
       <div className="section-title">{t("settings.about")}</div>
+      <CommunityCard />
       <div className="card stack">
         <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
           <Info24Regular />

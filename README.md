@@ -48,10 +48,12 @@ npx tauri build
 
 ## Meilensteine
 
+Aktueller Plan und Vergleich mit anderen Tools: [docs/ROADMAP.md](docs/ROADMAP.md)
+
 | # | Inhalt | Status |
 |---|---|---|
 | 1 | Foundation: Workspace, Core Engine, UI, Navigation, Projekte, SQLite, Jobs, Logging | fertig |
-| 2 | Clothing Core: Import, Namensschema, YTD-Lesen, Zuordnung, Kategorien | teilweise – YTD/YMT-Schreiben offen |
+| 2 | Clothing Core: Import, Namensschema, Zuordnung, YTD und binäre YMT lesen/schreiben | technisch implementiert, im Spiel nicht bestätigt. XML-YMT schreiben offen |
 | 3 | Fehlerkorrektur, Kompression, Builder, Splitting | technisch implementiert, im Spiel noch nicht validiert: Builder, Splitting, neues Pack, YTD-Schreiben, Kompression, Auto-Fix (3 Stufen), Berichte, Live-Überwachung |
-| 4 | Texture Studio, 3D-Vorschau, Thumbnails | Texturansicht, isolierter YDD-Viewer, Galerie und PNG-Render über MCP implementiert. Charakteransicht offen. |
+| 4 | Texture Studio, 3D-Vorschau, Outfits | Ebenen-Editor, Galerie, Outfit Studio und Freemode-Körper implementiert. UV, Hauttönung, Prop-Anker und YCD offen |
 | 5 | MCP-Server, Git/GitHub/LFS, Plugins | MCP-Server technisch implementiert, automatisiert und mit Claude Code getestet (siehe [docs/MCP.md](docs/MCP.md)); Git/LFS, Plugins offen |

@@ -7,6 +7,7 @@ import { ask, save } from "@tauri-apps/plugin-dialog";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { api, errorMessage, ItemDetail, ItemRow, itemName } from "../api";
 import { useApp } from "../state";
+import { GameTestButton } from "../components/GameTest";
 import { useI18n } from "../i18n";
 
 const Scene = lazy(() => import("../components/OutfitScene"));
@@ -174,6 +175,7 @@ function Editor({ project }: { project: string }) {
         <Button icon={<Add20Regular />} disabled={busy} onClick={() => load()}>
           {de ? "Neu" : "New"}
         </Button>
+        <GameTestButton picks={picks} />
         <Menu>
           <MenuTrigger disableButtonEnhancement>
             <Button icon={<MoreHorizontal20Regular />} aria-label={de ? "Weitere Aktionen" : "More actions"} />

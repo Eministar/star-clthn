@@ -1,3 +1,4 @@
+import { GameTestButton } from "./GameTest";
 import { Button, Field, Slider, Spinner, Tab, TabList } from "@fluentui/react-components";
 import { Edit16Regular, Open20Regular, FullScreenMaximize20Regular } from "@fluentui/react-icons";
 import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from "react";
@@ -114,6 +115,7 @@ export function ClothingPreview({ detail, information, detached = false, focus =
         })}>
         {t("nav.studio")}
       </Button>}
+      {active && <GameTestButton size="small" picks={[{ itemId: detail.item.id, variantId: active.file.id }]} />}
       {editVariants && <Button size="small" appearance="subtle" icon={<Edit16Regular />} onClick={async () => {
         try {
           if (document.fullscreenElement === host.current) await document.exitFullscreen();

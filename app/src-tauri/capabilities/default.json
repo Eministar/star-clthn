@@ -11,6 +11,13 @@
     "dialog:allow-save",
     "dialog:allow-ask",
     "dialog:allow-message",
-    "opener:allow-reveal-item-in-dir"
+    "opener:allow-reveal-item-in-dir",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://discord.gg/c9kZaJk5z9" },
+        { "url": "https://github.com/Eministar/star-clthn/issues" }
+      ]
+    }
   ]
 }

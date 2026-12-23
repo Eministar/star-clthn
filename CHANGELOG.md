@@ -1,5 +1,11 @@
 # Changelog
 
+## Unveröffentlicht
+
+- „In FiveM testen“ in Kleidung und Outfit Studio: schickt die aktuelle Auswahl ohne vorheriges Speichern an den FiveM Inspector. Bestätigung im Spiel mit `/starinspect apply`. Im Spiel noch nicht abgenommen.
+- STAR Community: Discord in der Seitenleiste, auf der Startseite und unter „Über“, ein einmaliger Hinweis beim ersten Start. Exporte bleiben davon unberührt.
+- Dokumentation an den tatsächlichen Stand angepasst, neuer [Entwicklungsplan](docs/ROADMAP.md).
+
 ## v0.3.0-rc.2
 
 **Vorabversion für Tests mit Kopien.** Stable bleibt bei 0.2.9. Vor einem Downgrade Projekt und Daten sichern und den Installer für die Rückkehr speichern.
