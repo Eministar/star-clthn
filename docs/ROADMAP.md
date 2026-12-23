@@ -30,7 +30,7 @@ Jeder Meilenstein ist für sich auslieferbar. Der nächste beginnt erst, wenn de
 |---|---|---|
 | 1 | „In FiveM testen“, Community, korrekte Doku | – (erledigt, Abnahme im Spiel offen) |
 | 2 | **Spielabnahme**: Pack, YTD, Auto-Fix, Variantenwechsel und Safe Sync mit echtem Client | Nutzer am Spiel |
-| 3 | Varianten-Generator: Farbvarianten und ein Logo auf viele Varianten, YMT und Shop-Meta über die vorhandene Transaktion | Ebenen-Editor |
+| 3 | Varianten-Generator: Farbvarianten und ein Logo auf viele Varianten, YMT und Shop-Meta über die vorhandene Transaktion | – (erledigt, Abnahme im Spiel offen) |
 | 4 | UV-Overlay im Ebenen-Editor, UV-Export als PNG | vorhandener YDD-Leser |
 | 5 | Prop-Anker, Hauttönung, Absatzhöhe | YFT-Leser |
 | 6 | Marketing Studio, erste Stufe: Mehrfachansicht, Hintergrund, Logo, Branding-Profil, Stapelexport | Szene und Exportwarteschlange |

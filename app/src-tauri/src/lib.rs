@@ -530,6 +530,24 @@ async fn stage_textures(
 }
 
 #[tauri::command]
+async fn preview_generated(
+    s: State<'_, AppState>,
+    files: Vec<std::path::PathBuf>,
+    recipe: clothing_core::texstudio::generate::Recipe,
+) -> Res<Vec<String>> {
+    map(s.engine.preview_generated(&files, &recipe))
+}
+
+#[tauri::command]
+async fn stage_generated(
+    s: State<'_, AppState>,
+    files: Vec<std::path::PathBuf>,
+    recipe: clothing_core::texstudio::generate::Recipe,
+) -> Res<Value> {
+    json(s.engine.stage_generated(&files, &recipe))
+}
+
+#[tauri::command]
 async fn plan_request(
     s: State<'_, AppState>,
     request: clothing_core::merge::MergeRequest,
@@ -1021,6 +1039,8 @@ pub fn run() {
             studio_save,
             start_convert,
             stage_textures,
+            preview_generated,
+            stage_generated,
             plan_merge,
             plan_request,
             scan_sources,
