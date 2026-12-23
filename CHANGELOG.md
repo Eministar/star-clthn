@@ -4,6 +4,8 @@
 
 - „In FiveM testen“ in Kleidung und Outfit Studio: schickt die aktuelle Auswahl ohne vorheriges Speichern an den FiveM Inspector. Bestätigung im Spiel mit `/starinspect apply`. Im Spiel noch nicht abgenommen.
 - Varianten-Generator „Farben & Logo“: Farbvarianten und Logo aus vorhandenen Varianten, mit Live-Vorschau, als neue Varianten oder als Ersatz. YMT, Shop-Meta, Sicherung und Rückgängig wie bei der Variantenverwaltung. Auch über MCP (`preview_generated_variants`). Im Spiel noch nicht bestätigt.
+- **Marketing Studio** (neue Seite): Produktbilder aus den echten YDD-Modellen und YTD-Texturen. Vorne, vorne und hinten, drei Ansichten oder alle Varianten, gespeicherte Outfits, acht Vorlagen und eigene Vorlagen, Branding-Profile mit Logo, Stapelexport als PNG, WebP oder JPEG bis 4096 px. Bestehende Dateien werden nie überschrieben. Die STAR-Signatur ist standardmäßig aus.
+- UV-Ansicht im Ebenen-Editor mit Export als PNG.
 - STAR Community: Discord in der Seitenleiste, auf der Startseite und unter „Über“, ein einmaliger Hinweis beim ersten Start. Exporte bleiben davon unberührt.
 - Dokumentation an den tatsächlichen Stand angepasst, neuer [Entwicklungsplan](docs/ROADMAP.md).
 

@@ -20,7 +20,7 @@ type Saved = {
   picks: (Pick | null)[];
 };
 
-function Thumbnail({ item }: {item: ItemRow}) {
+export function Thumbnail({ item }: {item: ItemRow}) {
   const app = useApp();
   const { ref, visible } = useVisible<HTMLSpanElement>();
   const result = usePreviewRequest(visible ? JSON.stringify([app.project?.id, app.dataVersion, item.id, "auto"]) : null,

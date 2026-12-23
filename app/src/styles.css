@@ -847,3 +847,28 @@ textarea,
 .generator-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; max-height: 340px; overflow: auto; }
 .generator-images figure { margin: 0; min-width: 0; font-size: 12px; }
 .generator-images img { display: block; width: 100%; border-radius: 4px; }
+
+/* Marketing Studio */
+.marketing-workspace { grid-template-columns: minmax(200px, 23%) minmax(0, 1fr) minmax(220px, 25%); }
+.marketing-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.marketing-row > .fui-Input, .marketing-row > .fui-Select { flex: 1; min-width: 0; }
+.marketing-row input[type="color"] { width: 32px; height: 24px; padding: 0; border: 0; background: none; }
+.marketing-stage { display: flex; flex-direction: column; gap: 10px; }
+.marketing-preview { flex: 1; min-height: 200px; position: relative; display: grid; place-items: center; contain: size; }
+.marketing-preview img { max-width: 100%; max-height: 100%; border-radius: 4px; background: repeating-conic-gradient(#8883 0 25%, transparent 0 50%) 0 0 / 20px 20px; }
+.marketing-busy { position: absolute; top: 8px; right: 8px; }
+.marketing-progress { width: 180px; }
+.marketing-settings { overflow: hidden auto; }
+.marketing-settings > * { flex-shrink: 0; }
+.marketing-templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; }
+.marketing-templates button { min-width: 0; padding: 4px; border: 1px solid var(--stroke); border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.marketing-templates button:hover { background: var(--subtle-hover); }
+.marketing-templates button:focus-visible { outline: 2px solid var(--accent); }
+.marketing-templates i { display: block; height: 34px; border-radius: 4px; }
+.marketing-templates span { display: block; }
+@container outfit (max-width: 820px) {
+  .marketing-workspace { grid-template-columns: 190px minmax(0, 1fr) 200px; }
+}
+@container outfit (max-width: 685px) {
+  .marketing-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}

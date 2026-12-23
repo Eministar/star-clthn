@@ -49,7 +49,7 @@ fn real_clothing_preview() {
             .iter()
             .any(|m| m["hasUv"] == true));
         let mats = engine
-            .model_textures(model.id, 0, Some(variant.file.id))
+            .model_textures(model.id, 0, Some(variant.file.id), 1024)
             .unwrap();
         let maps_json = serde_json::to_value(mats).unwrap();
         println!(

@@ -31,9 +31,9 @@ Jeder Meilenstein ist für sich auslieferbar. Der nächste beginnt erst, wenn de
 | 1 | „In FiveM testen“, Community, korrekte Doku | – (erledigt, Abnahme im Spiel offen) |
 | 2 | **Spielabnahme**: Pack, YTD, Auto-Fix, Variantenwechsel und Safe Sync mit echtem Client | Nutzer am Spiel |
 | 3 | Varianten-Generator: Farbvarianten und ein Logo auf viele Varianten, YMT und Shop-Meta über die vorhandene Transaktion | – (erledigt, Abnahme im Spiel offen) |
-| 4 | UV-Overlay im Ebenen-Editor, UV-Export als PNG | vorhandener YDD-Leser |
-| 5 | Prop-Anker, Hauttönung, Absatzhöhe | YFT-Leser |
-| 6 | Marketing Studio, erste Stufe: Mehrfachansicht, Hintergrund, Logo, Branding-Profil, Stapelexport | Szene und Exportwarteschlange |
+| 4 | UV-Overlay im Ebenen-Editor, UV-Export als PNG | – (erledigt) |
+| 5 | Prop-Anker, Hauttönung, Absatzhöhe | GTA-Archive lokal einlesen (CodeWalker, .NET 8), sonst nicht prüfbar |
+| 6 | Marketing Studio, erste Stufe: Mehrfachansicht, Hintergrund, Logo, Branding-Profil, Stapelexport | – (erledigt, weitere Stufen offen) |
 | 7 | XML-YMT schreiben, Metadaten-Vergleich | – |
 | 8 | YDD-Writer mit Roundtrip, danach eingebettete Texturen und GLB | Meilenstein 2 |
 | 9 | FiveM Enhanced, YLD lesen | echte Beispieldateien |
@@ -42,6 +42,6 @@ Jeder Meilenstein ist für sich auslieferbar. Der nächste beginnt erst, wenn de
 
 Plugins, Git/LFS, FBX, Model-Sculpting, PDF-Kataloge, 8K- und Videoexport, 3D-Logos und konfigurierbare Arbeitsbereiche. Sie lösen kein aktuell belegtes Problem und vergrößern die Fläche vor der Spielabnahme.
 
-## Offene Entscheidung
+## STAR-Signatur
 
-Der Auftrag widerspricht sich bei Marketingbildern: einmal „vollständig frei von STAR-Werbung“, einmal „STAR-Signatur standardmäßig aktiviert“. Vor Meilenstein 6 zu klären.
+Der Auftrag widerspricht sich bei Marketingbildern: einmal „vollständig frei von STAR-Werbung“, einmal „STAR-Signatur standardmäßig aktiviert“. Umgesetzt ist die Signatur als Schalter, standardmäßig aus.

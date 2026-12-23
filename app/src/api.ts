@@ -623,8 +623,8 @@ export const api = {
   clothingModelInfo: (fileId: number) => invoke<PreviewDrawable[]>("clothing_model_info", { fileId }),
   clothingModelGeometry: (fileId: number, drawable: number, lod: string) =>
     invoke<PreviewGeometry>("clothing_model_geometry", { fileId, drawable, lod }),
-  clothingModelTextures: (fileId: number, drawable: number, variant?: number) =>
-    invoke<PreviewMaterials>("clothing_model_textures", { fileId, drawable, variant }),
+  clothingModelTextures: (fileId: number, drawable: number, variant?: number, edge?: number) =>
+    invoke<PreviewMaterials>("clothing_model_textures", { fileId, drawable, variant, edge }),
   clothingThumbnail: (itemId: number, mode: ThumbnailMode, variant?: number) =>
     invoke<{ url: string; kind: "model" | "texture" | "custom" }>("clothing_thumbnail", { itemId, mode, variant }),
   regenerateThumbnails: () => invoke<void>("regenerate_thumbnails"),

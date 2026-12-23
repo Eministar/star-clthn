@@ -8,6 +8,7 @@ import { api, errorMessage, FileRow, PreviewGeometry, PreviewMaterials } from ".
 import { useI18n } from "../i18n";
 import { useApp } from "../state";
 import { usePreviewRequest } from "./previewRequests";
+import { decode } from "./uv";
 
 const VIEWS = {
   front: [0, 0, 1],
@@ -17,10 +18,6 @@ const VIEWS = {
   reset: [0.45, 0.18, 1],
 } as const;
 type View = keyof typeof VIEWS;
-
-function decode(base64: string) {
-  return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer;
-}
 
 function createMesh(source: PreviewGeometry["meshes"][number], skeleton?: THREE.Skeleton) {
   const geo = new THREE.BufferGeometry();
@@ -58,14 +55,14 @@ function createMesh(source: PreviewGeometry["meshes"][number], skeleton?: THREE.
   return mesh;
 }
 
-export function createViewer(host: HTMLDivElement, lost: () => void) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+export function createViewer(host: HTMLDivElement, lost: () => void, transparent = false) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: transparent, powerPreference: "high-performance" });
+  renderer.setPixelRatio(transparent ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.domElement.tabIndex = 0;
   renderer.domElement.setAttribute("role", "img");
   host.append(renderer.domElement);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#242932");
+  scene.background = transparent ? null : new THREE.Color("#242932");
   const perspective = new THREE.PerspectiveCamera(42, 1, .01, 100);
   const orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, .01, 100);
   const controls = new OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera>(perspective, renderer.domElement);
@@ -110,13 +107,15 @@ export function createViewer(host: HTMLDivElement, lost: () => void) {
   };
   const observer = new ResizeObserver(resize);
   observer.observe(host);
-  const setView = (view: View) => {
+  const setView = (view: View, minimum = 0) => {
     controls.target.set(0, 0, 0);
     const direction = new THREE.Vector3(...VIEWS[view]).normalize();
+    // Product images light every side alike, the interactive view keeps a fixed light.
+    if (transparent) key.position.set(3, 5, 6).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(direction.x, direction.z));
     const right = new THREE.Vector3(0, 1, 0).cross(direction).normalize();
     const up = direction.clone().cross(right);
     const vertical = Math.tan(THREE.MathUtils.degToRad(perspective.fov / 2));
-    let distance = 0;
+    let distance = minimum;
     for (const x of [-halfSize.x, halfSize.x]) {
       for (const y of [-halfSize.y, halfSize.y]) {
         for (const z of [-halfSize.z, halfSize.z]) {
@@ -131,6 +130,7 @@ export function createViewer(host: HTMLDivElement, lost: () => void) {
     controls.object.updateProjectionMatrix();
     controls.update();
     refresh();
+    return distance;
   };
   const clear = () => {
     for (const mesh of group.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhongMaterial>[]) {
@@ -192,8 +192,16 @@ export function createViewer(host: HTMLDivElement, lost: () => void) {
       }
       key.intensity = light * .018;
       fill.intensity = light * .0165;
-      (scene.background as THREE.Color).set(background);
+      (scene.background as THREE.Color | null)?.set(background);
       refresh();
+    },
+    snapshot() {
+      render();
+      const copy = document.createElement("canvas");
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      copy.getContext("2d")!.drawImage(canvas, 0, 0);
+      return copy;
     },
     screenshot() {
       render();
@@ -213,9 +221,9 @@ export function createViewer(host: HTMLDivElement, lost: () => void) {
 }
 
 export function applyMaterials(runtime: ReturnType<typeof createViewer>, maps: PreviewMaterials | undefined,
-  textured: boolean, normalEnabled: boolean, specularEnabled: boolean, failure: () => void, children = runtime.group.children) {
+  textured: boolean, normalEnabled: boolean, specularEnabled: boolean, failure: () => void, children = runtime.group.children, manager?: THREE.LoadingManager) {
   const textures = new Map<string, THREE.Texture>();
-  const loader = new THREE.TextureLoader();
+  const loader = new THREE.TextureLoader(manager);
   let active = true;
   const load = (name: string | null, color = false) => {
     const path = name ? maps?.images[name] : null;
