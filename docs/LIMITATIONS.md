@@ -43,15 +43,15 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 
 | Funktion | Status | Voraussetzung |
 |---|---|---|
-| Ebenen-Editor im Texture Studio (Logos, Schriftzüge, Namensschilder) | nicht verfügbar; Ersetzen/Komprimieren/Export gehen | – |
-| Varianten verwalten im Pack (Variante löschen/umsortieren mit YMT-Anpassung) | nicht verfügbar; Hinzufügen geht, Bearbeiten einer einzelnen YTD geht im Texture Studio | Meilenstein „Varianten“ |
 | Normal-/Specular-Maps in YDD-eingebetteten Texturen | nicht bearbeitbar (YDD-Schreiben fehlt) | YDD-Writer |
 | `pedalternatevariations.meta` | wird übernommen, wenn vorhanden, aber nicht für neue Teile ergänzt (nur für Haar-/Masken-Alternativen relevant) | Eintragsformat an echten Beispielen prüfen |
 | Sammlung pro Teil manuell wählen | im Core vorhanden (`Selection.collection`), noch nicht in der UI | – |
 | Anhängen in ein Ziel mit XML-YMT | nicht verfügbar (klare Fehlermeldung) | XML-Writer |
-| Aufteilen in *mehrere Resources*, ZIP-Export | nicht verfügbar (Splitting innerhalb einer Resource geht) | – |
-| Kleidung am Freemode-Ped | offen | Basis-Ped, Körperkomponenten, Skeleton und Prop-Anker aus lokalen Spielarchiven |
-| MCP-Server, Git/GitHub | nicht verfügbar (eigene Seite) | Meilenstein 5 |
+| Aufteilen in *mehrere Resources* | nicht verfügbar (Splitting innerhalb einer Resource und ZIP-Export gehen) | – |
+| Freemode-Ped | Kopf, Haare, Torso, Beine und Füße aus lokalem GTA V Legacy mit prozeduralen Posen vorhanden. Hauttönung, Prop-Anker und echte YCD-Animationen fehlen | Prop-Anker- und YCD-Leser |
+| Git/LFS, Plugins | nicht verfügbar | – |
+| UV-Ansicht, Farbvarianten, Logo auf mehrere Varianten | nicht verfügbar | – |
+| YDD schreiben, YLD-Inhalt lesen | nicht verfügbar | Roundtrip-Tests mit echten Dateien |
 | Wiederaufnahme unterbrochener Jobs | teilweise: Re-Import überspringt bereits verarbeitete Dateien automatisch | – |
 
 ## Fachliche Unsicherheiten

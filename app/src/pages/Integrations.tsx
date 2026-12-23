@@ -55,7 +55,7 @@ function levelColor(l: McpPermission): "success" | "warning" | "danger" {
 export function IntegrationsPage() {
   const { t } = useI18n();
   const app = useApp();
-  const [tab, setTab] = useState<TabId>("overview");
+  const [tab, setTab] = useState<TabId>(app.pageParams.tab === "inspector" ? "inspector" : "overview");
   const [status, setStatus] = useState<McpStatus | null>(null);
 
   const refresh = useCallback(() => {

@@ -19,6 +19,7 @@ import {
   ImageMultiple24Regular,
   Navigation24Regular,
   PaintBrush24Regular,
+  PeopleCommunity24Regular,
   PlugConnected24Regular,
   Settings24Regular,
   ShieldError24Regular,
@@ -30,6 +31,7 @@ import { buildTheme } from "./theme";
 import { QuickPreview, launchPreview } from "./components/QuickPreview";
 import { AppStateProvider, Notify, PageId, useApp } from "./state";
 import { JobsBar } from "./components/JobsBar";
+import { useCommunity } from "./components/Community";
 import { useUpdateNotifications } from "./components/UpdatePanel";
 import { useSyncNotifications } from "./components/SyncPanel";
 import { HomePage } from "./pages/Home";
@@ -191,6 +193,14 @@ function Shell() {
   const { t, lang } = useI18n();
   useUpdateNotifications();
   useSyncNotifications();
+  const { discord } = useCommunity();
+  // One quiet hint on the very first start, never again.
+  useEffect(() => {
+    if (localStorage.getItem("star.communityHint")) return;
+    localStorage.setItem("star.communityHint", "1");
+    app.notify("info", t("community.title"), t("community.welcome"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1000);
   const [dragging, setDragging] = useState(false);
 
@@ -269,6 +279,10 @@ function Shell() {
           <Folder24Regular />
           {!collapsed && <span><small>{t("home.current")}</small><strong>{app.project.name}</strong></span>}
         </button>}
+        <button className="nav-item" onClick={discord} title="Discord" aria-label="STAR Community · Discord">
+          <PeopleCommunity24Regular />
+          {!collapsed && <span>Discord</span>}
+        </button>
         {NAV.filter((n) => n.footer).map(renderItem)}
       </nav>
       <main className="content">
