@@ -7,6 +7,7 @@
 //! * the written file is read back and compared before the call returns
 //! * conversions never overwrite existing files
 
+pub mod generate;
 pub mod layers;
 
 use crate::error::{CoreError, Result};

@@ -438,15 +438,9 @@ impl Engine {
         }))
     }
 
-    /// Convert images into `.ytd` files in a private staging folder (for the
-    /// Resource Builder). `.ytd` inputs are passed through unchanged.
-    pub fn stage_textures(
-        &self,
-        files: &[String],
-        opts: &texture_tools::EncodeOptions,
-    ) -> Result<Vec<String>> {
+    /// New private staging folder path. Removes staging folders older than 7 days.
+    fn staging_dir(&self) -> PathBuf {
         let staging = self.paths.data_dir.join("staging");
-        // remove staging folders older than 7 days
         if let Ok(rd) = std::fs::read_dir(&staging) {
             for e in rd.flatten() {
                 let old = e
@@ -463,7 +457,40 @@ impl Engine {
                 }
             }
         }
-        let dir = staging.join(uuid::Uuid::new_v4().simple().to_string());
+        staging.join(uuid::Uuid::new_v4().simple().to_string())
+    }
+
+    /// Data URLs of the variants [`Self::stage_generated`] would write.
+    pub fn preview_generated(
+        &self,
+        files: &[PathBuf],
+        recipe: &crate::texstudio::generate::Recipe,
+    ) -> Result<Vec<String>> {
+        use base64::Engine as _;
+        let b64 = base64::engine::general_purpose::STANDARD;
+        Ok(crate::texstudio::generate::preview(files, recipe)?
+            .iter()
+            .map(|png| format!("data:image/png;base64,{}", b64.encode(png)))
+            .collect())
+    }
+
+    /// Generated variants as `.ytd` files in the staging folder.
+    pub fn stage_generated(
+        &self,
+        files: &[PathBuf],
+        recipe: &crate::texstudio::generate::Recipe,
+    ) -> Result<Vec<crate::texstudio::generate::Generated>> {
+        crate::texstudio::generate::generate(files, recipe, &self.staging_dir())
+    }
+
+    /// Convert images into `.ytd` files in a private staging folder (for the
+    /// Resource Builder). `.ytd` inputs are passed through unchanged.
+    pub fn stage_textures(
+        &self,
+        files: &[String],
+        opts: &texture_tools::EncodeOptions,
+    ) -> Result<Vec<String>> {
+        let dir = self.staging_dir();
         let mut out = Vec::new();
         let mut images = Vec::new();
         for f in files {

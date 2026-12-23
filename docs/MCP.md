@@ -194,6 +194,7 @@ Erzeugt mit `cargo run -p mcp-server --example tool_reference`. Die vollständig
 | `batch_convert_textures` | Bearbeiten | ändernd | Mehrere Bilder in YTDs umwandeln. | `files`*, `maxEdge`, `outputDir`*, `profile`, `timeoutSeconds`, `wait` |
 | `get_texture_mapping` | Nur Lesen | lesend | Texturvarianten (a–z) eines Kleidungsstücks mit Datei, Rasse, Größe, Anzeigename und freien Plätzen. | `itemId`* |
 | `preview_variant_change` | Nur Lesen | lesend | Allgemeine Variantenänderung: gewünschte Liste in neuer Reihenfolge angeben (vorhandene per Buchstabe, neue per Datei). Zeigt Indexänderungen, Dateioperationen, YMT/Shop-Meta-Anpassung. | `itemId`*, `labels`, `variants`* |
+| `preview_generated_variants` | Nur Lesen | lesend | Farbvarianten und/oder Logo aus vorhandenen Varianten erzeugen. Je Buchstabe und Farbe entsteht eine Variante, Schattierung bleibt erhalten. Hängt hinten an, mit replace werden die gewählten Varianten ersetzt. Bilder zeigen höchstens die ersten 8 Ergebnisse. | `colors`, `itemId`*, `letters`*, `logo`, `only`, `replace` |
 | `preview_add_texture_variation` | Nur Lesen | lesend | Neue Varianten (YTD oder Bilder) hinten anhängen. Bestehende Indizes bleiben gleich. | `files`*, `itemId`* |
 | `preview_replace_texture` | Nur Lesen | lesend | Eine Variante durch eine andere Datei ersetzen (gleicher Index, anderer Inhalt). | `file`*, `itemId`*, `letter`* |
 | `preview_delete_texture_variation` | Nur Lesen | lesend | Varianten entfernen; nachfolgende rücken auf (Indexänderung!). | `itemId`*, `letters`* |

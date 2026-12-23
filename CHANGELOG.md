@@ -3,6 +3,7 @@
 ## Unveröffentlicht
 
 - „In FiveM testen“ in Kleidung und Outfit Studio: schickt die aktuelle Auswahl ohne vorheriges Speichern an den FiveM Inspector. Bestätigung im Spiel mit `/starinspect apply`. Im Spiel noch nicht abgenommen.
+- Varianten-Generator „Farben & Logo“: Farbvarianten und Logo aus vorhandenen Varianten, mit Live-Vorschau, als neue Varianten oder als Ersatz. YMT, Shop-Meta, Sicherung und Rückgängig wie bei der Variantenverwaltung. Auch über MCP (`preview_generated_variants`). Im Spiel noch nicht bestätigt.
 - STAR Community: Discord in der Seitenleiste, auf der Startseite und unter „Über“, ein einmaliger Hinweis beim ersten Start. Exporte bleiben davon unberührt.
 - Dokumentation an den tatsächlichen Stand angepasst, neuer [Entwicklungsplan](docs/ROADMAP.md).
 

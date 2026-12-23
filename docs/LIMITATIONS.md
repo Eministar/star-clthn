@@ -38,6 +38,7 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 - Rückgängig ist reihenfolgesicher: Eine ältere Zusammenführung lässt sich nicht zurücknehmen, solange eine neuere dieselbe YMT verändert hat.
 - Binäre YMT lesen/schreiben: alle 9 Datenblöcke echter YMTs bleiben nach Roundtrip byteidentisch.
 - UI: Navigation, Kleidungsliste und Texturliste virtualisiert (getestet mit 10.000 Items / 100.000 Texturen), Filter, Suche, Detailansicht, eigene Bezeichnungen, native Kontextmenüs/Dialoge, Drag-and-drop, Hell/Dunkel/Akzentfarbe, Deutsch/Englisch.
+- **Varianten-Generator** (technisch implementiert, im Spiel noch nicht bestätigt): Umfärben nach Helligkeit, optional nur Pixel nahe einer Farbe (RGB-Abstand, daher werden ähnlich helle graue Teile mitgefärbt). Aufgenähte Schriftzüge in der Textur werden ohne diese Einschränkung mitgefärbt. Logo als PNG, JPG, WEBP, TGA, BMP oder DDS ohne Drehung und ohne SVG. Eine Platzierung gilt für alle gewählten Varianten. YTDs mit mehreren Texturen brauchen genau eine mit `_diff_` im Namen. Geändert wird nur die YTD, nicht eine im YDD eingebettete Normal-Map.
 
 ## Noch nicht umgesetzt
 
@@ -50,7 +51,7 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 | Aufteilen in *mehrere Resources* | nicht verfügbar (Splitting innerhalb einer Resource und ZIP-Export gehen) | – |
 | Freemode-Ped | Kopf, Haare, Torso, Beine und Füße aus lokalem GTA V Legacy mit prozeduralen Posen vorhanden. Hauttönung, Prop-Anker und echte YCD-Animationen fehlen | Prop-Anker- und YCD-Leser |
 | Git/LFS, Plugins | nicht verfügbar | – |
-| UV-Ansicht, Farbvarianten, Logo auf mehrere Varianten | nicht verfügbar | – |
+| UV-Ansicht | nicht verfügbar | – |
 | YDD schreiben, YLD-Inhalt lesen | nicht verfügbar | Roundtrip-Tests mit echten Dateien |
 | Wiederaufnahme unterbrochener Jobs | teilweise: Re-Import überspringt bereits verarbeitete Dateien automatisch | – |
 
