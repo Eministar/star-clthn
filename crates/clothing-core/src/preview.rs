@@ -726,12 +726,13 @@ impl Engine {
         model_id: i64,
         drawable: usize,
         variant: Option<i64>,
+        edge: u32,
     ) -> Result<ModelTextures> {
         let (path, variant_path) = self.preview_files(model_id, variant, true)?;
         let entries = self.preview_models.load(&path)?;
         let (d, _) = choose(&entries, drawable, None)?;
         let dictionary = variant_path.as_deref().map(read_dictionary).transpose()?;
-        let (materials, decoded, warnings) = material_images(d, dictionary.as_ref(), 1024);
+        let (materials, decoded, warnings) = material_images(d, dictionary.as_ref(), edge.clamp(1, 4096));
         let images = decoded
             .into_iter()
             .map(|(name, image)| {

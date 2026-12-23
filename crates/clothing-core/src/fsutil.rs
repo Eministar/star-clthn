@@ -90,6 +90,43 @@ pub fn unique_dir(parent: &Path, base: &str) -> PathBuf {
         .unwrap_or(first)
 }
 
+/// Save a `data:image/...;base64` URL as a new file. Never replaces an existing one.
+pub fn write_new_image(dir: &Path, name: &str, data_url: &str) -> Result<PathBuf> {
+    use base64::Engine as _;
+    let bad = || CoreError::Invalid("Ungültiges Bild.".into());
+    let (kind, data) = data_url.split_once(";base64,").ok_or_else(bad)?;
+    if !dir.is_absolute() || !dir.is_dir() || data.len() > 256 * 1024 * 1024 {
+        return Err(bad());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|_| bad())?;
+    let ext = match kind {
+        "data:image/png" if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => "png",
+        "data:image/jpeg" if bytes.starts_with(b"\xff\xd8\xff") => "jpg",
+        "data:image/webp" if bytes.starts_with(b"RIFF") => "webp",
+        _ => return Err(bad()),
+    };
+    let base = sanitize_file_name(name);
+    for i in 1..10_000 {
+        let suffix = if i == 1 { String::new() } else { format!(" ({i})") };
+        let path = dir.join(format!("{base}{suffix}.{ext}"));
+        match fs::File::create_new(&path) {
+            Ok(mut f) => {
+                if let Err(e) = f.write_all(&bytes) {
+                    drop(f);
+                    let _ = fs::remove_file(&path);
+                    return Err(CoreError::io(&path, e));
+                }
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(CoreError::io(&path, e)),
+        }
+    }
+    Err(bad())
+}
+
 pub fn dir_size(path: &Path) -> u64 {
     walkdir::WalkDir::new(path)
         .into_iter()
@@ -114,6 +151,18 @@ mod tests {
         assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
     }
 
+    #[test]
+    fn images_never_replace_files() {
+        use base64::Engine as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let data = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nx");
+        let png = format!("data:image/png;base64,{data}");
+        let first = write_new_image(tmp.path(), "a/b", &png).unwrap();
+        let second = write_new_image(tmp.path(), "a/b", &png).unwrap();
+        assert_eq!(first, tmp.path().join("a_b.png"));
+        assert_eq!(second, tmp.path().join("a_b (2).png"));
+        assert!(write_new_image(tmp.path(), "x", &png.replace("png", "jpeg")).is_err());
+    }
     #[test]
     fn sanitize() {
         assert_eq!(sanitize_file_name("a/b:c?"), "a_b_c_");

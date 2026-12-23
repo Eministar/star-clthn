@@ -5,6 +5,7 @@ import { ask, save } from "@tauri-apps/plugin-dialog";
 import { api, EncodeOptions, errorMessage, FileRow, StudioTexture } from "../api";
 import { useI18n } from "../i18n";
 import { useApp } from "../state";
+import { drawUv } from "./uv";
 
 const Model = lazy(() => import("./ModelViewer"));
 type Stroke = { width:number; color:string; erase:boolean; points:[number,number][] };
@@ -105,10 +106,20 @@ export function Layers({ tex, path, options, close, applied }: Props) {
   const [original, compare] = useState(false);
   const [grid, toggleGrid] = useState(false);
   const [files, models] = useState<FileRow[]>([]);
+  const [uv, toggleUv] = useState(false);
+  const uvCanvas = useRef<HTMLCanvasElement>(null);
   const [live, preview] = useState("");
   const [busy, working] = useState(false);
   const [ready, rendered] = useState(false);
   const [dirty, mark] = useState(false);
+  useEffect(() => {
+    if (uv && files.length) void run(async () => {
+      if (!(await drawUv(uvCanvas.current!, files[0].id, app.pageParams.returnVariant, tex.name))) {
+        toggleUv(false);
+        throw Error(de ? "Das Modell nutzt diese Textur nicht." : "The model does not use this texture.");
+      }
+    });
+  }, [uv, files]);
   const cache = useRef(new Map<string, Promise<HTMLImageElement>>());
   const drag = useRef<{ x: number; y: number; before: Layer[] } | undefined>(undefined);
   const [tool, choose] = useState<Tool>("move");
@@ -305,8 +316,8 @@ export function Layers({ tex, path, options, close, applied }: Props) {
     }, 110);
     return () => clearTimeout(timer);
   }, [ready, layers, files, original]);
-  async function png() {
-    const blob = await new Promise<Blob | null>((resolve) => canvas.current!.toBlob(resolve));
+  async function png(source = canvas.current!) {
+    const blob = await new Promise<Blob | null>((resolve) => source.toBlob(resolve));
     if (!blob) throw Error("PNG");
     return Array.from(new Uint8Array(await blob.arrayBuffer()));
   }
@@ -504,6 +515,12 @@ export function Layers({ tex, path, options, close, applied }: Props) {
         <div style={{ minWidth: 0 }}>
           <Checkbox label="Original" checked={original} onChange={() => compare(!original)} />
           <Checkbox label={de ? "Raster" : "Grid"} checked={grid} onChange={() => toggleGrid(!grid)} />
+          <Checkbox label="UV" checked={uv} disabled={!files.length} onChange={() => toggleUv(!uv)}
+            title={files.length ? undefined : de ? "Textur über ein Kleidungsstück öffnen, damit das Modell bekannt ist" : "Open the texture from a clothing item so its model is known"} />
+          {uv && <Button size="small" disabled={busy} onClick={() => run(async () => {
+            const out = await save({ defaultPath: "uv.png", filters: [{ name: "PNG", extensions: ["png"] }] });
+            if (out?.toLowerCase().endsWith(".png")) await api.savePreviewPng(out, await png(uvCanvas.current!));
+          })}>{de ? "UV als PNG" : "UV as PNG"}</Button>}
           <div style={{ position: "relative", width: "100%" }}>
             <canvas
               ref={canvas}
@@ -572,6 +589,8 @@ export function Layers({ tex, path, options, close, applied }: Props) {
                 }
               }}
             />
+            {uv && <canvas ref={uvCanvas} width={w} height={h} data-testid="uv"
+              style={{ position: "absolute", inset: 0, width: "100%", pointerEvents: "none" }} />}
             {grid && (
               <div
                 style={{

@@ -1,4 +1,4 @@
-import { ReactElement, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, ReactElement, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Dialog, DialogSurface, DialogTitle, Spinner,
   FluentProvider,
@@ -17,6 +17,7 @@ import {
   Folder24Regular,
   Home24Regular,
   ImageMultiple24Regular,
+  Megaphone24Regular,
   Navigation24Regular,
   PaintBrush24Regular,
   PeopleCommunity24Regular,
@@ -50,6 +51,8 @@ import { fixResultText } from "./pages/Fixes";
 import { variantResultText } from "./pages/Variants";
 import { JobInfo } from "./api";
 
+const MarketingPage = lazy(() => import("./pages/Marketing").then((m) => ({ default: m.MarketingPage })));
+
 const NAV: { id: PageId; key: Key; icon: ReactElement; footer?: boolean }[] = [
   { id: "home", key: "nav.home", icon: <Home24Regular /> },
   { id: "projects", key: "nav.projects", icon: <Folder24Regular /> },
@@ -57,6 +60,7 @@ const NAV: { id: PageId; key: Key; icon: ReactElement; footer?: boolean }[] = [
   { id: "textures", key: "nav.textures", icon: <ImageMultiple24Regular /> },
   { id: "studio", key: "nav.studio", icon: <PaintBrush24Regular /> },
   { id: "outfits", key: "nav.outfits", icon: <ClothesHanger24Regular /> },
+  { id: "marketing", key: "nav.marketing", icon: <Megaphone24Regular /> },
   { id: "preview", key: "nav.preview", icon: <Cube24Regular /> },
   { id: "validation", key: "nav.validation", icon: <ShieldError24Regular /> },
   { id: "builder", key: "nav.builder", icon: <BoxMultiple24Regular /> },
@@ -318,6 +322,8 @@ function PageView({ page }: { page: PageId }) {
     case "studio":
       return <StudioPage key="studio" />;
     case "outfits": return <OutfitPage />;
+    case "marketing":
+      return <Suspense fallback={<Spinner />}><MarketingPage /></Suspense>;
     case "preview":
       return <ClothingPage key="preview" previews />;
     case "builder":
