@@ -1,8 +1,7 @@
 import { Button, Checkbox, Field, Select, Slider, Spinner } from "@fluentui/react-components";
 import { ArrowDownload20Regular, ArrowReset20Regular } from "@fluentui/react-icons";
-import { save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
-import { api, errorMessage, formatBytes, ItemDetail, TextureChannel } from "../api";
+import { save, api, errorMessage, formatBytes, ItemDetail, TextureChannel } from "../api";
 import { useI18n } from "../i18n";
 import { useApp } from "../state";
 import { usePreviewRequest } from "./previewRequests";

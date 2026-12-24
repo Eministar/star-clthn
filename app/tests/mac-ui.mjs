@@ -41,7 +41,7 @@ function backend() {
   const page = (rows, a) => ({ rows: rows.slice(a.offset, a.offset + a.limit), total: rows.length, offset: a.offset });
   const replies = {
     app_info: () => ({ version: "0.0.0", dataDir: "~/Library/Application Support/StarClothingManager", logsDir: "/logs",
-      defaultProjectsDir: "/Users/demo/Documents/Clothing Projects", accentColor: null }),
+      defaultProjectsDir: "/Users/demo/Documents/Clothing Projects", accentColor: null, saveFilters: true }),
     get_settings: () => settings, save_settings: (a) => Object.assign(settings, a.settings), project_info: () => project,
     recent_projects: () => ["Sommerkollektion", "Uniformen"].map((name) => ({ name, path: "/Users/demo/Documents/" + name, exists: true, lastOpened: "2026-12-18T09:00:00Z" })),
     list_items: (a) => page(items, a),

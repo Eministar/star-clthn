@@ -41,6 +41,7 @@ struct AppInfo {
     logs_dir: String,
     default_projects_dir: String,
     accent_color: Option<String>,
+    save_filters: bool,
 }
 
 /// Accent colour chosen in the system settings.
@@ -87,6 +88,25 @@ fn mac_accent(index: i32) -> Option<&'static str> {
     })
 }
 
+/// Whether save dialogs may have file type filters. The dialog library needs
+/// UniformTypeIdentifiers for them, which only exists since macOS 11.
+fn save_filters() -> bool {
+    #[cfg(target_os = "macos")]
+    return std::process::Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .is_ok_and(|o| has_uniform_types(&String::from_utf8_lossy(&o.stdout)));
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+/// macOS 11 may report itself as 10.16.
+#[cfg(any(target_os = "macos", test))]
+fn has_uniform_types(version: &str) -> bool {
+    let mut parts = version.trim().split('.').map(|p| p.parse().unwrap_or(0));
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) >= (10, 16)
+}
+
 #[tauri::command]
 fn app_info(s: State<AppState>) -> AppInfo {
     let e = &s.engine;
@@ -96,6 +116,7 @@ fn app_info(s: State<AppState>) -> AppInfo {
         logs_dir: e.paths().logs_dir().display().to_string(),
         default_projects_dir: e.default_projects_dir().display().to_string(),
         accent_color: accent_color(),
+        save_filters: save_filters(),
     }
 }
 
@@ -974,6 +995,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn save_filters_need_big_sur() {
+        for old in ["10.13.6\n", "10.15.7", ""] {
+            assert!(!super::has_uniform_types(old), "{old}");
+        }
+        for new in ["10.16", "11.0\n", "26.1"] {
+            assert!(super::has_uniform_types(new), "{new}");
+        }
+    }
+
     #[test]
     fn accent_colours_are_hex() {
         for i in -1..=6 {

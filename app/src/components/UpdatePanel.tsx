@@ -11,7 +11,8 @@ import {
   Info20Regular,
 } from "@fluentui/react-icons";
 import { listen } from "@tauri-apps/api/event";
-import { ask, save } from "@tauri-apps/plugin-dialog";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { save } from "../api";
 import { formatDate, Lang, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { asUpdateError, UpdateError, UpdateProgress, UpdateStatus, updaterApi, updateT } from "../updater";

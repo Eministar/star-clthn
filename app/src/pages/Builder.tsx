@@ -12,10 +12,9 @@ import {
   Image20Regular,
   Merge20Regular,
 } from "@fluentui/react-icons";
-import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { ask, open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import {
-  api,
+import { save, api,
   defaultEncodeOptions,
   defaultPackOptions,
   EncodeOptions,
