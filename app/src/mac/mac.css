@@ -221,7 +221,7 @@ html.mac .fui-Checkbox__input:checked ~ .fui-Checkbox__indicator,
 html.mac .fui-Checkbox__input:indeterminate ~ .fui-Checkbox__indicator { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 /* ---- tabs → segmented control */
-html.mac .fui-TabList { background: var(--track); border-radius: 7px; padding: 2px; }
+html.mac .fui-TabList { align-self: flex-start; width: -webkit-max-content; width: max-content; max-width: 100%; background: var(--track); border-radius: 7px; padding: 2px; }
 html.mac .fui-Tab { min-height: 0; padding: 3px 12px; border-radius: 5px; }
 html.mac .fui-Tab::before, html.mac .fui-Tab::after { display: none; }
 html.mac .fui-Tab[aria-selected="true"] { background: var(--segment); box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.25); }

@@ -13,7 +13,7 @@ Ein Paket für alle Macs: Die App ist ein Universal Binary für **Intel (x86_64)
 
 Die Oberfläche nutzt das WebKit des Systems, das so alt ist wie das System selbst. Deshalb werden macOS-Builds auf Safari-11-Syntax umgerechnet und enthalten Polyfills (`app/src/mac/legacy.ts`). Windows-Builds enthalten sie nicht.
 
-**Prüfstand:** CI baut die App, testet auf Apple Silicon und Intel (macOS 15), startet sie und prüft, dass die Intel-Binärdatei nur Bibliotheken voraussetzt, die es unter 10.13 gibt (`scripts/check-macos.sh`). Das Fehlen neuer Browserfunktionen wird simuliert (`app/tests/mac-ui.mjs`). Auf einem echten Mac mit macOS 10.13 bis 14 wurde die App **noch nicht** getestet.
+**Prüfstand:** Die CI ist so eingerichtet: Sie baut die App, testet auf Apple Silicon und Intel (macOS 15), startet sie und prüft, dass die Intel-Binärdatei nur Bibliotheken voraussetzt, die es unter 10.13 gibt (`scripts/check-macos.sh`). Das Fehlen neuer Browserfunktionen wird simuliert (`app/tests/mac-ui.mjs`). Auf einem echten Mac mit macOS 10.13 bis 14 wurde die App **noch nicht** getestet.
 
 ## Installieren
 
