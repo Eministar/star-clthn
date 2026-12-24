@@ -23,7 +23,7 @@ chrono.workspace = true
 tracing.workspace = true
 dirs.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
-notify = { version = "8", default-features = false, features = ["macos_kqueue"] }
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 
 [dev-dependencies]
 tempfile.workspace = true

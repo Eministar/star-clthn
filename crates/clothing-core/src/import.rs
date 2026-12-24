@@ -56,9 +56,10 @@ fn ext_of(p: &Path) -> Option<String> {
 }
 
 fn is_relevant(p: &Path) -> bool {
-    ext_of(p)
-        .map(|e| RELEVANT_EXT.contains(&e.as_str()))
-        .unwrap_or(false)
+    !crate::fsutil::is_apple_double(p)
+        && ext_of(p)
+            .map(|e| RELEVANT_EXT.contains(&e.as_str()))
+            .unwrap_or(false)
 }
 
 fn manifest_in(dir: &Path) -> Option<(PathBuf, bool)> {

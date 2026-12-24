@@ -13,7 +13,7 @@ export function JobsBar() {
   const running = jobs.filter((j) => j.status === "running");
   if (running.length === 0) return null;
   return (
-    <div style={{ padding: "8px 40px 0", display: "flex", flexDirection: "column", gap: 6 }}>
+    <div className="jobs-bar">
       {running.map((j) => {
         const phaseKey = `jobs.phase.${j.phase}` as Key;
         const stopping = cancelling.has(j.id) || j.phase === "rollback";

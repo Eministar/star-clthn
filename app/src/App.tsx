@@ -1,4 +1,4 @@
-import { ReactElement, useCallback, useEffect, useMemo, useState } from "react";
+import { ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog, DialogSurface, DialogTitle, Spinner,
   FluentProvider,
@@ -18,6 +18,7 @@ import {
   Home24Regular,
   ImageMultiple24Regular,
   Navigation24Regular,
+  PanelLeft20Regular,
   PaintBrush24Regular,
   PlugConnected24Regular,
   Settings24Regular,
@@ -27,11 +28,15 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { I18nContext, Key, makeT, resolveLang, useI18n } from "./i18n";
 import { buildTheme } from "./theme";
+import { isMac } from "./platform";
+import { macStyleHooks } from "./mac/theme";
+import { installMenuBar } from "./mac/menu";
+import { ToolbarSlot } from "./components/common";
 import { AppStateProvider, Notify, PageId, useApp } from "./state";
 import { JobsBar } from "./components/JobsBar";
 import { useUpdateNotifications } from "./components/UpdatePanel";
 import { useSyncNotifications } from "./components/SyncPanel";
-import { HomePage } from "./pages/Home";
+import { HomePage, useBrowseProject } from "./pages/Home";
 import { ProjectsPage } from "./pages/Projects";
 import { ClothingPage } from "./pages/Clothing";
 import { TexturesPage } from "./pages/Textures";
@@ -168,9 +173,9 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
 
   return (
     <I18nContext.Provider value={{ t, lang }}>
-      <FluentProvider theme={theme} style={{ background: "transparent", height: "100%" }}>
+      <FluentProvider theme={theme} customStyleHooks_unstable={isMac ? macStyleHooks : undefined} style={{ background: "transparent", height: "100%" }}>
         {preview ? <DetachedClothingPreview key={hash} projectId={preview[1]} itemId={Number(preview[2])} /> : <Shell />}
-        <Toaster toasterId={toasterId} position="bottom-end" />
+        <Toaster toasterId={toasterId} position={isMac ? "top-end" : "bottom-end"} />
       </FluentProvider>
     </I18nContext.Provider>
   );
@@ -181,7 +186,9 @@ function Shell() {
   const { t, lang } = useI18n();
   useUpdateNotifications();
   useSyncNotifications();
-  const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1000);
+  const [collapsed, setCollapsed] = useState(() => !isMac && window.innerWidth < 1000);
+  const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
+  useMenuBar(() => setCollapsed((c) => !c));
   const [dragging, setDragging] = useState(false);
 
   // Native drag & drop of files/folders onto the window → import.
@@ -208,7 +215,7 @@ function Shell() {
 
   useEffect(() => {
     const onResize = () => {
-      if (window.innerWidth < 900) setCollapsed(true);
+      if (!isMac && window.innerWidth < 900) setCollapsed(true);
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
@@ -240,12 +247,16 @@ function Shell() {
       className={"shell" + (dragging && app.project ? " dropzone-active" : "")}
       data-drop-hint={t("home.dropHint")}
     >
-      <nav className="nav" style={{ width: collapsed ? 48 : 280 }} aria-label="Navigation">
-        <Tooltip content={t("nav.collapse")} relationship="label" positioning="after">
-          <button className="nav-item" onClick={() => setCollapsed((c) => !c)} aria-expanded={!collapsed}>
-            <Navigation24Regular />
-          </button>
-        </Tooltip>
+      {!(isMac && collapsed) && <nav className="nav" style={{ width: isMac ? 220 : collapsed ? 48 : 280 }} aria-label="Navigation">
+        {isMac ? (
+          <div className="mac-titlebar" data-tauri-drag-region />
+        ) : (
+          <Tooltip content={t("nav.collapse")} relationship="label" positioning="after">
+            <button className="nav-item" onClick={() => setCollapsed((c) => !c)} aria-expanded={!collapsed}>
+              <Navigation24Regular />
+            </button>
+          </Tooltip>
+        )}
         {NAV.filter((n) => !n.footer).map(renderItem)}
         <div className="nav-spacer" />
         {app.project && <button className="nav-item active-project"
@@ -255,10 +266,24 @@ function Shell() {
           {!collapsed && <span><small>{t("home.current")}</small><strong>{app.project.name}</strong></span>}
         </button>}
         {NAV.filter((n) => n.footer).map(renderItem)}
-      </nav>
+      </nav>}
       <main className="content">
+        {isMac && (
+          <header className={"mac-toolbar" + (collapsed ? " under-window-buttons" : "")} data-tauri-drag-region>
+            <button className="mac-sidebar-toggle" onClick={() => setCollapsed((c) => !c)} aria-expanded={!collapsed}
+              aria-label={t("nav.collapse")} title={t("nav.collapse") + " (⌃⌘S)"}>
+              <PanelLeft20Regular />
+            </button>
+            <div className="mac-toolbar-slot" ref={setToolbar} data-tauri-drag-region />
+          </header>
+        )}
         <JobsBar />
-        <PageView page={app.page} />
+        {/* On macOS the page waits for the toolbar it renders its title into. */}
+        {(!isMac || toolbar) && (
+          <ToolbarSlot.Provider value={toolbar}>
+            <PageView page={app.page} />
+          </ToolbarSlot.Provider>
+        )}
         {app.openingPath && <Dialog open>
           <DialogSurface>
             <DialogTitle>{lang === "de" ? "Projekt wird geöffnet …" : "Opening project…"}</DialogTitle>
@@ -270,6 +295,31 @@ function Shell() {
       </main>
     </div>
   );
+}
+
+/** Native menu bar (macOS only). */
+function useMenuBar(toggleSidebar: () => void) {
+  const app = useApp();
+  const { t, lang } = useI18n();
+  const openProject = useBrowseProject();
+  const actions = {
+    navigate: (page: PageId) => app.navigate(page),
+    newProject: () => app.navigate("projects", { create: true }),
+    openProject: () => void openProject(),
+    toggleSidebar,
+  };
+  // The menu outlives a render, so it calls the latest actions through a ref.
+  const latest = useRef(actions);
+  latest.current = actions;
+  useEffect(() => {
+    if (!isMac) return;
+    installMenuBar(t, lang, NAV.filter((n) => !n.footer), {
+      navigate: (page) => latest.current.navigate(page),
+      newProject: () => latest.current.newProject(),
+      openProject: () => latest.current.openProject(),
+      toggleSidebar: () => latest.current.toggleSidebar(),
+    }).catch((e) => console.error("menu bar", e));
+  }, [t, lang]);
 }
 
 function PageView({ page }: { page: PageId }) {

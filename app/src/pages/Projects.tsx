@@ -34,6 +34,8 @@ export function ProjectsPage() {
   const { t, lang } = useI18n();
   const app = useApp();
   const [createOpen, setCreateOpen] = useState<boolean>(!!app.pageParams.create);
+  // The page may already be open when "New project" is chosen in the menu bar.
+  useEffect(() => { if (app.pageParams.create) setCreateOpen(true); }, [app.pageParams]);
   const [renameOpen, setRenameOpen] = useState(false);
   const [sources, setSources] = useState<SourceRow[]>([]);
   const [backups, setBackups] = useState<BackupInfo[]>([]);

@@ -19,6 +19,8 @@ export interface AvailableUpdate {
 export interface UpdateStatus {
   currentVersion: string;
   catalog: boolean;
+  /** Ending of the signed update package for this system. */
+  packageSuffix: string;
   configured: boolean;
   endpoint: string | null;
   prefs: UpdatePrefs;
@@ -83,7 +85,7 @@ const de = {
     network: "Keine Verbindung zum Update-Server. Internetverbindung prüfen und erneut versuchen.",
     signature: "Die Signatur des Updates ist ungültig. Das Update wurde aus Sicherheitsgründen nicht installiert.",
     noRelease: "Auf GitHub wurde noch keine Version mit Update-Daten veröffentlicht.",
-    noTarget: "Das veröffentlichte Update enthält kein Paket für Windows x64.",
+    noTarget: "Das veröffentlichte Update enthält kein Paket für dieses System.",
     badManifest: "Die Update-Beschreibung (latest.json) ist fehlerhaft.",
     io: "Das Update konnte nicht gespeichert oder gestartet werden (Speicherplatz, Virenscanner oder Rechte prüfen).",
     insecure: "Die Update-Quelle verwendet keine verschlüsselte Verbindung und wurde abgelehnt.",
@@ -127,7 +129,7 @@ const en: typeof de = {
     network: "Can't reach the update server. Check the internet connection and try again.",
     signature: "The update's signature is invalid. For security the update was not installed.",
     noRelease: "No version with update data has been published on GitHub yet.",
-    noTarget: "The published update contains no package for Windows x64.",
+    noTarget: "The published update contains no package for this system.",
     badManifest: "The update description (latest.json) is invalid.",
     io: "The update could not be saved or started (check disk space, antivirus or permissions).",
     insecure: "The update source does not use an encrypted connection and was rejected.",
