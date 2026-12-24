@@ -17,9 +17,14 @@ echo "Info.plist: $plist, x86_64 binary: $minos"
 # Newer ones have to be linked weakly (app/src-tauri/build.rs).
 libs=$(otool -arch x86_64 -L "$bin" | tail -n +2)
 echo "$libs"
-known='AppKit|ApplicationServices|Carbon|Cocoa|CoreFoundation|CoreGraphics|CoreServices|CoreText|CoreVideo|Foundation|IOKit|QuartzCore|Security|SystemConfiguration|WebKit'
+known='AppKit|ApplicationServices|Carbon|Cocoa|ColorSync|CoreFoundation|CoreGraphics|CoreServices|CoreText|CoreVideo|Foundation|IOKit|OSAKit|QuartzCore|Security|SystemConfiguration|WebKit'
 bad=$(echo "$libs" | grep -v ', weak)' | grep -vE "/($known)\.framework/|/usr/lib/lib(System\.B|objc\.A|c\+\+\.1|iconv\.2|z\.1)\.dylib" || true)
 [[ -z "$bad" ]] || fail "not available on macOS 10.13: $bad"
+
+# Has a replacement for 10.13 (app/src-tauri/src/high_sierra.rs).
+if nm -arch x86_64 -u "$bin" | grep -q SecTrustEvaluateWithError; then
+  fail "SecTrustEvaluateWithError does not exist on macOS 10.13"
+fi
 
 codesign --verify --deep --strict "$app" || fail "invalid code signature"
 

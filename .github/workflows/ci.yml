@@ -85,12 +85,14 @@ jobs:
         run: ./scripts/check-macos.sh "target/universal-apple-darwin/release/bundle/macos/STAR Clothing Manager.app"
 
       - name: User interface (simulated backend)
+        if: ${{ !cancelled() }}
         working-directory: app
         env:
           STAR_SHOTS: ${{ runner.temp }}
         run: node tests/mac-ui.mjs
 
       - name: Start the app
+        if: ${{ !cancelled() }}
         run: |
           open -n "target/universal-apple-darwin/release/bundle/macos/STAR Clothing Manager.app"
           sleep 15

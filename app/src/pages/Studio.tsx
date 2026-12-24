@@ -15,9 +15,8 @@ import {
   Save20Regular,
   Sparkle20Regular,
 } from "@fluentui/react-icons";
-import { ask, open, save } from "@tauri-apps/plugin-dialog";
-import {
-  api,
+import { ask, open } from "@tauri-apps/plugin-dialog";
+import { save, api,
   defaultEncodeOptions,
   EncodeOptions,
   EncodeReport,

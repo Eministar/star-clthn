@@ -1,4 +1,5 @@
 // Typed wrappers around the Tauri commands exposed by src-tauri/src/lib.rs.
+import { save as saveDialog, type SaveDialogOptions } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 
 export interface ApiError {
@@ -17,6 +18,7 @@ export interface AppInfo {
   logsDir: string;
   defaultProjectsDir: string;
   accentColor: string | null;
+  saveFilters: boolean;
 }
 
 export interface Settings {
@@ -776,4 +778,10 @@ export function formatBytes(n: number): string {
 
 export function itemName(i: Pick<ItemRow, "slotCode" | "drawable">): string {
   return `${i.slotCode}_${String(i.drawable).padStart(3, "0")}`;
+}
+
+/** Save dialog; without file type filters on systems that cannot show them. */
+export async function save(options: SaveDialogOptions): Promise<string | null> {
+  const { saveFilters } = await api.appInfo();
+  return saveDialog(saveFilters ? options : { ...options, filters: undefined });
 }
