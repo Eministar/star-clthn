@@ -182,7 +182,7 @@ fn execute_reimport_and_undo() {
     )
     .unwrap();
     let a0 =
-        Dictionary::read(&before.iter().find(|(n, _)| n.contains("_a_uni")).unwrap().1).unwrap();
+        Dictionary::read(&before.iter().find(|(n, _)| n.ends_with("jbib_diff_000_a_uni.ytd")).unwrap().1).unwrap();
     assert!(a.textures[0].levels > 1);
     assert_eq!(
         &a.textures[0].data[a.textures[0].level_range(0).unwrap()],

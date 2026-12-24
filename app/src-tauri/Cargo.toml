@@ -1,6 +1,6 @@
 [package]
 name = "star-clothing-app"
-description = "Windows 11 desktop shell (Tauri) for the Clothing Manager core engine"
+description = "Windows and macOS desktop shell (Tauri) for the Clothing Manager core engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -25,7 +25,8 @@ serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tracing-appender.workspace = true
-tauri = { version = "2", features = [] }
+# macos-private-api: transparent window for the vibrant sidebar, no effect elsewhere
+tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tokio = { version = "1", features = ["sync"] }

@@ -11,7 +11,8 @@ Status: **technisch implementiert.** Getestet sind:
 ```
 git tag v0.2.1 → GitHub Actions (release.yml)
     → parallel: Tests | Build + NSIS-Installer + Signatur (minisign) als Release-Entwurf
-    → beide grün → Entwurf wird veröffentlicht (*-setup.exe, .sig, latest.json, SHA256SUMS.txt)
+    → danach: Universal-App für macOS, ergänzt latest.json und SHA256SUMS.txt
+    → alles grün → Entwurf wird veröffentlicht (*-setup.exe, *_universal.dmg, *_universal.app.tar.gz, .sig, latest.json, SHA256SUMS.txt)
 git push auf main → GitHub Actions (ci.yml)
     → Typprüfung + Tests, hält die Build-Caches für das nächste Release warm
 App (Start oder "Nach Updates suchen")
@@ -25,9 +26,10 @@ App (Start oder "Nach Updates suchen")
 - Ein Update wird nur installiert, wenn seine Signatur zum öffentlichen Schlüssel in `app/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`) passt. Beschädigte oder falsch signierte Pakete lehnt das Plugin vor der Installation ab.
 - Erhalt der Daten:
   - Projekte liegen in eigenen Ordnern.
-  - Einstellungen, Projektliste, Sicherungen, MCP-Protokoll und Update-Einstellungen liegen in `%APPDATA%\StarClothingManager`.
+  - Einstellungen, Projektliste, Sicherungen, MCP-Protokoll und Update-Einstellungen liegen in `%APPDATA%\StarClothingManager` (macOS: `~/Library/Application Support/StarClothingManager`).
   - Der Installer ersetzt nur die Programmdateien. Diese Ordner fasst er nicht an.
 - Läuft gerade eine Aufgabe (Import, Build …), wird das Update nicht gestartet.
+- Unter macOS ersetzt der Updater die App durch das signierte Paket `*_universal.app.tar.gz` (Intel und Apple Silicon) und startet sie neu. Dafür muss sie in „Programme“ liegen, nicht im geöffneten DMG. Ein Update unter macOS wurde **noch nicht** durchgespielt.
 - Unter Windows läuft der Installer im passiven Modus: Er zeigt nur einen Fortschrittsbalken. Danach startet die App neu.
 
 ## 2. Einstellungen in der App
@@ -122,7 +124,7 @@ Ein vorhandener Tag lässt sich unter Actions → Release → "Run workflow" ern
 | Keine Verbindung zum Update-Server | offline, Proxy/Firewall, GitHub nicht erreichbar |
 | Noch keine Version mit Update-Daten veröffentlicht | es gibt noch kein reguläres Release mit `latest.json` (Pre-Releases zählen nicht) |
 | Signatur ungültig | Paket beschädigt oder mit anderem Schlüssel signiert; nichts wurde installiert |
-| Kein Paket für Windows x64 | `latest.json` enthält keinen Eintrag `windows-x86_64` |
+| Kein Paket für dieses System | `latest.json` enthält keinen Eintrag `windows-x86_64` bzw. `darwin-x86_64` / `darwin-aarch64` |
 | Es laufen noch Aufgaben | Import/Build abwarten |
 | Dieser Build hat keine Update-Quelle | lokal gebaut, nicht über den Release-Workflow |
 

@@ -25,7 +25,7 @@ In der App: **Integrationen**. Dort stehen Status, Adresse, Berechtigungen, frei
 ## 2. Transporte
 
 ### stdio (empfohlen)
-Der Client startet `star-clothing-app.exe --mcp-stdio` selbst. Das funktioniert auch, wenn die App geschlossen ist. Jede Nachricht ist eine JSON-Zeile auf stdin/stdout. Protokolle gehen in `%LOCALAPPDATA%\…\logs\mcp.log`, nicht auf stdout. `tools/call` läuft in eigenen Threads, deshalb blockieren lange Aufrufe weder `ping` noch Abbruch.
+Der Client startet `star-clothing-app.exe --mcp-stdio` selbst (macOS: `/Applications/STAR Clothing Manager.app/Contents/MacOS/star-clothing-app --mcp-stdio`). Das funktioniert auch, wenn die App geschlossen ist. Jede Nachricht ist eine JSON-Zeile auf stdin/stdout. Protokolle gehen in `%LOCALAPPDATA%\…\logs\mcp.log`, nicht auf stdout. `tools/call` läuft in eigenen Threads, deshalb blockieren lange Aufrufe weder `ping` noch Abbruch.
 
 ### Streamable HTTP
 In der App unter **Integrationen → HTTP-Endpunkt in der App** einschalten. Standardadresse: `http://127.0.0.1:47821/mcp`.
@@ -56,7 +56,7 @@ claude mcp add --transport http --scope user star-clothing http://127.0.0.1:4782
 ```
 Mit Token zusätzlich `--header "Authorization: Bearer <TOKEN>"` angeben.
 
-**Claude Desktop**: `%APPDATA%\Claude\claude_desktop_config.json`
+**Claude Desktop**: `%APPDATA%\Claude\claude_desktop_config.json`, macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
 ```json
 { "mcpServers": { "star-clothing": { "command": "<EXE>", "args": ["--mcp-stdio"] } } }
 ```

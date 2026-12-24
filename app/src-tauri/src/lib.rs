@@ -43,7 +43,8 @@ struct AppInfo {
     accent_color: Option<String>,
 }
 
-/// Windows accent colour from the DWM registry key (ABGR DWORD).
+/// Accent colour chosen in the system settings.
+/// Windows: DWM registry key (ABGR DWORD). macOS: `AppleAccentColor`.
 fn accent_color() -> Option<String> {
     #[cfg(windows)]
     {
@@ -55,8 +56,35 @@ fn accent_color() -> Option<String> {
         let (r, g, b) = (v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF);
         Some(format!("#{r:02x}{g:02x}{b:02x}"))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        // The key only exists on macOS 10.14+ and only when the user picked a
+        // colour; otherwise the system default (blue) applies.
+        let out = std::process::Command::new("/usr/bin/defaults")
+            .args(["read", "-g", "AppleAccentColor"])
+            .output()
+            .ok()?;
+        let index = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+        mac_accent(index).map(Into::into)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     None
+}
+
+/// System colours behind the values of `AppleAccentColor`.
+#[cfg(any(target_os = "macos", test))]
+fn mac_accent(index: i32) -> Option<&'static str> {
+    Some(match index {
+        -1 => "#8c8c8c",
+        0 => "#ff5257",
+        1 => "#f7821b",
+        2 => "#ffc600",
+        3 => "#62ba46",
+        4 => "#007aff",
+        5 => "#a550a7",
+        6 => "#f74f9e",
+        _ => return None,
+    })
 }
 
 #[tauri::command]
@@ -94,7 +122,7 @@ fn recent_projects(s: State<AppState>) -> Res<Value> {
     json(Ok(s.engine.recent_projects()))
 }
 
-/// Opens a folder in Explorer. Only existing directories are accepted, so the UI
+/// Opens a folder in Explorer or Finder. Only existing directories are accepted, so the UI
 /// can never launch a program or document through this command. (The opener
 /// plugin's own `open_path` permission needs a path scope, which cannot cover
 /// project folders the user picks at runtime – that caused "Not allowed to open path".)
@@ -942,4 +970,16 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn accent_colours_are_hex() {
+        for i in -1..=6 {
+            let c = super::mac_accent(i).unwrap();
+            assert!(c.len() == 7 && u32::from_str_radix(&c[1..], 16).is_ok());
+        }
+        assert!(super::mac_accent(7).is_none());
+    }
 }

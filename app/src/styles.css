@@ -83,11 +83,11 @@
 .preview-variant { flex-direction: column; min-width: 72px; min-height: 66px; padding: 4px 8px; }
 .preview-variant-picture { width: 48px; height: 36px; border-radius: 4px; }
 .preview-variant-picture img, .gallery-picture img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.clothing-preview:fullscreen, .detached-preview { background: var(--fallback-bg); padding: 16px; overflow: auto; }
-.clothing-preview:fullscreen { --stage-height: max(220px, calc(100dvh - 245px)); }
+.clothing-preview.expanded, .detached-preview { background: var(--fallback-bg); padding: 16px; overflow: auto; }
+.clothing-preview.expanded { --stage-height: max(220px, calc(100dvh - 245px)); }
 .detached-preview { height: 100%; box-sizing: border-box; }
 .detached-preview h1 { margin: 0 0 8px; font-size: 20px; }
-.detached-preview .clothing-preview:not(:fullscreen) { --stage-height: max(240px, calc(100dvh - 290px)); }
+.detached-preview .clothing-preview:not(.expanded) { --stage-height: max(240px, calc(100dvh - 290px)); }
 .preview-cache-limit { display: flex; align-items: center; gap: 8px; }
 .preview-cache-limit select { min-width: 62px; }
 .clothing-gallery { flex: 1; min-height: 0; overflow: auto; }
@@ -182,12 +182,23 @@ textarea,
   }
 }
 
+.jobs-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 40px 0;
+}
+
 .page-title {
   font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif;
   font-size: 28px;
   line-height: 36px;
   font-weight: 600;
   margin: 0 0 20px;
+}
+
+.page-subtitle {
+  margin: -12px 0 20px;
 }
 
 .section-title {

@@ -90,6 +90,13 @@ pub fn unique_dir(parent: &Path, base: &str) -> PathBuf {
         .unwrap_or(first)
 }
 
+/// macOS writes the metadata of `x.ytd` as `._x.ytd` next to it on SMB, exFAT
+/// and FAT drives. These companions share the extension but are never resources.
+pub fn is_apple_double(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.as_encoded_bytes().starts_with(b"._"))
+}
+
 pub fn dir_size(path: &Path) -> u64 {
     walkdir::WalkDir::new(path)
         .into_iter()
@@ -112,6 +119,13 @@ mod tests {
         write_atomic(&p, b"two").unwrap();
         assert_eq!(fs::read(&p).unwrap(), b"two");
         assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn apple_double() {
+        assert!(is_apple_double(Path::new("a/stream/._jbib_000_u.ydd")));
+        assert!(!is_apple_double(Path::new("a/._stream/jbib_000_u.ydd")));
+        assert!(!is_apple_double(Path::new("a/jbib_000_u.ydd")));
     }
 
     #[test]
