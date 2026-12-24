@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## v0.2.11
 
 - macOS-Version für Intel und Apple Silicon ab macOS 10.13 High Sierra, mit eigener Mac-Oberfläche: durchscheinende Seitenleiste, Symbolleiste, Menüleiste und Mac-Bedienelemente. Siehe docs/MACOS.md.
 - Import, Builder und Sync ignorieren die Metadaten-Dateien `._*`, die macOS auf Netz- und USB-Laufwerken anlegt.
