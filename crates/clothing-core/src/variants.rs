@@ -135,6 +135,7 @@ fn walk(root: &Path) -> Vec<PathBuf> {
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
         .map(|e| e.into_path())
+        .filter(|p| !crate::fsutil::is_apple_double(p))
         .collect()
 }
 

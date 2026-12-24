@@ -38,7 +38,7 @@ pub fn expected(pack: &Path) -> Result<Vec<ExpectedCollection>> {
     for e in walkdir::WalkDir::new(pack)
         .into_iter()
         .flatten()
-        .filter(|e| e.file_type().is_file())
+        .filter(|e| e.file_type().is_file() && !crate::fsutil::is_apple_double(e.path()))
     {
         let name = e.file_name().to_string_lossy().to_ascii_lowercase();
         if !name.ends_with(".ymt") {

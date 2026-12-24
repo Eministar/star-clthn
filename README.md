@@ -1,15 +1,16 @@
 # STAR Clothing Manager
 
-Native Windows-11-Anwendung zur Verwaltung, Analyse und (künftig) Bearbeitung und Erstellung von FiveM-Clothing-Packs. Ausgelegt auf sehr große Packs (> 10.000 Modelle, > 100.000 Texturen). Vollständig lokal: kein Konto, keine Cloud, keine Telemetrie.
+Anwendung für Windows 11 und macOS (ab 10.13, Intel und Apple Silicon) zur Verwaltung, Analyse und (künftig) Bearbeitung und Erstellung von FiveM-Clothing-Packs. Ausgelegt auf sehr große Packs (> 10.000 Modelle, > 100.000 Texturen). Vollständig lokal: kein Konto, keine Cloud, keine Telemetrie.
 
 - Kernlogik in Rust (`crates/`), Oberfläche mit Tauri 2 + Fluent UI v9 (Mica, Akzentfarbe, Hell/Dunkel, Deutsch/Englisch).
 - Architektur und Machbarkeit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Was funktioniert und was nicht: [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
+- macOS (Installation, Mindestversion, Bauen): [docs/MACOS.md](docs/MACOS.md)
 - Lizenzen: [docs/LICENSES.md](docs/LICENSES.md)
 
 ## Voraussetzungen
 
-- Windows 11 (WebView2 ist vorinstalliert)
+- Windows 11 (WebView2 ist vorinstalliert) oder macOS, siehe [docs/MACOS.md](docs/MACOS.md)
 - Rust (stable, MSVC) und Node.js ≥ 20
 
 ## Entwickeln

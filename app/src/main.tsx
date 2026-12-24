@@ -1,7 +1,12 @@
+import "#legacy"; // must stay first
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./styles.css";
+import "./mac/mac.css";
+import { isMac } from "./platform";
+
+if (isMac) document.documentElement.classList.add("mac");
 
 // Mica only exists inside the Tauri window; plain browsers get an opaque fallback.
 if (!("__TAURI_INTERNALS__" in window)) document.documentElement.classList.add("no-mica");

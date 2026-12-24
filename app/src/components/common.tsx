@@ -1,4 +1,5 @@
-import { ReactNode } from "react";
+import { createContext, ReactNode, useContext } from "react";
+import { createPortal } from "react-dom";
 import { Button, tokens } from "@fluentui/react-components";
 import {
   DismissCircle20Filled,
@@ -11,7 +12,22 @@ import {
 import { useI18n } from "../i18n";
 import { useApp } from "../state";
 
+/** macOS: page title and actions live in the window toolbar. */
+export const ToolbarSlot = createContext<HTMLElement | null>(null);
+
 export function PageTitle({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+  const slot = useContext(ToolbarSlot);
+  if (slot) {
+    return createPortal(
+      <>
+        <h1 className="page-title" data-tauri-drag-region>
+          {children}
+        </h1>
+        {actions && <div className="mac-toolbar-actions">{actions}</div>}
+      </>,
+      slot,
+    );
+  }
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
       <h1 className="page-title" style={{ margin: 0, flex: 1 }}>

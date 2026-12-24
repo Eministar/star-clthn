@@ -67,7 +67,7 @@ export default function TextureViewer({ variations, active: selected }: { variat
     const element = surfaces.current;
     if (!element) return;
     const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.altKey) return;
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) return;
       event.preventDefault();
       zoomBy(event.deltaY < 0 ? 1.15 : 1 / 1.15);
     };

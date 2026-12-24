@@ -1,5 +1,6 @@
-# Builds signed Windows releases when a version tag (v0.2.1, v0.3.0-rc.1, …) is pushed.
-# Produces the NSIS installer, the signed updater package and latest.json on a
+# Builds signed Windows and macOS releases when a version tag (v0.2.1, v0.3.0-rc.1, …) is pushed.
+# Produces the NSIS installer, a universal DMG (Intel + Apple Silicon, macOS
+# 10.13+), the signed updater packages and latest.json on a
 # GitHub Release. The app checks
 #   https://github.com/<owner>/<repo>/releases/latest/download/latest.json
 # so only the latest non-prerelease release is offered as an update.
@@ -10,7 +11,7 @@
 # See docs/UPDATES.md.
 #
 # Speed: build and tests run in parallel. The release is created as a draft and
-# only published (and thereby offered as an update) when both succeeded. Both
+# only published (and thereby offered as an update) when all jobs succeeded. The
 # jobs restore the Rust caches that ci.yml saves on main.
 
 name: Release
@@ -33,7 +34,10 @@ concurrency:
 
 jobs:
   test:
-    runs-on: windows-latest
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -127,8 +131,55 @@ jobs:
           Get-Content SHA256SUMS.txt
           gh release upload $env:TAG SHA256SUMS.txt --clobber
 
+  # Runs after the Windows build because it adds its entries to the latest.json
+  # and SHA256SUMS.txt which that job created.
+  build-macos:
+    needs: build
+    runs-on: macos-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      STAR_UPDATE_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin, aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-macos
+          save-if: false
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Build
+        working-directory: app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx tauri build --target universal-apple-darwin --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      - name: Check architectures, minimum system and signature
+        run: ./scripts/check-macos.sh "target/universal-apple-darwin/release/bundle/macos/STAR Clothing Manager.app"
+
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/upload-macos.sh "$TAG" "$GITHUB_REPOSITORY"
+
   publish:
-    needs: [test, build]
+    needs: [test, build, build-macos]
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
