@@ -3,6 +3,7 @@ import { Edit16Regular, Open20Regular, FullScreenMaximize20Regular } from "@flue
 import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { api, errorMessage, ItemDetail, itemName, ThumbnailMode } from "../api";
 import { useI18n } from "../i18n";
+import { fullscreen, isMac } from "../platform";
 import { useApp } from "../state";
 import { usePreviewRequest } from "./previewRequests";
 import TextureViewer from "./TextureViewer";
@@ -74,17 +75,17 @@ export function ClothingPreview({ detail, information, detached = false, focus =
     }
   }, [focus, preferred]);
   useEffect(() => {
-    const sync = () => setExpanded(document.fullscreenElement === host.current);
-    document.addEventListener("fullscreenchange", sync);
-    return () => document.removeEventListener("fullscreenchange", sync);
+    const sync = () => setExpanded(!!host.current && fullscreen.element() === host.current);
+    fullscreen.events.forEach((e) => document.addEventListener(e, sync));
+    return () => fullscreen.events.forEach((e) => document.removeEventListener(e, sync));
   }, []);
   const full = async () => {
     try {
-      if (document.fullscreenElement === host.current) await document.exitFullscreen();
-      else await host.current?.requestFullscreen();
+      if (host.current && fullscreen.element() === host.current) await fullscreen.exit();
+      else if (host.current) await fullscreen.enter(host.current);
     } catch (e) { app.notify("error", errorMessage(e)); }
   };
-  return <section className="clothing-preview" tabIndex={-1} ref={host} aria-label={t("preview.open")}
+  return <section className={"clothing-preview" + (expanded ? " expanded" : "")} tabIndex={-1} ref={host} aria-label={t("preview.open")}
     style={height ? { "--preview-height": height + "px" } as React.CSSProperties : undefined}
     onKeyDown={(e) => {
       if (e.key === "Enter" && e.altKey && shown !== "info") {
@@ -100,7 +101,7 @@ export function ClothingPreview({ detail, information, detached = false, focus =
       </TabList>
       <div className="preview-actions">
         {shown !== "info" && <Button appearance="subtle" size="small" icon={<FullScreenMaximize20Regular />}
-          aria-label={t(expanded ? "preview.exitFull" : "preview.full")} title={t(expanded ? "preview.exitFull" : "preview.full") + " (Alt+Enter)"}
+          aria-label={t(expanded ? "preview.exitFull" : "preview.full")} title={t(expanded ? "preview.exitFull" : "preview.full") + (isMac ? " (⌥↩)" : " (Alt+Enter)")}
           onClick={() => void full()} />}
         {!detached && <Button appearance="subtle" size="small" icon={<Open20Regular />}
           aria-label={t("preview.window")} title={t("preview.window")}
@@ -116,7 +117,7 @@ export function ClothingPreview({ detail, information, detached = false, focus =
       </Button>}
       {editVariants && <Button size="small" appearance="subtle" icon={<Edit16Regular />} onClick={async () => {
         try {
-          if (document.fullscreenElement === host.current) await document.exitFullscreen();
+          if (host.current && fullscreen.element() === host.current) await fullscreen.exit();
           editVariants();
         } catch (e) { app.notify("error", errorMessage(e)); }
       }}>

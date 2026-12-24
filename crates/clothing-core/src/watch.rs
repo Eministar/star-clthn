@@ -40,11 +40,19 @@ pub fn is_relevant(p: &Path) -> bool {
     RELEVANT.contains(&ext.as_str()) || ext.is_empty()
 }
 
-fn root_of<'a>(roots: &'a [PathBuf], p: &Path) -> Option<&'a PathBuf> {
+/// A watched folder as the user chose it and as the OS reports it. macOS
+/// (FSEvents) reports resolved paths, e.g. `/private/var/…` for `/var/…`.
+struct Root {
+    given: PathBuf,
+    resolved: PathBuf,
+}
+
+fn root_of<'a>(roots: &'a [Root], p: &Path) -> Option<&'a PathBuf> {
     roots
         .iter()
-        .filter(|r| p.starts_with(r))
-        .max_by_key(|r| r.as_os_str().len())
+        .filter(|r| p.starts_with(&r.given) || p.starts_with(&r.resolved))
+        .max_by_key(|r| r.given.as_os_str().len())
+        .map(|r| &r.given)
 }
 
 /// Watch `roots` recursively. `on_change` runs on a background thread with the
@@ -80,7 +88,13 @@ where
             "Keiner der Quellordner kann überwacht werden".into(),
         ));
     }
-    let thread_roots = watched.clone();
+    let thread_roots: Vec<Root> = watched
+        .iter()
+        .map(|r| Root {
+            given: r.clone(),
+            resolved: r.canonicalize().unwrap_or_else(|_| r.clone()),
+        })
+        .collect();
     std::thread::Builder::new()
         .name("folder-watch".into())
         .spawn(move || {

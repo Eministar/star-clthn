@@ -1,7 +1,10 @@
 import { BrandVariants, createDarkTheme, createLightTheme, Theme } from "@fluentui/react-components";
 
+import { isMac } from "./platform";
+import { macTheme } from "./mac/theme";
+
 const FONT = '"Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif';
-const FALLBACK_ACCENT = "#0f6cbd";
+const FALLBACK_ACCENT = isMac ? "#007aff" : "#0f6cbd";
 
 function hexToRgb(hex: string): [number, number, number] {
   const h = hex.replace("#", "");
@@ -13,7 +16,7 @@ function mix(a: [number, number, number], b: [number, number, number], t: number
   return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
-/** Builds a Fluent brand ramp (10 … 160) around the Windows accent colour (= shade 80). */
+/** Builds a Fluent brand ramp (10 … 160) around the system accent colour (= shade 80). */
 export function brandFromAccent(accent: string | null): BrandVariants {
   const base = hexToRgb(/^#[0-9a-f]{6}$/i.test(accent ?? "") ? accent! : FALLBACK_ACCENT);
   const black: [number, number, number] = [0, 0, 0];
@@ -36,6 +39,7 @@ export function buildTheme(accent: string | null, dark: boolean): Theme {
     theme.colorBrandForeground1 = brand[110];
     theme.colorBrandForeground2 = brand[120];
     theme.colorCompoundBrandStroke = brand[100];
+    if (isMac) theme.colorBrandBackground = brand[90]; // system colours are lighter in dark mode
   }
-  return { ...theme, fontFamilyBase: FONT };
+  return isMac ? macTheme(theme, dark) : { ...theme, fontFamilyBase: FONT };
 }

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>de</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>de</string>
+    <string>en</string>
+  </array>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Projekte werden im Ordner „Dokumente“ gespeichert. / Projects are stored in the Documents folder.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Zum Lesen und Schreiben der ausgewählten Kleidungspakete. / To read and write the clothing packs you choose.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Zum Lesen und Schreiben der ausgewählten Kleidungspakete. / To read and write the clothing packs you choose.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>Zum Abgleich von Kleidungspaketen mit Netzlaufwerken. / To sync clothing packs with network drives.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>Zum Lesen und Schreiben der ausgewählten Kleidungspakete. / To read and write the clothing packs you choose.</string>
+</dict>
+</plist>

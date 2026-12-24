@@ -101,7 +101,7 @@ export function UpdatePanel() {
     try {
       let file:string|null=null;
       if(installer){
-        file=await save({defaultPath:"STAR.Clothing.Manager_"+target+"_x64-setup.exe",filters:[{name:"Installer",extensions:["exe"]}]});
+        file=await save({defaultPath:"STAR.Clothing.Manager_"+target+st.packageSuffix,filters:[{name:"Installer",extensions:[st.packageSuffix.split(".").pop()!]}]});
         if(!file)return;
       } else {
         const warning=de ?

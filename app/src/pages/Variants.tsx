@@ -42,6 +42,7 @@ import {
   VariantTarget,
 } from "../api";
 import { formatDate, useI18n } from "../i18n";
+import { isCommandKey, isMac } from "../platform";
 import { useApp } from "../state";
 
 interface Row {
@@ -217,10 +218,10 @@ export function VariantEditor({ itemId, name, open: isOpen, onClose }: { itemId:
 
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).tagName === "INPUT") return;
-    if (e.key === "Delete") {
+    if (e.key === "Delete" || (isMac && e.key === "Backspace")) {
       e.preventDefault();
       remove();
-    } else if (e.ctrlKey && e.key.toLowerCase() === "d") {
+    } else if (isCommandKey(e) && e.key.toLowerCase() === "d") {
       e.preventDefault();
       duplicate();
     } else if (e.altKey && e.key === "ArrowUp") {
@@ -229,7 +230,7 @@ export function VariantEditor({ itemId, name, open: isOpen, onClose }: { itemId:
     } else if (e.altKey && e.key === "ArrowDown") {
       e.preventDefault();
       move(1);
-    } else if (e.ctrlKey && e.key.toLowerCase() === "a") {
+    } else if (isCommandKey(e) && e.key.toLowerCase() === "a") {
       e.preventDefault();
       setSel(new Set(rows.map((r) => r.key)));
     }

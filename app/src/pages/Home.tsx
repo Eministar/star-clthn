@@ -21,7 +21,7 @@ export function HomePage() {
   return (
     <div className="page">
       <PageTitle>{t("home.welcome")}</PageTitle>
-      <p className="muted" style={{ marginTop: -12, marginBottom: 20 }}>
+      <p className="muted page-subtitle">
         {t("home.subtitle")}
       </p>
 
@@ -107,10 +107,11 @@ export function IssueSummary({ issues }: { issues: number[] }) {
   );
 }
 
-export function OpenProjectButton() {
-  const { t, lang } = useI18n();
+/** Asks for a project folder and opens it. */
+export function useBrowseProject() {
+  const { lang } = useI18n();
   const app = useApp();
-  const browse = async () => {
+  return async () => {
     try {
       const path = await open({
         directory: true,
@@ -123,6 +124,12 @@ export function OpenProjectButton() {
       app.notify("error", errorMessage(e));
     }
   };
+}
+
+export function OpenProjectButton() {
+  const { t } = useI18n();
+  const app = useApp();
+  const browse = useBrowseProject();
   return <Button icon={<FolderOpen24Regular />} disabled={!!app.openingPath} onClick={browse}>
     {t("home.openProject")}
   </Button>;

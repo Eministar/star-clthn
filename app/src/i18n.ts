@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { isMac } from "./platform";
 
 export type Lang = "de" | "en";
 
@@ -1246,7 +1247,27 @@ const issueTitles: Record<Lang, Record<string, string>> = {
   },
 };
 
-export const dictionaries: Record<Lang, Record<Key, string>> = { de, en };
+/** Wording that differs on macOS. */
+const mac: Record<Lang, Partial<Record<Key, string>>> = {
+  de: {
+    "common.showInExplorer": "Im Finder anzeigen",
+    "mcp.httpHint": de["mcp.httpHint"].replace("diesem PC", "diesem Mac"),
+    "settings.privacy": de["settings.privacy"].replace("diesem PC", "diesem Mac"),
+    "mcp.network.confirm": de["mcp.network.confirm"].replace("Windows fragt", "macOS fragt"),
+    "variants.dragHint": "Ziehen zum Umsortieren · ⌘/⇧ für Mehrfachauswahl · ⌫ löscht · ⌘D dupliziert · ⌥↑/↓ verschiebt",
+  },
+  en: {
+    "common.showInExplorer": "Show in Finder",
+    "mcp.httpHint": en["mcp.httpHint"].replace("this PC", "this Mac"),
+    "settings.privacy": en["settings.privacy"].replace("this PC", "this Mac"),
+    "mcp.network.confirm": en["mcp.network.confirm"].replace("Windows may", "macOS may"),
+    "variants.dragHint": "Drag to reorder · ⌘/⇧ for multi-select · ⌫ deletes · ⌘D duplicates · ⌥↑/↓ moves",
+  },
+};
+
+export const dictionaries: Record<Lang, Record<Key, string>> = isMac
+  ? { de: { ...de, ...mac.de }, en: { ...en, ...mac.en } }
+  : { de, en };
 
 export type T = (key: Key, vars?: Record<string, string | number>) => string;
 
