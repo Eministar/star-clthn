@@ -1251,11 +1251,15 @@ const issueTitles: Record<Lang, Record<string, string>> = {
 const mac: Record<Lang, Partial<Record<Key, string>>> = {
   de: {
     "common.showInExplorer": "Im Finder anzeigen",
+    "mcp.httpHint": de["mcp.httpHint"].replace("diesem PC", "diesem Mac"),
+    "settings.privacy": de["settings.privacy"].replace("diesem PC", "diesem Mac"),
     "mcp.network.confirm": de["mcp.network.confirm"].replace("Windows fragt", "macOS fragt"),
     "variants.dragHint": "Ziehen zum Umsortieren · ⌘/⇧ für Mehrfachauswahl · ⌫ löscht · ⌘D dupliziert · ⌥↑/↓ verschiebt",
   },
   en: {
     "common.showInExplorer": "Show in Finder",
+    "mcp.httpHint": en["mcp.httpHint"].replace("this PC", "this Mac"),
+    "settings.privacy": en["settings.privacy"].replace("this PC", "this Mac"),
     "mcp.network.confirm": en["mcp.network.confirm"].replace("Windows may", "macOS may"),
     "variants.dragHint": "Drag to reorder · ⌘/⇧ for multi-select · ⌫ deletes · ⌘D duplicates · ⌥↑/↓ moves",
   },
