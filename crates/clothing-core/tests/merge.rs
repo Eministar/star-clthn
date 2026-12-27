@@ -304,6 +304,28 @@ fn append_pack_end_to_end() {
     );
 }
 
+/// An XML target stays XML, gets the same entries as a binary one and can be undone.
+#[test]
+fn append_to_xml_ymt() {
+    let run = |xml: bool| {
+        let fx = fixture();
+        if xml {
+            fs::write(fx.male_ymt(), fx.ymt(&fx.male_ymt()).to_xml()).unwrap();
+        }
+        let before = snapshot(&fx.target);
+        let plan = merge::plan_merge(&fx.source, &fx.target).unwrap();
+        assert!(plan.errors.is_empty(), "{:?}", plan.errors);
+        let r = merge::execute_merge(&plan, &fx.backups, &JobCtx::detached()).unwrap();
+        let y = fx.ymt(&fx.male_ymt());
+        assert_eq!(y.xml, xml);
+        assert_eq!(y.drawable_count(11), 3);
+        merge::undo_merge(Path::new(&r.backup_dir)).unwrap();
+        assert_eq!(snapshot(&fx.target), before);
+        y.to_xml()
+    };
+    assert_eq!(run(true), run(false));
+}
+
 #[test]
 fn stale_plan_is_rejected() {
     let fx = fixture();

@@ -304,6 +304,12 @@ fn read_tools_and_preview_image() {
         .to_string();
     let y = fx.ok("read_ymt", json!({ "path": ymt }));
     assert_eq!(y["componentCount"], json!(1));
+    let xml = format!("{ymt}.xml");
+    fx.ok("convert_ymt", json!({ "path": ymt, "outputPath": xml }));
+    fx.fails("convert_ymt", json!({ "path": ymt, "outputPath": xml }));
+    let c = fx.ok("compare_ymt", json!({ "left": ymt, "right": xml }));
+    assert_eq!(c["differences"], json!(0), "{c}");
+    std::fs::remove_file(&xml).unwrap();
     let v = fx.ok("validate_ymt", json!({ "path": ymt }));
     assert_eq!(v["problems"], json!([]), "{v}");
     fx.ok("get_errors", json!({ "severity": 3 }));

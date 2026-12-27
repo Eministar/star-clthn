@@ -1582,6 +1582,7 @@ name = "gta-formats"
 version = "0.3.0-rc.2"
 dependencies = [
  "flate2",
+ "roxmltree",
  "serde",
  "thiserror 2.0.21",
 ]

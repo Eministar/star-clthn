@@ -177,6 +177,8 @@ Erzeugt mit `cargo run -p mcp-server --example tool_reference`. Die vollständig
 | `get_resource` | Nur Lesen | lesend | Eine Resource mit ihren Sammlungen (YMTs). | `resourceId`* |
 | `list_collections` | Nur Lesen | lesend | Sammlungen (YMT) aller oder einer Resource mit Anzahl Teile je Slot. | `resourceId` |
 | `read_ymt` | Nur Lesen | lesend | Inhalt einer YMT: Komponenten und Props mit Drawables, Texturanzahl und Rasse je Variante. | `path`*, `slot` |
+| `compare_ymt` | Nur Lesen | lesend | Unterschiede zweier YMTs (binär oder XML) je Slot und Drawable: Texturen, Rassen, Flags, Ausdruckswerte, Props, DLC-Name. | `left`*, `limit`, `right`* |
+| `convert_ymt` | Bearbeiten | ändernd | Binäre YMT als XML oder XML-YMT als binäre YMT in eine neue Datei speichern (überschreibt nichts). | `outputPath`*, `path`* |
 | `validate_ymt` | Nur Lesen | lesend | Prüft, ob die YMT lesbar ist und zu den Dateien im Projekt passt. | `path`* |
 | `list_textures` | Nur Lesen | lesend | Texturen aller YTDs mit Format, Größe, Mipmaps; filterbar nach Problemen. | `format`, `limit`, `minEdge`, `offset`, `problem`, `search` |
 | `get_texture` | Nur Lesen | lesend | Eine Texturdatei (YTD) mit allen enthaltenen Texturen. | `fileId`* |
@@ -253,7 +255,7 @@ Diagnosewerkzeuge: `diagnose_connection`, `get_logs {contains: "ERROR"}`, in der
 - Keine serverseitigen Benachrichtigungen ohne Anfrage (`GET /mcp` → 405) und keine Sitzungswiederaufnahme nach Neustart.
 - HTTP ohne TLS. Netzwerkzugriff nur in vertrauenswürdigen Netzen.
 - Keine OAuth-Autorisierung, nur ein statischer Bearer-Token.
-- Werkzeuge für Resource Explorer, Splitting, XML-YMT und den zentralen Export kommen hinzu, sobald die jeweilige Funktion in der App existiert. Es werden keine Platzhalter-Werkzeuge registriert.
+- Werkzeuge für Resource Explorer, Splitting und den zentralen Export kommen hinzu, sobald die jeweilige Funktion in der App existiert. Es werden keine Platzhalter-Werkzeuge registriert.
 - Modellbilder kommen als PNG in MCP-`image`-Inhalten. Wähle mit `fileId` eine YDD-Datei oder verwende mit `itemId` das erste YDD des Kleidungsstücks. Ohne `variantFileId` wird die erste zugehörige YTD-Variante verwendet. `view` akzeptiert `front`, `back`, `left`, `right`, `top`, `iso` oder Gradangaben wie `30:15`. Rendering-Warnungen und die tatsächliche LOD stehen in `structuredContent`. Die [Rendering-Grenzen](LIMITATIONS.md#kleidungsvorschau) gelten auch für MCP.
 - Client-Konfigurationen für Claude Desktop, Codex, Cursor, VS Code und Gemini CLI sind nach deren Dokumentation erstellt, aber nicht mit den Clients selbst getestet.
 

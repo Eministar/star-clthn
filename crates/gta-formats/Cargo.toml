@@ -9,3 +9,5 @@ license.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 flate2.workspace = true
+# Small read-only XML parser without DTD or entity expansion, already in the lock file.
+roxmltree = "0.20"

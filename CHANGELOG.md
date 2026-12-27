@@ -6,6 +6,7 @@
 - Varianten-Generator „Farben & Logo“: Farbvarianten und Logo aus vorhandenen Varianten, mit Live-Vorschau, als neue Varianten oder als Ersatz. YMT, Shop-Meta, Sicherung und Rückgängig wie bei der Variantenverwaltung. Auch über MCP (`preview_generated_variants`). Im Spiel noch nicht bestätigt.
 - **Marketing Studio** (neue Seite): Produktbilder aus den echten YDD-Modellen und YTD-Texturen. Vorne, vorne und hinten, drei Ansichten oder alle Varianten, gespeicherte Outfits, acht Vorlagen und eigene Vorlagen, Branding-Profile mit Logo, Stapelexport als PNG, WebP oder JPEG bis 4096 px. Bestehende Dateien werden nie überschrieben. Die STAR-Signatur ist standardmäßig aus.
 - UV-Ansicht im Ebenen-Editor mit Export als PNG.
+- XML-YMTs lassen sich bearbeiten, zwischen binär und XML umwandeln und vergleichen („YMT vergleichen“ unter Kleidung, MCP `compare_ymt` und `convert_ymt`). Umwandeln schreibt nur neue Dateien.
 - STAR Community: Discord in der Seitenleiste, auf der Startseite und unter „Über“, ein einmaliger Hinweis beim ersten Start. Exporte bleiben davon unberührt.
 - Dokumentation an den tatsächlichen Stand angepasst, neuer [Entwicklungsplan](docs/ROADMAP.md).
 

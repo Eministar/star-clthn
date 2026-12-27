@@ -387,7 +387,7 @@ fn t_capabilities(ctx: &CallCtx, _a: &Value) -> R {
         "tools": available,
         "lockedTools": locked,
         "features": {
-            "binaryYmtEdit": true, "xmlYmtRead": true, "xmlYmtWrite": false,
+            "binaryYmtEdit": true, "xmlYmtRead": true, "xmlYmtWrite": true,
             "variantManagement": true, "autoFix": true, "texturePreview": true, "beforeAfterPreview": true,
             "resourceExplorer": false, "resourceSplit": false, "zipExport": false,
             "render3d": false, "characterPreview": "static-open-rpf7-or-loose", "clippingAnalysis": false,
@@ -402,11 +402,11 @@ fn t_formats(_ctx: &CallCtx, _a: &Value) -> R {
             ".ydd": "Kleidungsmodell (RSC7) – Kopf/Version/Größe, kein vollständiger Modell-Reader",
             ".ytd": "Texture Dictionary (RSC7) – vollständig, alle Mip-Stufen",
             ".yld": "Cloth-Physik (RSC7) – Kopf/Version",
-            ".ymt": "CPedVariationInfo – binär vollständig, CodeWalker-XML lesend",
+            ".ymt": "CPedVariationInfo – binär und XML vollständig",
             ".meta": "ShopPedApparel / weitere Metadaten",
             "fxmanifest.lua / __resource.lua": "Manifest",
         },
-        "write": { ".ytd": "ja (eigener Writer)", ".ymt": "binär", ".meta": "Shop-Meta", "fxmanifest.lua": "ja" },
+        "write": { ".ytd": "ja (eigener Writer)", ".ymt": "binär und XML", ".meta": "Shop-Meta", "fxmanifest.lua": "ja" },
         "imageImport": ["png", "jpg", "jpeg", "tga", "bmp", "webp", "dds"],
         "textureFormats": ["DXT1/BC1", "DXT3", "DXT5/BC3", "ATI1/BC4", "ATI2/BC5", "BC7", "A8R8G8B8", "A1R5G5B5", "R5G6B5", "L8", "A8"],
         "encode": ["DXT1", "DXT5", "ATI2", "BC7", "A8R8G8B8"],
@@ -745,6 +745,22 @@ fn t_list_collections(ctx: &CallCtx, a: &Value) -> R {
 fn t_read_ymt(ctx: &CallCtx, a: &Value) -> R {
     let p = check_path(ctx, req_str(a, "path")?)?;
     ok(inspect::ymt_details(&p, a_str(a, "slot")).map_err(err)?)
+}
+
+fn t_compare_ymt(ctx: &CallCtx, a: &Value) -> R {
+    let left = check_path(ctx, req_str(a, "left")?)?;
+    let right = check_path(ctx, req_str(a, "right")?)?;
+    let mut r = inspect::ymt_compare(&left, &right).map_err(err)?;
+    let differences = r.entries.len();
+    r.entries.truncate(a_i64(a, "limit").unwrap_or(200).clamp(1, 1000) as usize);
+    ok(json!({ "differences": differences, "comparison": r }))
+}
+
+fn t_convert_ymt(ctx: &CallCtx, a: &Value) -> R {
+    let path = check_path(ctx, req_str(a, "path")?)?;
+    let out = check_path(ctx, req_str(a, "outputPath")?)?;
+    let format = inspect::ymt_convert(&path, &out).map_err(err)?;
+    ok(json!({ "written": out, "format": format }))
 }
 
 fn t_validate_ymt(ctx: &CallCtx, a: &Value) -> R {
@@ -1852,6 +1868,8 @@ pub fn all() -> Vec<ToolDef> {
         def("list_collections", "Sammlungen auflisten", Read, true, false, "Sammlungen (YMT) aller oder einer Resource mit Anzahl Teile je Slot.", obj(props(vec![("resourceId", int("Nur diese Resource", 1, i64::MAX))]), &[]), t_list_collections),
         // ---- ymt
         def("read_ymt", "YMT lesen", Read, true, false, "Inhalt einer YMT: Komponenten und Props mit Drawables, Texturanzahl und Rasse je Variante.", obj(props(vec![("path", s("Pfad der .ymt")), ("slot", s("Nur dieser Slot, z. B. jbib"))]), &["path"]), t_read_ymt),
+        def("compare_ymt", "YMTs vergleichen", Read, true, false, "Unterschiede zweier YMTs (binär oder XML) je Slot und Drawable: Texturen, Rassen, Flags, Ausdruckswerte, Props, DLC-Name.", obj(props(vec![("left", s("Pfad der ersten YMT")), ("right", s("Pfad der zweiten YMT")), ("limit", int("Höchstzahl der Einträge (Standard 200)", 1, 1000))]), &["left", "right"]), t_compare_ymt),
+        def("convert_ymt", "YMT umwandeln", Edit, false, false, "Binäre YMT als XML oder XML-YMT als binäre YMT in eine neue Datei speichern (überschreibt nichts).", obj(props(vec![("path", s("Pfad der YMT")), ("outputPath", s("Zieldatei"))]), &["path", "outputPath"]), t_convert_ymt),
         def("validate_ymt", "YMT prüfen", Read, true, false, "Prüft, ob die YMT lesbar ist und zu den Dateien im Projekt passt.", obj(props(vec![("path", s("Pfad der .ymt"))]), &["path"]), t_validate_ymt),
         // ---- textures
         def("list_textures", "Texturen auflisten", Read, true, false, "Texturen aller YTDs mit Format, Größe, Mipmaps; filterbar nach Problemen.", obj(props(vec![

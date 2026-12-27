@@ -84,6 +84,8 @@ impl Anchor {
 #[derive(Debug, Clone)]
 pub struct PedVariationInfo {
     meta: Meta,
+    /// Read from XML. [`Self::to_bytes`] keeps the format of the file.
+    pub xml: bool,
     pub root: [u8; ROOT_SIZE],
     /// `availComp[component id]` = index into `components`, or 255.
     pub avail_comp: [u8; 12],
@@ -140,8 +142,16 @@ fn fixed<const N: usize>(s: &[u8]) -> [u8; N] {
 }
 
 impl PedVariationInfo {
+    /// Binary meta (RSC7) or XML.
     pub fn parse(bytes: &[u8]) -> Result<Self, MetaError> {
-        Self::from_meta(Meta::parse(bytes)?)
+        match std::str::from_utf8(bytes) {
+            Ok(text) if text.trim_start_matches('\u{feff}').trim_start().starts_with('<') => {
+                let info = crate::ymt_xml::parse(text)?;
+                info.check()?;
+                Ok(info)
+            }
+            _ => Self::from_meta(Meta::parse(bytes)?),
+        }
     }
 
     /// A new, empty ped variation file for the collection `dlc_name`
@@ -258,6 +268,7 @@ impl PedVariationInfo {
         }
         let info = PedVariationInfo {
             meta,
+            xml: false,
             root,
             avail_comp,
             components,
@@ -649,8 +660,11 @@ impl PedVariationInfo {
         Ok(first)
     }
 
-    /// Rebuild the data blocks and serialise the file.
+    /// Rebuild the data blocks and serialise the file (XML if it was read as XML).
     pub fn to_bytes(&self) -> Result<Vec<u8>, MetaError> {
+        if self.xml {
+            return Ok(self.to_xml().into_bytes());
+        }
         let mut meta = self.meta.clone();
         // Fixed block order as produced by common tools.
         let order = [
@@ -769,87 +783,9 @@ impl PedVariationInfo {
     }
 }
 
-/// Minimal reader for CodeWalker-style XML `CPedVariationInfo` (as written by
-/// several clothing tools). Only the values needed for merging are read.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct XmlDrawable {
-    pub component: u8,
-    pub index: usize,
-    pub prop_mask: u8,
-    pub textures: usize,
-    pub owns_cloth: bool,
-}
-
-pub fn parse_xml_drawables(xml: &str) -> Option<Vec<XmlDrawable>> {
-    if !xml.contains("<CPedVariationInfo") {
-        return None;
-    }
-    let avail_start = xml.find("<availComp")?;
-    let avail_body = &xml[xml[avail_start..].find('>')? + avail_start + 1..];
-    let avail_body = &avail_body[..avail_body.find("</availComp>")?];
-    let avail: Vec<u8> = avail_body
-        .split_whitespace()
-        .filter_map(|v| v.parse().ok())
-        .collect();
-    if avail.len() != 12 {
-        return None;
-    }
-    let comp_section = {
-        let s = xml.find("<aComponentData3>")?;
-        let e = xml[s..].find("</aComponentData3>")? + s;
-        &xml[s..e]
-    };
-    let value = |s: &str, tag: &str| -> Option<String> {
-        let t = format!("<{tag} value=\"");
-        let p = s.find(&t)? + t.len();
-        Some(s[p..p + s[p..].find('"')?].to_string())
-    };
-    // Split into component <Item>s by aDrawblData3 blocks.
-    let mut out = Vec::new();
-    let mut rest = comp_section;
-    let mut comp_index = 0usize;
-    while let Some(ds) = rest.find("<aDrawblData3>") {
-        let de = rest[ds..].find("</aDrawblData3>")? + ds;
-        let drawables = &rest[ds..de];
-        let component = avail.iter().position(|&a| a as usize == comp_index)? as u8;
-        for (i, chunk) in drawables.split("<propMask").skip(1).enumerate() {
-            let chunk = format!("<propMask{chunk}");
-            let prop_mask = value(&chunk, "propMask")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(1);
-            let textures = chunk.matches("<texId").count();
-            let owns_cloth = value(&chunk, "ownsCloth")
-                .map(|v| v == "true")
-                .unwrap_or(false);
-            out.push(XmlDrawable {
-                component,
-                index: i,
-                prop_mask,
-                textures,
-                owns_cloth,
-            });
-        }
-        rest = &rest[de..];
-        comp_index += 1;
-    }
-    Some(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const XML: &str = r#"<CPedVariationInfo>
-  <availComp content="char_array">
-    255 255 255 255 255 255 255 255 255 255 255 0
-  </availComp>
-  <aComponentData3><Item><numAvailTex value="3" /><aDrawblData3>
-    <Item><propMask value="17" /><aTexData><Item><texId value="0" /></Item><Item><texId value="1" /></Item></aTexData>
-      <clothData><ownsCloth value="true" /></clothData></Item>
-    <Item><propMask value="1" /><aTexData><Item><texId value="0" /></Item></aTexData>
-      <clothData><ownsCloth value="false" /></clothData></Item>
-  </aDrawblData3></Item></aComponentData3></CPedVariationInfo>"#;
 
     #[test]
     fn new_empty_roundtrip() {
@@ -950,23 +886,5 @@ mod tests {
                 "truncated at {cut}"
             );
         }
-    }
-
-    #[test]
-    fn xml_drawables() {
-        let d = parse_xml_drawables(XML).unwrap();
-        assert_eq!(d.len(), 2);
-        assert_eq!(
-            d[0],
-            XmlDrawable {
-                component: 11,
-                index: 0,
-                prop_mask: 17,
-                textures: 2,
-                owns_cloth: true
-            }
-        );
-        assert_eq!(d[1].textures, 1);
-        assert!(parse_xml_drawables("<foo/>").is_none());
     }
 }

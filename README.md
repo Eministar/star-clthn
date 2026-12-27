@@ -53,7 +53,7 @@ Aktueller Plan und Vergleich mit anderen Tools: [docs/ROADMAP.md](docs/ROADMAP.m
 | # | Inhalt | Status |
 |---|---|---|
 | 1 | Foundation: Workspace, Core Engine, UI, Navigation, Projekte, SQLite, Jobs, Logging | fertig |
-| 2 | Clothing Core: Import, Namensschema, Zuordnung, YTD und binäre YMT lesen/schreiben | technisch implementiert, im Spiel nicht bestätigt. XML-YMT schreiben offen |
+| 2 | Clothing Core: Import, Namensschema, Zuordnung, YTD und YMT (binär und XML) lesen/schreiben | technisch implementiert, im Spiel nicht bestätigt |
 | 3 | Fehlerkorrektur, Kompression, Builder, Splitting | technisch implementiert, im Spiel noch nicht validiert: Builder, Splitting, neues Pack, YTD-Schreiben, Kompression, Auto-Fix (3 Stufen), Berichte, Live-Überwachung |
 | 4 | Texture Studio, 3D-Vorschau, Outfits | Ebenen-Editor, Galerie, Outfit Studio, Freemode-Körper, UV-Ansicht und Marketing Studio implementiert. Hauttönung, Prop-Anker und YCD offen |
 | 5 | MCP-Server, Git/GitHub/LFS, Plugins | MCP-Server technisch implementiert, automatisiert und mit Claude Code getestet (siehe [docs/MCP.md](docs/MCP.md)); Git/LFS, Plugins offen |

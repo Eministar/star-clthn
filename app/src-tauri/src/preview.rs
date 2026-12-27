@@ -1,5 +1,6 @@
 use super::{map, AppState, Res};
 use clothing_core::error::ErrorDto;
+use std::path::PathBuf;
 use tauri::{Emitter, Manager, State};
 
 #[tauri::command]
@@ -189,6 +190,19 @@ pub(crate) async fn marketing_save(
 ) -> Res<()> {
     let path = s.engine.paths().data_dir.join("marketing.json");
     preview_task(move || clothing_core::fsutil::write_json_atomic(&path, &document)).await
+}
+
+#[tauri::command]
+pub(crate) async fn ymt_compare(
+    left: PathBuf,
+    right: PathBuf,
+) -> Res<clothing_core::inspect::YmtComparison> {
+    preview_task(move || clothing_core::inspect::ymt_compare(&left, &right)).await
+}
+
+#[tauri::command]
+pub(crate) async fn ymt_convert(path: PathBuf, out: PathBuf) -> Res<&'static str> {
+    preview_task(move || clothing_core::inspect::ymt_convert(&path, &out)).await
 }
 
 #[tauri::command]

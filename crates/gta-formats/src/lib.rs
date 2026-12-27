@@ -10,7 +10,7 @@
 //! * [`ytd`]     – texture dictionary reading (texture list, formats, mip levels)
 //! * [`fxmanifest`] – tolerant reader for `fxmanifest.lua` / `__resource.lua`
 //!
-//! * [`meta`] / [`ymt`] – binary meta resources and `CPedVariationInfo` editing
+//! * [`meta`] / [`ymt`] – binary meta resources and `CPedVariationInfo` editing (binary and XML)
 //!
 //! * [`ytd_write`] – texture dictionary reading with pixel data and writing
 //!
@@ -23,6 +23,7 @@ pub mod rsc7;
 pub mod texture_format;
 pub mod ymt;
 pub mod ymt_schema;
+mod ymt_xml;
 pub mod ytd;
 pub mod ytd_write;
 

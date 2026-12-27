@@ -1031,6 +1031,8 @@ pub fn run() {
             preview::marketing_read,
             preview::marketing_save,
             preview::marketing_export,
+            preview::ymt_compare,
+            preview::ymt_convert,
             studio_add,
             studio_composite,
             studio_replace,

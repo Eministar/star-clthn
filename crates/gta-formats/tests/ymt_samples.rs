@@ -57,6 +57,33 @@ fn roundtrip_blocks_identical() {
 }
 
 #[test]
+fn xml_roundtrip_identical() {
+    for p in samples() {
+        let y = match PedVariationInfo::parse(&std::fs::read(&p).unwrap()) {
+            Ok(y) => y,
+            Err(e) => {
+                eprintln!("{}: skipped, {e}", p.display());
+                continue;
+            }
+        };
+        let mut again = PedVariationInfo::parse(y.to_xml().as_bytes()).unwrap();
+        assert_eq!(again.values(), y.values(), "{}", p.display());
+        assert!(again.to_xml() == y.to_xml(), "{}", p.display());
+        if y.xml {
+            continue;
+        }
+        again.xml = false;
+        let blocks = |y: &PedVariationInfo| Meta::parse(&y.to_bytes().unwrap()).unwrap().blocks;
+        let (a, b) = (blocks(&y), blocks(&again));
+        assert_eq!(a.len(), b.len(), "{}", p.display());
+        for (a, b) in a.iter().zip(&b) {
+            assert_eq!(a.struct_hash, b.struct_hash);
+            assert!(a.data == b.data, "{}: 0x{:08X}", p.display(), a.struct_hash);
+        }
+    }
+}
+
+#[test]
 fn append_drawable_and_prop() {
     for p in samples() {
         let bytes = std::fs::read(&p).unwrap();

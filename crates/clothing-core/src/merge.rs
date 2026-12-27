@@ -21,7 +21,7 @@ use crate::fsutil;
 use crate::jobs::JobCtx;
 use crate::shopmeta::{self, ShopItem};
 use gta_formats::naming::{self, AssetRole, ClothingName, Gender, SlotKind};
-use gta_formats::ymt::{self, PedVariationInfo, MAX_INDEX};
+use gta_formats::ymt::{PedVariationInfo, MAX_INDEX};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -357,7 +357,7 @@ fn load_targets(target: &Path, files: &[PathBuf], errors: &mut Vec<String>) -> V
         let ymt = match PedVariationInfo::parse(&bytes) {
             Ok(y) => y,
             Err(e) => {
-                errors.push(format!("{name}: YMT kann nicht bearbeitet werden ({e}). Unterstützt werden binäre YMTs (RSC7)."));
+                errors.push(format!("{name}: YMT kann nicht bearbeitet werden ({e})."));
                 continue;
             }
         };
@@ -484,16 +484,6 @@ fn source_meta(files: &[PathBuf]) -> HashMap<(Gender, String, u8, usize), (u8, b
                         );
                     }
                 }
-            }
-        } else if let Some(list) = std::str::from_utf8(&bytes)
-            .ok()
-            .and_then(ymt::parse_xml_drawables)
-        {
-            for d in list {
-                map.insert(
-                    (gender, coll.clone(), d.component, d.index),
-                    (d.prop_mask, d.owns_cloth),
-                );
             }
         }
     }

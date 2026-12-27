@@ -283,6 +283,24 @@ fn rejects_invalid_requests() {
 }
 
 #[test]
+fn xml_ymt_stays_xml() {
+    let fx = fixture();
+    let read = || PedVariationInfo::parse(&fs::read(&fx.ymt).unwrap()).unwrap();
+    fs::write(&fx.ymt, read().to_xml()).unwrap();
+    let req = VariantRequest {
+        target: target(&fx, SlotKind::Component, 11),
+        items: vec![ex('b'), ex('a')],
+    };
+    let (plan, _) = variants::plan(&req).unwrap();
+    assert!(plan.errors.is_empty(), "{:?}", plan.errors);
+    variants::execute(&plan, serde_json::json!({}), &fx.backups, &JobCtx::detached()).unwrap();
+    let y = read();
+    assert!(y.xml);
+    let races: Vec<u8> = y.drawable(11, 0).unwrap().textures.iter().map(|t| t[0]).collect();
+    assert_eq!(races, [1, 0]);
+}
+
+#[test]
 fn stale_plan_is_refused() {
     let fx = fixture();
     let req = VariantRequest {

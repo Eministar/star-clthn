@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open as pickFile } from "@tauri-apps/plugin-dialog";
+import { YmtCompare } from "../components/YmtCompare";
 import {Resources,type Path} from "../components/Resources";
 import {Organization} from "../components/Organization";
 import { MouseEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -160,6 +161,7 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
       <PageTitle>{t(previews ? "nav.preview" : "clothing.title")}</PageTitle>
       <div className="toolbar clothing-toolbar">
         <Resources pick={pick}/>
+        <YmtCompare />
         <SearchBox
           placeholder={t("clothing.searchPlaceholder")}
           value={search}
