@@ -22,6 +22,8 @@ pub struct ItemFilter {
     pub kind: Option<String>,
     pub slot_code: Option<String>,
     pub source_id: Option<i64>,
+    pub collection: Option<String>,
+    pub order: Option<String>,
     pub with_issues: bool,
 }
 
@@ -43,6 +45,8 @@ pub struct ItemRow {
     pub has_model: bool,
     pub has_physics: bool,
     pub texture_count: i64,
+    pub favorite: bool,
+    pub tags: Vec<String>,
     pub issue_count: i64,
     pub worst_severity: Option<i64>,
 }
@@ -107,8 +111,22 @@ const ITEM_SELECT: &str =
         (SELECT MIN(severity) FROM issues x WHERE x.item_id = i.id)
     FROM items i JOIN sources s ON s.id = i.source_id";
 
+fn item_select(conn: &Connection) -> Result<String> {
+    let extra = if crate::organization::exists(conn)? {
+        format!("(SELECT doc FROM star_annotations WHERE identity={})", crate::organization::KEY)
+    } else {
+        "NULL".into()
+    };
+    Ok(ITEM_SELECT.replace("FROM items i", &format!(", {extra} FROM items i")))
+}
+
 fn item_row(r: &rusqlite::Row) -> rusqlite::Result<ItemRow> {
+    let meta = r.get::<_, Option<String>>(17)?
+        .and_then(|v| serde_json::from_str::<crate::organization::Annotation>(&v).ok())
+        .unwrap_or_default();
     Ok(ItemRow {
+        favorite: meta.favorite,
+        tags: meta.tags,
         id: r.get(0)?,
         source_id: r.get(1)?,
         source_name: r.get(2)?,
@@ -179,12 +197,67 @@ pub fn list_items(
     let mut wh: Vec<String> = Vec::new();
     let mut args: Vec<Value> = Vec::new();
     if let Some(s) = f.search.as_deref().filter(|s| !s.trim().is_empty()) {
-        // Matches "jbib", "jbib_005", "005", collection or resource name.
-        wh.push(
-            "(i.slot_code || '_' || printf('%03d', i.drawable) || ' ' || i.collection || ' ' || s.resource_name || ' ' || COALESCE(i.label, '')) LIKE ? ESCAPE '\\'"
-                .into(),
-        );
-        args.push(Value::Text(like_pattern(s)));
+        let mut words = Vec::new();
+        for token in s.split_whitespace().take(32) {
+            let Some((key, value)) = token.split_once(':') else {
+                words.push(token);
+                continue;
+            };
+            if matches!(key, "favorite" | "tag" | "edited") {
+                if !crate::organization::exists(conn)? {
+                    wh.push("0".into());
+                    continue;
+                }
+                let predicate = match key {
+                    "favorite" if matches!(value, "true" | "1") => {
+                        "json_extract(a.doc,'$.favorite')=1"
+                    }
+                    "edited" if value == "7d" => "a.edited>=unixepoch()-604800",
+                    "tag" => {
+                        args.push(Value::Text(value.into()));
+                        "EXISTS(SELECT 1 FROM json_each(a.doc,'$.tags') j WHERE j.value=? COLLATE NOCASE)"
+                    }
+                    _ => "0",
+                };
+                wh.push(format!(
+                    "EXISTS(SELECT 1 FROM star_annotations a WHERE a.identity={} AND {predicate})",
+                    crate::organization::KEY
+                ));
+                continue;
+            }
+            if key == "resolution" && value.starts_with('>') {
+                let n = value[1..].parse::<u32>().unwrap_or(u32::MAX);
+                wh.push("EXISTS(SELECT 1 FROM files f JOIN ytd_textures t ON t.file_id=f.id WHERE f.item_id=i.id AND max(t.width,t.height)>?)".into());
+                args.push(Value::Integer(n.into()));
+                continue;
+            }
+            let (sql,arg)=match key.to_ascii_lowercase().as_str(){
+                "gender"=>("i.gender=? COLLATE NOCASE",Value::Text(value.into())),
+                "type"=>("i.slot_code=? COLLATE NOCASE",Value::Text(value.into())),
+                "resource"=>("instr(lower(s.resource_name), lower(?))>0",Value::Text(value.into())),
+                "collection"=>("instr(lower(i.collection),lower(?))>0",Value::Text(value.into())),
+                "error"=>("EXISTS(SELECT 1 FROM issues x WHERE x.item_id=i.id AND x.code=? COLLATE NOCASE)",Value::Text(value.into())),
+                "format"=>("EXISTS(SELECT 1 FROM files f JOIN ytd_textures t ON t.file_id=f.id WHERE f.item_id=i.id AND t.format=? COLLATE NOCASE)",Value::Text(value.into())),
+                "size" if value.starts_with('>') || value.starts_with('<')=>{
+                    let raw=value[1..].to_ascii_lowercase();
+                    let (num,mult)=["gb","mb","kb"].iter().zip([1073741824,1048576,1024]).find_map(|(suffix,m)|raw.strip_suffix(suffix).map(|n|(n,m))).unwrap_or((&raw,1));
+                    let Some(n)=num.parse::<i64>().ok().filter(|n|*n>=0).and_then(|n|n.checked_mul(mult)) else {wh.push("0".into());continue};
+                    (if value.starts_with('>'){"EXISTS(SELECT 1 FROM files f WHERE f.item_id=i.id AND f.size>?)"}else{"EXISTS(SELECT 1 FROM files f WHERE f.item_id=i.id AND f.size<?)"},Value::Integer(n))
+                },
+                _=>{words.push(token);continue}
+            };
+            wh.push(sql.into());
+            args.push(arg);
+        }
+        if !words.is_empty() {
+            let pat = like_pattern(&words.join(" "));
+            wh.push(r"((i.slot_code || '_' || printf('%03d', i.drawable) || ' ' || i.collection || ' ' || s.resource_name || ' ' || COALESCE(i.label, '')) LIKE ? ESCAPE '\' OR EXISTS(SELECT 1 FROM files f LEFT JOIN ytd_textures t ON t.file_id=f.id WHERE f.item_id=i.id AND (f.file_name LIKE ? ESCAPE '\' OR t.name LIKE ? ESCAPE '\')))".into());
+            args.extend([
+                Value::Text(pat.clone()),
+                Value::Text(pat.clone()),
+                Value::Text(pat),
+            ]);
+        }
     }
     if let Some(g) = &f.gender {
         if g == "unknown" {
@@ -206,6 +279,10 @@ pub fn list_items(
         wh.push("i.source_id = ?".into());
         args.push(Value::Integer(sid));
     }
+    if let Some(collection) = &f.collection {
+        wh.push("i.collection=?".into());
+        args.push(Value::Text(collection.clone()));
+    }
     if f.with_issues {
         wh.push("EXISTS (SELECT 1 FROM issues x WHERE x.item_id = i.id)".into());
     }
@@ -219,9 +296,14 @@ pub fn list_items(
         params_from_iter(args.iter()),
         |r| r.get(0),
     )?;
-    let sql = format!(
-        "{ITEM_SELECT}{where_sql} ORDER BY i.gender, i.kind, i.slot_index, i.collection, i.drawable, i.id LIMIT {limit} OFFSET {offset}"
-    );
+    let order = match f.order.as_deref() {
+        Some("textures") => "i.texture_count DESC",
+        Some("name") => "COALESCE(i.label,i.slot_code) COLLATE NOCASE,i.drawable",
+        Some("index") => "i.drawable",
+        _ => "i.gender, i.kind, i.slot_index, i.collection, i.drawable",
+    };
+    let sql =
+        format!("{}{where_sql} ORDER BY {order}, i.id LIMIT {limit} OFFSET {offset}", item_select(conn)?);
     let mut st = conn.prepare(&sql)?;
     let rows = st
         .query_map(params_from_iter(args.iter()), item_row)?
@@ -235,7 +317,7 @@ pub fn list_items(
 
 pub fn get_item(conn: &Connection, id: i64) -> Result<ItemDetail> {
     let item = conn
-        .query_row(&format!("{ITEM_SELECT} WHERE i.id = ?1"), [id], item_row)
+        .query_row(&format!("{} WHERE i.id = ?1",item_select(conn)?), [id], item_row)
         .optional()?
         .ok_or_else(|| CoreError::NotFound(format!("item {id}")))?;
     let files: Vec<FileRow> = {
@@ -287,19 +369,28 @@ pub fn get_item(conn: &Connection, id: i64) -> Result<ItemDetail> {
 /// Only the two indexed files needed by a thumbnail, without expanding the
 /// item's texture dictionaries or validation issues.
 pub(crate) fn thumbnail_files(
-    conn: &Connection, item: i64, variant: Option<i64>,
+    conn: &Connection,
+    item: i64,
+    variant: Option<i64>,
 ) -> Result<(Option<FileRow>, Option<FileRow>)> {
     let first = |role: &str, file: Option<i64>| -> Result<Option<FileRow>> {
-        Ok(conn.query_row(
-            &format!("{FILE_SELECT} WHERE item_id = ?1 AND role = ?2 AND (?3 IS NULL OR id = ?3)
-                ORDER BY texture_letter, race, file_name LIMIT 1"),
-            rusqlite::params![item, role, file], file_row,
-        ).optional()?)
+        Ok(conn
+            .query_row(
+                &format!(
+                    "{FILE_SELECT} WHERE item_id = ?1 AND role = ?2 AND (?3 IS NULL OR id = ?3)
+                ORDER BY texture_letter, race, file_name LIMIT 1"
+                ),
+                rusqlite::params![item, role, file],
+                file_row,
+            )
+            .optional()?)
     };
     let model = first("drawable", None)?;
     let texture = first("texture", variant)?;
     if variant.is_some() && texture.is_none() {
-        return Err(CoreError::NotFound("Texturvariante des Kleidungsstücks".into()));
+        return Err(CoreError::NotFound(
+            "Texturvariante des Kleidungsstücks".into(),
+        ));
     }
     Ok((model, texture))
 }
@@ -493,4 +584,45 @@ pub fn set_item_label(conn: &Connection, id: i64, label: Option<&str>) -> Result
         return Err(CoreError::NotFound(format!("item {id}")));
     }
     Ok(())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceGroup {
+    pub collection: String,
+    pub gender: String,
+    pub kind: String,
+    pub slot_code: String,
+    pub items: i64,
+    pub models: i64,
+    pub dictionaries: i64,
+    pub bytes: i64,
+    pub flagged: i64,
+}
+
+/// Aggregate once per item before grouping to avoid multiplying sizes by issue count.
+pub fn resource_groups(conn: &Connection, source: i64) -> Result<Vec<ResourceGroup>> {
+    let mut query=conn.prepare(
+        "WITH totals AS (
+          SELECT i.id,i.collection,COALESCE(i.gender,'unknown') gender,i.kind,i.slot_code,
+           SUM(CASE WHEN f.ext='ydd' THEN 1 ELSE 0 END) models,
+           SUM(CASE WHEN f.ext='ytd' THEN 1 ELSE 0 END) dictionaries,
+           COALESCE(SUM(f.size),0) bytes, EXISTS(SELECT 1 FROM issues x WHERE x.item_id=i.id) flagged
+          FROM items i LEFT JOIN files f ON f.item_id=i.id WHERE i.source_id=? GROUP BY i.id
+        ) SELECT collection,gender,kind,slot_code,COUNT(*),SUM(models),SUM(dictionaries),SUM(bytes),SUM(flagged)
+          FROM totals GROUP BY collection,gender,kind,slot_code ORDER BY collection,gender,kind,slot_code")?;
+    let rows = query.query_map([source], |r| {
+        Ok(ResourceGroup {
+            collection: r.get(0)?,
+            gender: r.get(1)?,
+            kind: r.get(2)?,
+            slot_code: r.get(3)?,
+            items: r.get(4)?,
+            models: r.get(5)?,
+            dictionaries: r.get(6)?,
+            bytes: r.get(7)?,
+            flagged: r.get(8)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }

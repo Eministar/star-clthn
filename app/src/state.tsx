@@ -9,6 +9,8 @@ export type PageId =
   | "clothing"
   | "textures"
   | "studio"
+  | "outfits"
+  | "marketing"
   | "preview"
   | "validation"
   | "builder"
@@ -25,7 +27,7 @@ interface AppState {
   setSettings: (s: Settings) => Promise<void>;
   project: ProjectInfo | null;
   openingPath: string | null;
-  openProject: (path: string) => Promise<void>;
+  openProject: (path: string, previewPack?: boolean) => Promise<void>;
   refreshProject: () => Promise<void>;
   setProject: (p: ProjectInfo | null) => void;
   page: PageId;
@@ -96,14 +98,17 @@ export function AppStateProvider({
         return [j, ...others].sort((a, b) => b.id - a.id).slice(0, 20);
       });
       if (j.status !== "running") {
-        setDataVersion((v) => v + 1);
-        refreshProject();
+        if (!["thumbnails","streaming"].includes(j.kind)) {
+          setDataVersion((v) => v + 1);
+          refreshProject();
+        }
         finishedRef.current(j);
       }
     });
     // Changes made by an AI assistant through the in-app MCP server.
     let timer: number | undefined;
-    const unMcp = listen<string>("mcp-activity", () => {
+    const unMcp = listen<string>("mcp-activity", ({payload}) => {
+      if (payload === "batch_thumbnails") return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         setDataVersion((v) => v + 1);
@@ -138,7 +143,7 @@ export function AppStateProvider({
     setPageParams(params ?? {});
   }, []);
 
-  const openProject = useCallback(async (path: string) => {
+  const openProject = useCallback(async (path: string, previewPack = false) => {
     if (opening.current) return;
     if (path === project?.path) {
       navigate("clothing");
@@ -147,7 +152,12 @@ export function AppStateProvider({
     opening.current = true;
     setOpeningPath(path);
     try {
-      const next = await api.openProject(path);
+      const next = await api.openProject(path).catch(async (error) => {
+        if (!previewPack || error?.code !== "not_a_project") throw error;
+        await api.launchPreview(path);
+        return null;
+      });
+      if (!next) return;
       setProject(next);
       setDataVersion(v => v + 1);
       navigate("clothing");
@@ -176,7 +186,7 @@ export function AppStateProvider({
       const sel = await open({
         directory: folders,
         multiple: true,
-        filters: folders ? undefined : [{ name: "GTA clothing", extensions: ["ydd", "ytd", "yld", "ymt", "meta"] }],
+        filters: folders ? undefined : [{ name: "GTA clothing", extensions: ["zip", "ydd", "ytd", "yld", "ymt", "meta"] }],
       });
       if (!sel) return;
       await importPaths(Array.isArray(sel) ? sel : [sel]);

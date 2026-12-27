@@ -1,3 +1,4 @@
+import { Layers } from "../components/Layers";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Button, Dropdown, Field, Input, Option, Spinner, Switch } from "@fluentui/react-components";
 import {
@@ -139,6 +140,7 @@ export function StudioPage() {
   const { t } = useI18n();
   const app = useApp();
   const [info, setInfo] = useState<StudioInfo | null>(null);
+  const [layers,setLayers]=useState(false);
   const [sel, setSel] = useState(0);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -189,7 +191,7 @@ export function StudioPage() {
     return () => {
       live = false;
     };
-  }, [tex?.index, tex?.name, tex?.bytes, tex?.width, tex?.formatName]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tex?.contentHash,tex?.index, tex?.name, tex?.bytes, tex?.width, tex?.formatName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = useCallback(
     async (label: string, f: () => Promise<StudioInfo | null | void>) => {
@@ -306,6 +308,7 @@ export function StudioPage() {
   };
 
   const disabled = !!busy;
+  if(layers&&tex&&info)return <Layers key={tex.contentHash} tex={tex} path={info.path} options={opts} close={()=>setLayers(false)} applied={async()=>{setInfo(await api.studioInfo());setLayers(false)}}/>;
   return (
     <div className="page">
       <PageTitle
@@ -440,6 +443,7 @@ export function StudioPage() {
                     </Button>
                   </div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <Button disabled={disabled||Math.max(tex.width,tex.height)>4096} onClick={()=>setLayers(true)}>{t("studio.layers")}</Button>
                     <Button icon={<ArrowSwap20Regular />} onClick={replace} disabled={disabled}>
                       {t("studio.replace")}
                     </Button>

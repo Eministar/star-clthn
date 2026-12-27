@@ -43,7 +43,8 @@ import { formatDate, Key, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { Card, PageTitle } from "../components/common";
 
-type TabId = "overview" | "setup" | "tools" | "log";
+import { Inspector } from "../components/Inspector";
+type TabId = "overview" | "setup" | "tools" | "log" | "inspector";
 
 const LEVELS: McpPermission[] = ["read", "edit", "full"];
 
@@ -54,7 +55,7 @@ function levelColor(l: McpPermission): "success" | "warning" | "danger" {
 export function IntegrationsPage() {
   const { t } = useI18n();
   const app = useApp();
-  const [tab, setTab] = useState<TabId>("overview");
+  const [tab, setTab] = useState<TabId>(app.pageParams.tab === "inspector" ? "inspector" : "overview");
   const [status, setStatus] = useState<McpStatus | null>(null);
 
   const refresh = useCallback(() => {
@@ -100,11 +101,13 @@ export function IntegrationsPage() {
         <Tab value="setup">{t("mcp.tab.setup")}</Tab>
         <Tab value="tools">{t("mcp.tab.tools")}</Tab>
         <Tab value="log">{t("mcp.tab.log")}</Tab>
+        <Tab value="inspector">FiveM Inspector</Tab>
       </TabList>
       {tab === "overview" && <Overview mcp={mcp} status={status} update={update} refresh={refresh} />}
       {tab === "setup" && <Setup status={status} />}
       {tab === "tools" && <Tools />}
       {tab === "log" && <Log status={status} />}
+      {tab === "inspector" && <Inspector />}
     </div>
   );
 }

@@ -1,8 +1,13 @@
 # STAR Clothing Manager
 
+[Abnahmestand und offene Anforderungen](docs/V030_STATUS.md)
+
+[Entwicklungsstand v0.3.0 und Bedienung von Outfit Studio und Ebeneneditor](docs/OUTFIT_STUDIO.md)
+
 Anwendung für Windows 11 und macOS (ab 10.13, Intel und Apple Silicon) zur Verwaltung, Analyse und (künftig) Bearbeitung und Erstellung von FiveM-Clothing-Packs. Ausgelegt auf sehr große Packs (> 10.000 Modelle, > 100.000 Texturen). Vollständig lokal: kein Konto, keine Cloud, keine Telemetrie.
 
 - Kernlogik in Rust (`crates/`), Oberfläche mit Tauri 2 + Fluent UI v9 (Mica, Akzentfarbe, Hell/Dunkel, Deutsch/Englisch).
+- [Resource Explorer und ZIP-Export im Entwicklungsbranch](docs/RESOURCE_MANAGEMENT.md)
 - Architektur und Machbarkeit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Was funktioniert und was nicht: [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
 - macOS (Installation, Mindestversion, Bauen): [docs/MACOS.md](docs/MACOS.md)
@@ -44,10 +49,12 @@ npx tauri build
 
 ## Meilensteine
 
+Aktueller Plan und Vergleich mit anderen Tools: [docs/ROADMAP.md](docs/ROADMAP.md)
+
 | # | Inhalt | Status |
 |---|---|---|
 | 1 | Foundation: Workspace, Core Engine, UI, Navigation, Projekte, SQLite, Jobs, Logging | fertig |
-| 2 | Clothing Core: Import, Namensschema, YTD-Lesen, Zuordnung, Kategorien | teilweise – YTD/YMT-Schreiben offen |
+| 2 | Clothing Core: Import, Namensschema, Zuordnung, YTD und YMT (binär und XML) lesen/schreiben | technisch implementiert, im Spiel nicht bestätigt |
 | 3 | Fehlerkorrektur, Kompression, Builder, Splitting | technisch implementiert, im Spiel noch nicht validiert: Builder, Splitting, neues Pack, YTD-Schreiben, Kompression, Auto-Fix (3 Stufen), Berichte, Live-Überwachung |
-| 4 | Texture Studio, 3D-Vorschau, Thumbnails | Texturansicht, isolierter YDD-Viewer, Galerie und PNG-Render über MCP implementiert. Charakteransicht offen. |
+| 4 | Texture Studio, 3D-Vorschau, Outfits | Ebenen-Editor, Galerie, Outfit Studio, Freemode-Körper, UV-Ansicht und Marketing Studio implementiert. Hauttönung, Prop-Anker und YCD offen |
 | 5 | MCP-Server, Git/GitHub/LFS, Plugins | MCP-Server technisch implementiert, automatisiert und mit Claude Code getestet (siehe [docs/MCP.md](docs/MCP.md)); Git/LFS, Plugins offen |

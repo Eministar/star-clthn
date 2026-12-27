@@ -10,8 +10,12 @@ use serde_json::Value;
 use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 
+mod quick;
 mod mcp;
 mod preview;
+mod layer_store;
+mod inspector;
+mod legacy;
 mod updater;
 
 type Res<T> = Result<T, ErrorDto>;
@@ -31,11 +35,13 @@ fn json<T: Serialize>(r: clothing_core::Result<T>) -> Res<Value> {
 struct AppState {
     engine: Arc<Engine>,
     mcp: Arc<mcp::McpHost>,
+    quick: Option<std::path::PathBuf>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AppInfo {
+    quick_path: Option<String>,
     version: String,
     data_dir: String,
     logs_dir: String,
@@ -111,6 +117,7 @@ fn has_uniform_types(version: &str) -> bool {
 fn app_info(s: State<AppState>) -> AppInfo {
     let e = &s.engine;
     AppInfo {
+        quick_path:s.quick.as_ref().map(|p|p.display().to_string()),
         version: env!("CARGO_PKG_VERSION").into(),
         data_dir: e.paths().data_dir.display().to_string(),
         logs_dir: e.paths().logs_dir().display().to_string(),
@@ -120,6 +127,10 @@ fn app_info(s: State<AppState>) -> AppInfo {
     }
 }
 
+#[tauri::command]
+fn gta_installation(path: Option<String>) -> Option<std::path::PathBuf> {
+    clothing_core::settings::gta_installation(path.as_deref())
+}
 #[tauri::command]
 fn get_settings(s: State<AppState>) -> Settings {
     s.engine.settings()
@@ -245,6 +256,42 @@ fn sync_cancel(id: String) {
     }
 }
 
+#[tauri::command]
+async fn safe_plan(s: State<'_,AppState>,id:String,resolve:Vec<String>,probe:bool)->Res<Value>{
+ let root=map(s.engine.current())?.root.clone();
+ tauri::async_runtime::spawn_blocking(move||{
+ let link=map(clothing_core::sync::find(&root,&id))?;
+ let mut plan=map(clothing_core::deploy::plan(&link,&resolve,&clothing_core::jobs::JobCtx::detached()).map_err(clothing_core::CoreError::Invalid))?;
+ if probe{plan.hardlinks=Some(map(clothing_core::deploy::probe_link(&link).map_err(clothing_core::CoreError::Invalid))?)}
+ Ok(serde_json::json!(plan))
+ }).await.unwrap_or_else(|e|map(Err(clothing_core::CoreError::Invalid(e.to_string()))))
+}
+#[tauri::command]
+fn safe_stage(s:State<AppState>,id:String,resolve:Vec<String>,digest:String)->Res<u64>{
+ let link=map(clothing_core::sync::find(&map(s.engine.current())?.root,&id))?;
+ Ok(s.engine.jobs.spawn("sync","Safe Sync",move|ctx|{
+ let result=clothing_core::deploy::stage(&link,&resolve,&digest,ctx).map_err(clothing_core::CoreError::Invalid)?;
+ Ok(serde_json::json!(result))
+ }))
+}
+#[tauri::command]
+fn server_plan(s: State<AppState>, source: std::path::PathBuf, target: std::path::PathBuf) -> u64 {
+    s.engine.plan_server_update(source, target)
+}
+#[tauri::command]
+fn server_update(s: State<AppState>, source: std::path::PathBuf, target: std::path::PathBuf, digest: String) -> Res<u64> {
+    map(s.engine.start_server_update(source, target, digest))
+}
+#[tauri::command]
+fn server_recover(s: State<AppState>, backup_dir: String, resume: bool) -> Res<u64> {
+    map(s.engine.recover_server_update(&backup_dir, resume))
+}
+/// Hashes the affected files on the server, so never on the UI thread.
+#[tauri::command]
+async fn server_interrupted(s: State<'_, AppState>) -> Res<Vec<clothing_core::update::Interrupted>> {
+    let engine = s.engine.clone();
+    preview::preview_task(move || Ok(engine.interrupted_server_updates())).await
+}
 #[tauri::command]
 fn start_sync(s: State<AppState>, request: clothing_core::sync::SyncRequest) -> Res<u64> {
     map(s.engine.start_sync(request))
@@ -481,6 +528,10 @@ async fn studio_add(s: State<'_, AppState>, files: Vec<String>, options: EncOpts
 }
 
 #[tauri::command]
+async fn studio_composite(s:State<'_,AppState>,index:usize,name:String,original:String,png:Vec<u8>,options:EncOpts)->Res<Value>{
+    json(s.engine.studio_composite(index,&name,&original,&png,&options))
+}
+#[tauri::command]
 async fn studio_replace(
     s: State<'_, AppState>,
     index: usize,
@@ -543,6 +594,24 @@ async fn stage_textures(
     options: EncOpts,
 ) -> Res<Vec<String>> {
     map(s.engine.stage_textures(&files, &options))
+}
+
+#[tauri::command]
+async fn preview_generated(
+    s: State<'_, AppState>,
+    files: Vec<std::path::PathBuf>,
+    recipe: clothing_core::texstudio::generate::Recipe,
+) -> Res<Vec<String>> {
+    map(s.engine.preview_generated(&files, &recipe))
+}
+
+#[tauri::command]
+async fn stage_generated(
+    s: State<'_, AppState>,
+    files: Vec<std::path::PathBuf>,
+    recipe: clothing_core::texstudio::generate::Recipe,
+) -> Res<Value> {
+    json(s.engine.stage_generated(&files, &recipe))
 }
 
 #[tauri::command]
@@ -641,6 +710,73 @@ async fn list_items(
     json(s.engine.list_items(&filter, offset, limit))
 }
 
+#[tauri::command]
+async fn export_resources(s: State<'_,AppState>,project:String,sources:Vec<i64>,path:String)->Res<usize>{
+ let p=map(s.engine.current())?;
+ preview::preview_task(move||{
+ if p.manifest().id!=project{return Err(clothing_core::CoreError::Invalid("Project changed".into()))}
+ clothing_core::archive::export(&p,&sources,std::path::Path::new(&path))
+ }).await
+}
+#[tauri::command]
+async fn streaming_report(s:State<'_,AppState>,project:String,source:i64,path:Option<String>)->Res<u64>{
+    map(s.engine.start_streaming(&project,source,path.map(Into::into)))
+}
+#[tauri::command]
+async fn resource_groups(s:State<'_,AppState>,source:i64)->Res<Value>{
+ let p=map(s.engine.current())?;
+ json(clothing_core::catalog::resource_groups(&map(p.conn())?,source))
+}
+#[tauri::command]
+async fn set_cover(s: State<'_, AppState>, project: String, id: i64, revision: String, file: Option<String>, clear: bool) -> Res<()> {
+    let p = map(s.engine.current())?;
+    preview::preview_task(move || {
+        if p.manifest().id != project || clear == file.is_some() {
+            return Err(clothing_core::CoreError::Invalid("Project or cover changed".into()));
+        }
+        clothing_core::preview::gallery::cover(&p, id, &revision, file.as_deref().map(std::path::Path::new))
+    }).await
+}
+#[tauri::command]
+async fn batch_thumbnails(s: State<'_, AppState>, project: String, ids: Vec<i64>, mode: String, variants: bool, out: Option<String>) -> Res<u64> {
+    map(s.engine.start_thumbnails(&project, ids, mode, variants, out.map(Into::into)))
+}
+#[tauri::command]
+async fn get_annotation(s:State<'_,AppState>,id:i64)->Res<Value>{
+ let p=map(s.engine.current())?;
+ json(clothing_core::organization::get(&map(p.conn())?,id))
+}
+#[tauri::command]
+async fn save_annotations(s:State<'_,AppState>,project:String,changes:Vec<(i64,clothing_core::organization::Annotation)>)->Res<Value>{
+ let p=map(s.engine.current())?;
+ if map(p.info())?.id!=project{return Err(ErrorDto{code:"project".into(),message:"Project changed".into()})}
+ json(clothing_core::organization::save(&map(p.conn())?,changes))
+}
+#[tauri::command]
+async fn list_outfits(s:State<'_,AppState>)->Res<Value>{
+ let p=map(s.engine.current())?;
+ json(clothing_core::outfits::list(&p))
+}
+#[tauri::command]
+async fn write_outfit(s:State<'_,AppState>,project:String,id:Option<String>,revision:i64,name:Option<String>,picks:Vec<clothing_core::outfits::Pick>)->Res<String>{
+ let p=map(s.engine.current())?;
+ let doc=map(name.map(|n|clothing_core::outfits::preview(&p,&n,&picks)).transpose())?;
+ map(clothing_core::outfits::write(&p,&project,id.as_deref(),revision,doc.as_ref()))
+}
+#[tauri::command]
+async fn export_outfit(s:State<'_,AppState>,path:String,name:String,picks:Vec<clothing_core::outfits::Pick>)->Res<()>{
+ let p=map(s.engine.current())?;
+ let doc=map(clothing_core::outfits::preview(&p,&name,&picks))?;
+ write_json_new(path,&doc)
+}
+fn write_json_new(path:String,doc:&impl Serialize)->Res<()>{
+ let target=std::path::Path::new(&path);
+ if !target.extension().is_some_and(|x|x.eq_ignore_ascii_case("json")){return map(Err(clothing_core::CoreError::Invalid("JSON only".into())))}
+ use std::io::Write;
+ let bytes=map(serde_json::to_vec_pretty(&doc).map_err(Into::into))?;
+ let mut f=map(std::fs::File::create_new(target).map_err(|e|clothing_core::CoreError::io(target,e)))?;
+ map(f.write_all(&bytes).and_then(|_|f.sync_all()).map_err(|e|clothing_core::CoreError::io(target,e)))
+}
 #[tauri::command]
 async fn get_item(s: State<'_, AppState>, id: i64) -> Res<Value> {
     json(s.engine.get_item(id))
@@ -825,7 +961,13 @@ pub fn run() {
     }
     let paths = AppPaths::default_location();
     #[cfg(debug_assertions)]
-    let paths = std::env::var_os("STAR_TEST_DATA_DIR").map(AppPaths::at).unwrap_or(paths);
+    let paths = std::env::var_os("STAR_TEST_DATA_DIR")
+        .map(AppPaths::at)
+        .unwrap_or(paths);
+    let quick=args.first().filter(|a|!a.starts_with('-')).map(std::path::PathBuf::from)
+        .and_then(|path|std::path::absolute(path).ok()).filter(|p|clothing_core::packs::supported(p));
+    let mut isolated=quick.as_ref().map(|_|tempfile::Builder::new().prefix("star-quick-").tempdir().expect("Quick preview directory"));
+    let paths=isolated.as_ref().map(|dir|AppPaths::at(dir.path().join("data"))).unwrap_or(paths);
     let _guard = init_logging(&paths);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting");
     let engine = Arc::new(Engine::new(paths));
@@ -840,6 +982,7 @@ pub fn run() {
         .manage(AppState {
             engine: engine.clone(),
             mcp: mcp_host.clone(),
+            quick:quick.clone(),
         })
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -862,6 +1005,12 @@ pub fn run() {
                 .set_activity_hook(Arc::new(move |tool: &str| {
                     let _ = h2.emit("mcp-activity", tool);
                 }));
+            if let Some(path)=quick {
+                if let Some(w)=app.get_webview_window("main"){
+                    let _=w.set_title(&format!("{} · STAR Clothing Manager",path.file_name().unwrap_or_default().to_string_lossy()));
+                }
+                return Ok(());
+            }
             mcp_host.apply_settings();
             spawn_sync_watch(app.handle().clone(), engine.clone());
             // Automatic update check shortly after start (not during startup work).
@@ -893,13 +1042,15 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            app_info,
+            app_info, quick::quick_launch, quick::quick_index,
+            gta_installation, legacy::index_game, legacy::legacy_status,
             get_settings,
             save_settings,
             recent_projects,
             forget_recent,
             open_folder,
-            sync_links,
+            server_plan, server_update, server_recover, server_interrupted,
+            safe_plan, safe_stage, sync_links,
             sync_add_link,
             sync_remove_link,
             sync_status,
@@ -919,6 +1070,9 @@ pub fn run() {
             list_jobs,
             cancel_job,
             list_items,
+            layer_store::layer_read, layer_store::layer_save, inspector::inspector_control, streaming_report,
+            batch_thumbnails, set_cover, export_resources, resource_groups, get_annotation, save_annotations,
+            list_outfits, write_outfit, export_outfit,
             get_item,
             set_item_label,
             list_textures,
@@ -937,11 +1091,18 @@ pub fn run() {
             preview::open_clothing_preview,
             preview::clothing_model_info,
             preview::clothing_model_geometry,
+            preview::freemode, preview::freemode_skeleton, preview::static_crossings,
             preview::clothing_model_textures,
             preview::clothing_thumbnail,
             preview::regenerate_thumbnails,
             preview::save_preview_png,
+            preview::marketing_read,
+            preview::marketing_save,
+            preview::marketing_export,
+            preview::ymt_compare,
+            preview::ymt_convert,
             studio_add,
+            studio_composite,
             studio_replace,
             studio_recompress,
             studio_rename,
@@ -951,6 +1112,8 @@ pub fn run() {
             studio_save,
             start_convert,
             stage_textures,
+            preview_generated,
+            stage_generated,
             plan_merge,
             plan_request,
             scan_sources,
@@ -981,16 +1144,22 @@ pub fn run() {
             mcp_client_configs,
             mcp_close_session,
             mcp_test,
-            updater::update_versions,
-            updater::update_switch,
-            updater::update_channel,
+            updater::update_versions, updater::update_switch, updater::update_channel,
             update_status,
             update_check,
             update_install,
             update_set_prefs
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(move |app,event| {
+            if matches!(event,tauri::RunEvent::Exit) {
+                if let Some(dir)=isolated.take() {
+                    let _=app.state::<AppState>().engine.close_project();
+                    drop(dir);
+                }
+            }
+        });
 }
 
 #[cfg(test)]

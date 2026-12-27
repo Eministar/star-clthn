@@ -3,6 +3,7 @@
 //! All business logic lives here. The desktop UI (Tauri) and the planned MCP
 //! server are thin adapters over [`engine::Engine`]; nothing is implemented twice.
 
+pub mod archive;
 pub mod catalog;
 pub mod db;
 pub mod engine;
@@ -14,15 +15,21 @@ pub mod inspect;
 pub mod jobs;
 pub mod locks;
 pub mod merge;
+pub mod organization;
+pub mod outfits;
 pub mod project;
+pub mod packs;
 pub mod preview;
 pub mod report;
 pub mod settings;
 pub mod shopmeta;
+pub mod streaming;
+pub mod deploy;
 pub mod sync;
 pub mod testkit;
 pub mod texstudio;
 pub mod txn;
+pub mod update;
 pub mod validate;
 pub mod variants;
 pub mod watch;

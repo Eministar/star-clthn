@@ -1,3 +1,4 @@
+import { GameTestButton } from "./GameTest";
 import { Button, Field, Slider, Spinner, Tab, TabList } from "@fluentui/react-components";
 import { Edit16Regular, Open20Regular, FullScreenMaximize20Regular } from "@fluentui/react-icons";
 import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from "react";
@@ -56,7 +57,7 @@ export function ClothingPreview({ detail, information, detached = false, focus =
   const { t } = useI18n();
   const app = useApp();
   const preferred = detail.drawables.length ? "model" : detail.variations.length ? "texture" : "info";
-  const [tab, setTab] = useState(preferred);
+  const [tab, setTab] = useState(detached && initialVariant ? "texture" : preferred);
   const [variant, setVariant] = useState(initialVariant);
   const [expanded, setExpanded] = useState(false);
   const [height, setHeight] = useState<number>();
@@ -115,6 +116,7 @@ export function ClothingPreview({ detail, information, detached = false, focus =
         })}>
         {t("nav.studio")}
       </Button>}
+      {active && <GameTestButton size="small" picks={[{ itemId: detail.item.id, variantId: active.file.id }]} />}
       {editVariants && <Button size="small" appearance="subtle" icon={<Edit16Regular />} onClick={async () => {
         try {
           if (host.current && fullscreen.element() === host.current) await fullscreen.exit();

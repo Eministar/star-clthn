@@ -150,8 +150,15 @@ fn main() {
     );
 
     if preview {
-        let engine = Engine::new(AppPaths::at(tmp.path().join("preview-data")));
+        let engine = std::sync::Arc::new(Engine::new(AppPaths::at(tmp.path().join("preview-data"))));
         engine.open_project(proj.root.to_str().unwrap()).unwrap();
+        let project_id = engine.current().unwrap().manifest().id.clone();
+        let source: i64 = conn.query_row("SELECT id FROM sources ORDER BY id LIMIT 1", [], |row| row.get(0)).unwrap();
+        let start = Instant::now();
+        let job = engine.start_streaming(&project_id, source, None).unwrap();
+        let report = engine.jobs.wait(job).unwrap();
+        let summary = report.result.expect("Streaming analysis failed");
+        println!("streaming: {} items, {} incomplete in {:.2?}", summary["items"],summary["incomplete"],start.elapsed());
         let page = engine.list_items(&ItemFilter::default(), drawables as i64 / 2, 40).unwrap();
         for mode in ["model", "texture"] {
             let start = Instant::now();

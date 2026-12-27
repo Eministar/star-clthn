@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 mod ydd_guard;
+pub mod gallery;
 
 const MAX_RESOURCE: u64 = 128 * 1024 * 1024;
 const MAX_VERTICES: usize = 500_000;
@@ -31,6 +32,9 @@ fn invalid(e: impl std::fmt::Display) -> CoreError {
 
 fn resource_bytes(path: &Path, version: u32) -> Result<Vec<u8>> {
     let bytes = fsutil::read_limited(path, MAX_RESOURCE).map_err(|e| CoreError::io(path, e))?;
+    validate_resource(bytes,version)
+}
+fn validate_resource(bytes:Vec<u8>,version:u32)->Result<Vec<u8>>{
     let header = rsc7::Rsc7Header::parse(&bytes).map_err(invalid)?;
     if header.version != version {
         return Err(invalid(format!(
@@ -115,7 +119,15 @@ pub fn data_url(png: &[u8]) -> String {
 }
 
 type Stamp = (PathBuf, u64, SystemTime);
-type CachedModel = (Stamp, u64, Arc<Vec<DrawableEntry>>);
+struct ParsedModel {
+    entries: Vec<DrawableEntry>,
+    palettes: Vec<ydd_guard::Palettes>,
+}
+impl std::ops::Deref for ParsedModel {
+    type Target = [DrawableEntry];
+    fn deref(&self) -> &Self::Target { &self.entries }
+}
+type CachedModel = (Stamp, u64, Arc<ParsedModel>);
 #[derive(Default)]
 pub(crate) struct ModelCache(Mutex<VecDeque<CachedModel>>);
 
@@ -128,20 +140,30 @@ fn stamp(path: &Path) -> Result<Stamp> {
     ))
 }
 
+pub(crate) fn indexed_model(bytes: Vec<u8>) -> Result<Vec<DrawableEntry>> {
+    parse_model(validate_resource(bytes, rsc7::VERSION_YDD)?)
+}
 pub fn read_ydd(path: &Path) -> Result<Vec<DrawableEntry>> {
     let bytes = resource_bytes(path, rsc7::VERSION_YDD)?;
-    ydd_guard::check(&bytes)?;
+    parse_model(bytes)
+}
+fn parse_model(bytes:Vec<u8>)->Result<Vec<DrawableEntry>>{
+    Ok(parse_rigged(bytes)?.entries)
+}
+fn parse_rigged(bytes: Vec<u8>) -> Result<ParsedModel> {
+    let palettes = ydd_guard::check(&bytes)?;
     let entries = std::panic::catch_unwind(|| ydd::parse_ydd(&bytes))
         .map_err(|_| invalid("Beschädigte oder unbekannte YDD-Struktur."))?
         .map_err(invalid)?;
     if entries.is_empty() {
         return Err(invalid("Das YDD enthält keine Drawables."));
     }
-    Ok(entries)
+    if palettes.len() != entries.len() { return Err(invalid("YDD palette mismatch")); }
+    Ok(ParsedModel {entries,palettes})
 }
 
 impl ModelCache {
-    fn load(&self, path: &Path) -> Result<Arc<Vec<DrawableEntry>>> {
+    fn load(&self, path: &Path) -> Result<Arc<ParsedModel>> {
         let key = stamp(path)?;
         let mut entries = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(index) = entries.iter().position(|(id, _, _)| id == &key) {
@@ -150,7 +172,7 @@ impl ModelCache {
             entries.push_front(entry);
             return Ok(model);
         }
-        let model = Arc::new(read_ydd(path)?);
+        let model = Arc::new(parse_rigged(resource_bytes(path, rsc7::VERSION_YDD)?)?);
         let weight = model
             .iter()
             .map(|entry| {
@@ -172,7 +194,7 @@ impl ModelCache {
                             .index_buffer
                             .as_ref()
                             .map_or(0, |i| i.indices.len() as u64 * 4);
-                        vb + ib + 256
+                        vb + ib + 792
                     })
                     .sum::<u64>();
                 4096 + textures + buffers
@@ -260,6 +282,9 @@ pub struct LodInfo {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Mesh {
+    // Per vertex: 4 palette-resolved u8 joint indices, 4 normalized u8 weights.
+    #[serde(skip_serializing_if="Option::is_none")]
+    skin: Option<String>,
     // Interleaved float32 little-endian: position, normal, UV0 and tangent.
     vertices: String,
     // Triangle list, uint32 little-endian.
@@ -279,6 +304,7 @@ pub struct Geometry {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MaterialMaps {
+    external_diffuse: Option<String>,
     name: String,
     diffuse: Option<String>,
     normal: Option<String>,
@@ -386,6 +412,23 @@ fn material_images(
                 .insert(name);
         }
     }
+    // Some custom shoes use a design name for the diffuse sampler. An alias
+    // is safe for preview only when both other samplers identify the same slot,
+    // a single shader is present and the selected YTD contains exactly one image.
+    let alias = (|| {
+        let [m] = materials.as_slice() else { return None };
+        let name=m.diffuse.as_deref()?;
+        if name.to_ascii_lowercase().contains("_diff_") || resolve(name,variant,d,false,false).is_some(){return None}
+        let [tex]=variant?.textures.as_slice() else{return None};
+        let key=tex.name.to_ascii_lowercase();
+        let (slot,_)=variant_pattern(&key)?;
+        let normal=m.normal.as_deref()?.to_ascii_lowercase();
+        let spec=m.specular.as_deref()?.to_ascii_lowercase();
+        let n=normal.strip_prefix(&format!("{slot}_normal_"))?;
+        let s=spec.strip_prefix(&format!("{slot}_spec_"))?;
+        if n!=s||n.is_empty()||!n.bytes().all(|b|b.is_ascii_digit()){return None}
+        Some(tex)
+    })();
     let mut fetch = |name: Option<&str>, diffuse: bool| -> Option<String> {
         let name = name.filter(|s| !s.is_empty())?;
         let key = name.to_ascii_lowercase();
@@ -403,7 +446,7 @@ fn material_images(
             && variant_pattern(&key).is_some_and(|(slot, _)| {
                 diffuse_slots.get(slot).is_some_and(|refs| refs.len() == 1)
             });
-        let result = match resolve(name, variant, d, diffuse, allow_renumbered) {
+        let result = match resolve(name, variant, d, diffuse, allow_renumbered).or_else(|| if diffuse {alias.map(Source::External)}else{None}) {
             Some(Source::External(t)) => decode_fit(t, edge),
             Some(Source::Embedded(t)) if u64::from(t.width) * u64::from(t.height) <= MAX_PIXELS => {
                 let t = TextureData::new(
@@ -441,7 +484,16 @@ fn material_images(
             let diffuse = fetch(m.diffuse.as_deref(), true);
             let normal = fetch(m.normal.as_deref(), false);
             let specular = fetch(m.specular.as_deref(), false);
+            let external_diffuse = m.diffuse.as_deref().and_then(|name| {
+                let key=name.to_ascii_lowercase();
+                let allow=variant_pattern(&key).is_some_and(|(slot,_)|diffuse_slots.get(slot).is_some_and(|refs|refs.len()==1));
+                match resolve(name,variant,d,true,allow).or_else(||alias.map(Source::External)) {
+                    Some(Source::External(t))=>Some(t.name.clone()),
+                    _=>None,
+                }
+            });
             MaterialMaps {
+                external_diffuse,
                 name: format!("{:08X}", m.shader_hash),
                 diffuse,
                 normal,
@@ -450,19 +502,57 @@ fn material_images(
             }
         })
         .collect();
+    if alias.is_some(){warnings.push("Diffuse: Slot-Vorschau über Normal- und Specular-Referenzen".into());}
     (maps, images, warnings)
 }
 
 fn geometry(d: &Drawable, level: LodLevel) -> Result<Geometry> {
+    weighted_geometry(d,level,None)
+}
+
+fn skin_stream(buffer: &ydd::VertexBuffer, vertices: &[ydd::UnifiedVertex], palette: &[u16]) -> Option<String> {
+    // Legacy ped declarations may store blend indices as Colour. The unified
+    // vertex reader only populates them for UByte4. These bytes are indices.
+    let indices = buffer.declaration.as_ref()?.components.iter()
+        .find(|c| c.semantic == ydd::VertexSemantic::BlendIndices)?;
+    if !matches!(indices.component_type, ydd::VertexComponentType::Colour | ydd::VertexComponentType::UByte4) {
+        return None;
+    }
+    let stride = usize::from(buffer.vertex_stride);
+    let offset = usize::from(indices.offset);
+    if offset + 4 > stride { return None; }
+    let mut bytes=Vec::with_capacity(vertices.len()*8);
+    for (number, v) in vertices.iter().enumerate() {
+        let start = number.checked_mul(stride)?.checked_add(offset)?;
+        let joint_ids = buffer.data.get(start..start+4)?;
+        let w=v.blend_weights;
+        let weights=[w.x,w.y,w.z,w.w];
+        let sum: f32=weights.iter().sum();
+        if !(0.98..=1.02).contains(&sum) || weights.iter().any(|&x| x<0.0) { return None; }
+        for (&idx,weight) in joint_ids.iter().zip(weights) {
+            let joint = if weight>0.0 { *palette.get(idx as usize)? } else {0};
+            if joint>=128 { return None; }
+            bytes.push(joint as u8);
+        }
+        bytes.extend(weights.map(|x|(255.0*x/sum).round() as u8));
+    }
+    Some(STANDARD.encode(bytes))
+}
+
+fn weighted_geometry(d:&Drawable,level:LodLevel,palettes:Option<&ydd_guard::Palettes>)->Result<Geometry>{
+    let ordinal = match level {
+        LodLevel::High=>0, LodLevel::Medium=>1, LodLevel::Low=>2, LodLevel::VeryLow=>3,
+    };
     let mut meshes = Vec::new();
     let mut warnings = Vec::new();
     let mut vertex_count = 0;
     let mut index_count = 0;
-    for g in d
+    for (number,g) in d
         .lod(level)
         .into_iter()
         .flat_map(|l| &l.models)
         .flat_map(|m| &m.geometries)
+        .enumerate()
     {
         let (Some(v), Some(i)) = (&g.vertex_buffer, &g.index_buffer) else {
             if warnings.is_empty() {
@@ -490,6 +580,8 @@ fn geometry(d: &Drawable, level: LodLevel) -> Result<Geometry> {
                 .iter()
                 .any(|c| c.semantic == ydd::VertexSemantic::TexCoord0)
         });
+        let skin = palettes.and_then(|table|table[ordinal].get(number))
+            .and_then(|ids|skin_stream(v,&vertices,ids));
         let mut vb = Vec::with_capacity(vertices.len() * 48);
         for x in vertices {
             let p = x.position;
@@ -505,6 +597,7 @@ fn geometry(d: &Drawable, level: LodLevel) -> Result<Geometry> {
         }
         let ib: Vec<_> = i.indices.iter().flat_map(|x| x.to_le_bytes()).collect();
         meshes.push(Mesh {
+            skin,
             vertices: STANDARD.encode(vb),
             indices: STANDARD.encode(ib),
             shader: g.shader_id,
@@ -599,6 +692,23 @@ impl Engine {
             .collect())
     }
 
+    pub fn rig_summary(&self, model_id:i64) -> Result<serde_json::Value> {
+        let geo = self.model_geometry(model_id,0,None)?;
+        let meshes = geo.meshes.iter().map(|m|{
+            let mut used = std::collections::BTreeSet::new();
+            if let Some(data) = &m.skin {
+                let bytes = STANDARD.decode(data).map_err(invalid)?;
+                for v in bytes.chunks_exact(8) {
+                    for i in 0..4 {
+                        if v[4+i] != 0 { used.insert(v[i]); }
+                    }
+                }
+            }
+            Ok(serde_json::json!({"weighted":m.skin.is_some(),"boneIndices":used,"shader":m.shader}))
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"modelId":model_id,"drawable":0,"lod":geo.lod,"meshes":meshes}))
+    }
+
     pub fn model_geometry(
         &self,
         model_id: i64,
@@ -608,7 +718,7 @@ impl Engine {
         let (path, _) = self.preview_files(model_id, None, false)?;
         let entries = self.preview_models.load(&path)?;
         let (d, level) = choose(&entries, drawable, lod)?;
-        geometry(d, level)
+        weighted_geometry(d, level, entries.palettes.get(drawable))
     }
 
     pub fn model_textures(
@@ -616,12 +726,13 @@ impl Engine {
         model_id: i64,
         drawable: usize,
         variant: Option<i64>,
+        edge: u32,
     ) -> Result<ModelTextures> {
         let (path, variant_path) = self.preview_files(model_id, variant, true)?;
         let entries = self.preview_models.load(&path)?;
         let (d, _) = choose(&entries, drawable, None)?;
         let dictionary = variant_path.as_deref().map(read_dictionary).transpose()?;
-        let (materials, decoded, warnings) = material_images(d, dictionary.as_ref(), 1024);
+        let (materials, decoded, warnings) = material_images(d, dictionary.as_ref(), edge.clamp(1, 4096));
         let images = decoded
             .into_iter()
             .map(|(name, image)| {
@@ -771,12 +882,17 @@ impl Engine {
             ));
         }
         let project = self.current()?;
-        let (model, variant) =
-            crate::catalog::thumbnail_files(&project.conn()?, item_id, variant_id)?;
+        let conn = project.conn()?;
+        if variant_id.is_none() && mode == "auto" {
+            if let Some(thumb) = gallery::custom(&conn, item_id)? {
+                return Ok(thumb);
+            }
+        }
+        let (model, variant) = crate::catalog::thumbnail_files(&conn, item_id, variant_id)?;
         let texture_path = variant.as_ref().map(|v| Path::new(&v.abs_path));
         let model_path = model.as_ref().map(|m| Path::new(&m.abs_path));
         let key = format!(
-            "4:{mode}:{:?}:{:?}",
+            "5:{mode}:{:?}:{:?}",
             model_path.and_then(|p| stamp(p).ok()),
             texture_path.and_then(|p| stamp(p).ok())
         );
@@ -787,7 +903,7 @@ impl Engine {
         let open = || -> Result<rusqlite::Connection> {
             std::fs::create_dir_all(&cache_dir).map_err(|e| CoreError::io(&cache_dir, e))?;
             let db = rusqlite::Connection::open(&db_path)?;
-            db.execute_batch("PRAGMA auto_vacuum=FULL; CREATE TABLE IF NOT EXISTS thumbs (key TEXT PRIMARY KEY, kind TEXT, png BLOB, used INTEGER); CREATE INDEX IF NOT EXISTS thumbs_used ON thumbs(used);")?;
+            db.execute_batch("PRAGMA auto_vacuum=FULL; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA wal_autocheckpoint=256; CREATE TABLE IF NOT EXISTS thumbs (key TEXT PRIMARY KEY, kind TEXT, png BLOB, used INTEGER); CREATE INDEX IF NOT EXISTS thumbs_used ON thumbs(used);")?;
             Ok(db)
         };
         let trim = |db: &rusqlite::Connection| -> Result<()> {
@@ -807,8 +923,10 @@ impl Engine {
             Ok(())
         };
         let _render = RENDER_GATE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut connection=self.thumbnail_db.lock().unwrap_or_else(|e|e.into_inner());
+        if connection.is_none(){*connection=open().ok()}
         if !regenerate {
-            if let Ok(db) = open() {
+            if let Some(db) = connection.as_ref() {
                 let found = if limit > 0 {
                     db.query_row("UPDATE thumbs SET used = unixepoch('subsec') * 1000 WHERE key = ?1 RETURNING kind, png", [&hash], |r| {
                         let kind: String = r.get(0)?;
@@ -817,7 +935,7 @@ impl Engine {
                 } else {
                     None
                 };
-                let _ = trim(&db);
+                let _ = trim(db);
                 if let Some(hit) = found {
                     return Ok(hit);
                 }
@@ -848,14 +966,14 @@ impl Engine {
             "model" => try_model(),
             _ => try_model().or_else(|_| try_texture()),
         }?;
-        if let Ok(db) = open() {
+        if let Some(db) = connection.as_ref() {
             if limit > 0 {
                 let _ = db.execute(
                     "INSERT OR REPLACE INTO thumbs VALUES (?1, ?2, ?3, unixepoch('subsec') * 1000)",
                     rusqlite::params![hash, thumbnail.kind, thumbnail.png],
                 );
             }
-            let _ = trim(&db);
+            let _ = trim(db);
         }
         Ok(thumbnail)
     }
@@ -1066,3 +1184,7 @@ mod tests {
         assert_eq!(warnings.len(), 1);
     }
 }
+
+pub mod clipping;
+pub mod freemode;
+mod scene;

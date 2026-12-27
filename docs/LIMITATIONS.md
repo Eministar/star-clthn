@@ -9,7 +9,7 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 - Erkennung von Komponenten/Props, Geschlecht, Kollektion, Drawable, Texturbuchstabe, Rasse, Cloth-Physik (YLD) aus Dateinamen und Ordnerkontext.
 - RSC7-Integritätsprüfung für YDD/YTD/YLD/YMT, YTD-Texturliste (Name, Größe, Format, Mips).
 - Fehleranalyse mit 24 Problemcodes in 5 Schweregraden, Lösungsvorschlag je Problem.
-- **Kleidung an ein Pack anhängen** (Resource Builder): Quelle (Dateien + XML- oder binäre YMT) wird ans Ende eines Addon-Packs mit binärer YMT übernommen – neue Nummern, umbenannte Dateien, YMT-Einträge (CPedVariationInfo, Komponenten und Props), Vorschau, Bestätigung, YMT-Sicherung, Rollback bei Fehlern, Rückgängig. Getestet an einer Kopie eines echten Durty-Packs (799 YDD); die geschriebene YMT wird vor dem Speichern neu eingelesen und geprüft. **Im Spiel noch nicht bestätigt** – der erste FiveM-Test steht aus.
+- **Kleidung an ein Pack anhängen** (Resource Builder): Quelle (Dateien + XML- oder binäre YMT) wird ans Ende eines Addon-Packs mit binärer oder XML-YMT übernommen – neue Nummern, umbenannte Dateien, YMT-Einträge (CPedVariationInfo, Komponenten und Props), Vorschau, Bestätigung, YMT-Sicherung, Rollback bei Fehlern, Rückgängig. Getestet an einer Kopie eines echten Durty-Packs (799 YDD); die geschriebene YMT wird vor dem Speichern neu eingelesen und geprüft. **Im Spiel noch nicht bestätigt** – der erste FiveM-Test steht aus.
 - **Texturen zu einem bestehenden Teil hinzufügen** (Resource Builder, Tab „Texturen hinzufügen“): fertige .ytd-Dateien werden als nächste Buchstaben angehängt (Komponenten und Props), Rassen-Suffix und `texId` werden vom Teil übernommen (`uni` = 0, `whi` = 1 – an 3.076 echten Texturen geprüft). Gleiche Sicherung/Rückgängig wie beim Anhängen. Im Spiel noch nicht bestätigt.
 - **Resource Builder v0.2** (technisch implementiert, im Spiel noch nicht validiert):
   - *Selektiver Import*: mehrere Quellordner, Liste aller erkannten Teile (virtualisiert) mit Auswahl je Teil und je Texturbuchstabe, Filter nach Geschlecht/Suche, unvollständige Teile werden markiert und nicht übernommen.
@@ -37,21 +37,25 @@ Diese Liste ist absichtlich ehrlich: Was hier steht, ist **nicht** fertig, auch 
 - **Live-Überwachung** (Einstellung, standardmäßig aus): Änderungen an Ressourcendateien in importierten Ordnern lösen nach 1,5 s Ruhe einen inkrementellen Re-Import mit Analyse aus; läuft gerade ein anderer Vorgang, wird gewartet. Die Überwachung verändert keine Dateien.
 - Rückgängig ist reihenfolgesicher: Eine ältere Zusammenführung lässt sich nicht zurücknehmen, solange eine neuere dieselbe YMT verändert hat.
 - Binäre YMT lesen/schreiben: alle 9 Datenblöcke echter YMTs bleiben nach Roundtrip byteidentisch.
+- XML-YMT lesen/schreiben (CodeWalker-Schreibweise, dazu die ältere mit `hash_…`-Namen): Binär → XML → binär ergibt bei echten YMTs dieselben Datenblöcke. Unbekannte Elemente führen zu einem Fehler statt zu stillem Datenverlust. XML-Ziele bleiben beim Anhängen und in der Variantenverwaltung XML. **Ob FiveM XML-YMTs im `stream`-Ordner lädt, ist nicht geprüft.** Für den Server die binäre Fassung verwenden („YMT vergleichen“ → „Als binäre YMT…“).
+- **Sicher auf Server aktualisieren** ist experimentell. Dateiebene lokal und über eine lokale SMB-Freigabe getestet, kein echter Join ohne Cache. Siehe [SERVER_UPDATE.md](SERVER_UPDATE.md).
+- YMTs vergleichen: Unterschiede je Slot und Drawable-Nummer.
 - UI: Navigation, Kleidungsliste und Texturliste virtualisiert (getestet mit 10.000 Items / 100.000 Texturen), Filter, Suche, Detailansicht, eigene Bezeichnungen, native Kontextmenüs/Dialoge, Drag-and-drop, Hell/Dunkel/Akzentfarbe, Deutsch/Englisch.
+- **Varianten-Generator** (technisch implementiert, im Spiel noch nicht bestätigt): Umfärben nach Helligkeit, optional nur Pixel nahe einer Farbe (RGB-Abstand, daher werden ähnlich helle graue Teile mitgefärbt). Aufgenähte Schriftzüge in der Textur werden ohne diese Einschränkung mitgefärbt. Logo als PNG, JPG, WEBP, TGA, BMP oder DDS ohne Drehung und ohne SVG. Eine Platzierung gilt für alle gewählten Varianten. YTDs mit mehreren Texturen brauchen genau eine mit `_diff_` im Namen. Geändert wird nur die YTD, nicht eine im YDD eingebettete Normal-Map.
+- **UV-Ansicht**: zeigt UV0 der ersten LOD für die geöffnete Textur. Nur verfügbar, wenn die Textur über ein Kleidungsstück geöffnet wurde. UVs lassen sich nicht bearbeiten.
+- **Marketing Studio**, erste Stufe: feste Ansichten mit Phong-Beleuchtung und Schlagschatten. Texturen werden mit höchstens 2048 px gerendert. Props in Outfits werden ausgelassen, weil die Position am Ped fehlt. Nicht enthalten: Freemode-Ped, freie Platzierung, HDRI, Reflexionen, Kleiderbügel, 3D-Hintergründe, Animationen, 8K, Teilen von Vorlagen als Datei und MCP-Steuerung.
 
 ## Noch nicht umgesetzt
 
 | Funktion | Status | Voraussetzung |
 |---|---|---|
-| Ebenen-Editor im Texture Studio (Logos, Schriftzüge, Namensschilder) | nicht verfügbar; Ersetzen/Komprimieren/Export gehen | – |
-| Varianten verwalten im Pack (Variante löschen/umsortieren mit YMT-Anpassung) | nicht verfügbar; Hinzufügen geht, Bearbeiten einer einzelnen YTD geht im Texture Studio | Meilenstein „Varianten“ |
 | Normal-/Specular-Maps in YDD-eingebetteten Texturen | nicht bearbeitbar (YDD-Schreiben fehlt) | YDD-Writer |
 | `pedalternatevariations.meta` | wird übernommen, wenn vorhanden, aber nicht für neue Teile ergänzt (nur für Haar-/Masken-Alternativen relevant) | Eintragsformat an echten Beispielen prüfen |
 | Sammlung pro Teil manuell wählen | im Core vorhanden (`Selection.collection`), noch nicht in der UI | – |
-| Anhängen in ein Ziel mit XML-YMT | nicht verfügbar (klare Fehlermeldung) | XML-Writer |
-| Aufteilen in *mehrere Resources*, ZIP-Export | nicht verfügbar (Splitting innerhalb einer Resource geht) | – |
-| Kleidung am Freemode-Ped | offen | Basis-Ped, Körperkomponenten, Skeleton und Prop-Anker aus lokalen Spielarchiven |
-| MCP-Server, Git/GitHub | nicht verfügbar (eigene Seite) | Meilenstein 5 |
+| Aufteilen in *mehrere Resources* | nicht verfügbar (Splitting innerhalb einer Resource und ZIP-Export gehen) | – |
+| Freemode-Ped | Kopf, Haare, Torso, Beine und Füße aus lokalem GTA V Legacy mit prozeduralen Posen vorhanden. Hauttönung, Prop-Anker und echte YCD-Animationen fehlen | Prop-Anker- und YCD-Leser |
+| Git/LFS, Plugins | nicht verfügbar | – |
+| YDD schreiben, YLD-Inhalt lesen | nicht verfügbar | Roundtrip-Tests mit echten Dateien |
 | Wiederaufnahme unterbrochener Jobs | teilweise: Re-Import überspringt bereits verarbeitete Dateien automatisch | – |
 
 ## Fachliche Unsicherheiten
@@ -93,3 +97,7 @@ npm run test:preview
 ```
 - **BC7** wird vom Spiel geladen (414 BC7-Texturen im Test-Pack laufen auf einem Live-Server). Ob BC5 für Kleidungs-Diffuse sinnvoll ist, hängt vom Shader ab – das Profil wählt BC5 nie automatisch.
 - Die Analyse prüft Kompression nur anhand der Formate (z. B. unkomprimiert, fehlende Mips). Ob eine Normal-Map mit falschem Format gespeichert ist, kann erst mit Shader-Informationen aus der YDD sicher erkannt werden.
+
+## v0.3.0-rc.1
+
+Der GTA-Pfadtest bestätigt keine Lesbarkeit der RPF-Archive. Basiskörper, Prop-Anker, Skelette, Animationen und geometrische Clipping-Prüfung fehlen. Der Editor rastert bis 4096 Pixel und zeigt ausschließlich zugeordnete externe Diffuse-Texturen live. Entwürfe sind lokal an das unveränderte Original gebunden. Die neuen Resource-, Git-, Inspector- und Sync-Workflows sowie der Lasttest mit 250.000 Texturen stehen aus. Siehe [Outfit Studio](OUTFIT_STUDIO.md).

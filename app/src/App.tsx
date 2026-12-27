@@ -1,4 +1,4 @@
-import { ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, ReactElement, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog, DialogSurface, DialogTitle, Spinner,
   FluentProvider,
@@ -17,9 +17,11 @@ import {
   Folder24Regular,
   Home24Regular,
   ImageMultiple24Regular,
+  Megaphone24Regular,
   Navigation24Regular,
   PanelLeft20Regular,
   PaintBrush24Regular,
+  PeopleCommunity24Regular,
   PlugConnected24Regular,
   Settings24Regular,
   ShieldError24Regular,
@@ -28,16 +30,21 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { I18nContext, Key, makeT, resolveLang, useI18n } from "./i18n";
 import { buildTheme } from "./theme";
+import { QuickPreview, launchPreview } from "./components/QuickPreview";
 import { isMac } from "./platform";
 import { macStyleHooks } from "./mac/theme";
 import { installMenuBar } from "./mac/menu";
 import { ToolbarSlot } from "./components/common";
 import { AppStateProvider, Notify, PageId, useApp } from "./state";
 import { JobsBar } from "./components/JobsBar";
+import { useCommunity } from "./components/Community";
 import { useUpdateNotifications } from "./components/UpdatePanel";
+import { ServerUpdate } from "./components/ServerUpdate";
 import { useSyncNotifications } from "./components/SyncPanel";
 import { HomePage, useBrowseProject } from "./pages/Home";
 import { ProjectsPage } from "./pages/Projects";
+import { Commands } from "./components/Commands";
+import { OutfitPage } from "./pages/Outfits";
 import { ClothingPage } from "./pages/Clothing";
 import { TexturesPage } from "./pages/Textures";
 import { ValidationPage } from "./pages/Validation";
@@ -50,12 +57,16 @@ import { fixResultText } from "./pages/Fixes";
 import { variantResultText } from "./pages/Variants";
 import { JobInfo } from "./api";
 
+const MarketingPage = lazy(() => import("./pages/Marketing").then((m) => ({ default: m.MarketingPage })));
+
 const NAV: { id: PageId; key: Key; icon: ReactElement; footer?: boolean }[] = [
   { id: "home", key: "nav.home", icon: <Home24Regular /> },
   { id: "projects", key: "nav.projects", icon: <Folder24Regular /> },
   { id: "clothing", key: "nav.clothing", icon: <ClothesHanger24Regular /> },
   { id: "textures", key: "nav.textures", icon: <ImageMultiple24Regular /> },
   { id: "studio", key: "nav.studio", icon: <PaintBrush24Regular /> },
+  { id: "outfits", key: "nav.outfits", icon: <ClothesHanger24Regular /> },
+  { id: "marketing", key: "nav.marketing", icon: <Megaphone24Regular /> },
   { id: "preview", key: "nav.preview", icon: <Cube24Regular /> },
   { id: "validation", key: "nav.validation", icon: <ShieldError24Regular /> },
   { id: "builder", key: "nav.builder", icon: <BoxMultiple24Regular /> },
@@ -125,9 +136,10 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
 
   // Job completion toasts
   useEffect(() => {
-    if (!lastJob) return;
+    // The server update reports in its own dialog.
+    if (!lastJob || lastJob.kind.startsWith("server-")) return;
     const title =
-      lastJob.kind === "import"
+      lastJob.kind === "streaming" ? "Streaming" : lastJob.kind === "thumbnails" ? "PNG" : lastJob.kind === "import"
         ? t("jobs.import")
         : lastJob.kind === "merge"
           ? t("jobs.merge")
@@ -164,7 +176,13 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
       if ((lastJob.kind === "variants" || lastJob.kind === "change") && lastJob.result) body = variantResultText(t, lastJob.result);
       app.notify("success", t("jobs.completed", { title }), body);
     } else if (lastJob.status === "failed") {
-      app.notify("error", t("jobs.failed", { title }), lastJob.error ?? undefined);
+      const conflict = lastJob.kind === "thumbnails" && lastJob.error?.match(/(\d+)\/(\d+) PNG · (\d+) PNG already exist$/);
+      if (conflict) {
+        const [, done, total, skipped] = conflict;
+        app.notify("warning", "PNG", lang === "de"
+          ? `${done} von ${total} erstellt. ${skipped} vorhandene Dateien übersprungen.`
+          : `${done} of ${total} created. Skipped ${skipped} existing files.`);
+      } else app.notify("error", t("jobs.failed", { title }), lastJob.error ?? undefined);
     } else if (lastJob.status === "cancelled") {
       app.notify("info", t("jobs.cancelled", { title }));
     }
@@ -174,7 +192,7 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
   return (
     <I18nContext.Provider value={{ t, lang }}>
       <FluentProvider theme={theme} customStyleHooks_unstable={isMac ? macStyleHooks : undefined} style={{ background: "transparent", height: "100%" }}>
-        {preview ? <DetachedClothingPreview key={hash} projectId={preview[1]} itemId={Number(preview[2])} /> : <Shell />}
+        {app.appInfo?.quickPath ? <QuickPreview path={app.appInfo.quickPath}/> : preview ? <DetachedClothingPreview key={hash} projectId={preview[1]} itemId={Number(preview[2])} /> : <Shell />}
         <Toaster toasterId={toasterId} position={isMac ? "top-end" : "bottom-end"} />
       </FluentProvider>
     </I18nContext.Provider>
@@ -186,6 +204,14 @@ function Shell() {
   const { t, lang } = useI18n();
   useUpdateNotifications();
   useSyncNotifications();
+  const { discord } = useCommunity();
+  // One quiet hint on the very first start, never again.
+  useEffect(() => {
+    if (localStorage.getItem("star.communityHint")) return;
+    localStorage.setItem("star.communityHint", "1");
+    app.notify("info", t("community.title"), t("community.welcome"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [collapsed, setCollapsed] = useState(() => !isMac && window.innerWidth < 1000);
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
   useMenuBar(() => setCollapsed((c) => !c));
@@ -200,6 +226,10 @@ function Shell() {
       else if (p.type === "leave") setDragging(false);
       else if (p.type === "drop") {
         setDragging(false);
+        if (p.paths.length===1 && (!app.project || /\.(zip|ytd|ydd|yld)$/i.test(p.paths[0]))) {
+          void launchPreview(p.paths[0]).catch(e=>app.notify("error",String(e)));
+          return;
+        }
         if (!app.project) {
           app.notify("warning", t("common.noProject"), t("common.noProjectHint"));
           return;
@@ -247,6 +277,8 @@ function Shell() {
       className={"shell" + (dragging && app.project ? " dropzone-active" : "")}
       data-drop-hint={t("home.dropHint")}
     >
+      <Commands pages={NAV} />
+      <ServerUpdate recovery />
       {!(isMac && collapsed) && <nav className="nav" style={{ width: isMac ? 220 : collapsed ? 48 : 280 }} aria-label="Navigation">
         {isMac ? (
           <div className="mac-titlebar" data-tauri-drag-region />
@@ -265,6 +297,10 @@ function Shell() {
           <Folder24Regular />
           {!collapsed && <span><small>{t("home.current")}</small><strong>{app.project.name}</strong></span>}
         </button>}
+        <button className="nav-item" onClick={discord} title="Discord" aria-label="STAR Community · Discord">
+          <PeopleCommunity24Regular />
+          {!collapsed && <span>Discord</span>}
+        </button>
         {NAV.filter((n) => n.footer).map(renderItem)}
       </nav>}
       <main className="content">
@@ -338,6 +374,9 @@ function PageView({ page }: { page: PageId }) {
       return <SettingsPage key="settings" />;
     case "studio":
       return <StudioPage key="studio" />;
+    case "outfits": return <OutfitPage />;
+    case "marketing":
+      return <Suspense fallback={<Spinner />}><MarketingPage /></Suspense>;
     case "preview":
       return <ClothingPage key="preview" previews />;
     case "builder":

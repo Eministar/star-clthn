@@ -235,7 +235,7 @@ pub fn rel_key(rel: &str) -> String {
     rel.replace('/', "\\").to_lowercase()
 }
 
-fn ignored(name: &str) -> bool {
+pub(crate) fn ignored(name: &str) -> bool {
     let n = name.to_lowercase();
     n.starts_with(".star-")
         || n.starts_with("._")
@@ -794,7 +794,7 @@ fn read_lock(remote: &Path) -> Option<LockInfo> {
     Some(info)
 }
 
-struct DriveLock(PathBuf);
+pub(crate) struct DriveLock(PathBuf);
 
 impl Drop for DriveLock {
     fn drop(&mut self) {
@@ -802,7 +802,7 @@ impl Drop for DriveLock {
     }
 }
 
-fn lock_drive(remote: &Path) -> Result<DriveLock> {
+pub(crate) fn lock_drive(remote: &Path) -> Result<DriveLock> {
     if let Some(other) = read_lock(remote) {
         return Err(CoreError::Invalid(format!(
             "Das Netzlaufwerk wird gerade von {} aktualisiert. Bitte gleich erneut versuchen.",
@@ -879,6 +879,7 @@ pub fn apply(
 ) -> Result<SyncOutcome> {
     let link = find(project_root, &req.link_id)?;
     let (lroot, rroot) = (PathBuf::from(&link.local), PathBuf::from(&link.remote));
+    let _safe = crate::deploy::check_busy(&rroot).map_err(CoreError::Invalid)?;
     let _drive_lock = match req.direction {
         Direction::Push => Some(lock_drive(&rroot)?),
         Direction::Pull => {
@@ -1145,6 +1146,25 @@ mod tests {
         assert_eq!(action(&st(&e), "fxmanifest.lua"), SyncAction::DeleteRemote);
         run(&e, Direction::Push, &[]).unwrap();
         assert!(!e.remote.join("fxmanifest.lua").exists());
+    }
+
+    #[test]
+    fn push_and_undo_preserve_both_stream_cache_links() {
+        let e = env();
+        let live = e.remote.join("feet.ytd");
+        let source = e.local.join("feet.ytd");
+        write(&source, "old");
+        run(&e, Direction::Push, &[]).unwrap();
+        let old = e.project.join("cache-old");
+        fs::hard_link(&live, &old).unwrap();
+        write(&source, "new texture");
+        let result=run(&e, Direction::Push, &[]).unwrap();
+        assert_eq!(fs::read(&old).unwrap(), b"old");
+        let new = e.project.join("cache-new");
+        fs::hard_link(&live, &new).unwrap();
+        assert!(txn::undo(Path::new(&result.change.backup_dir)).unwrap().skipped.is_empty());
+        assert_eq!(fs::read(&new).unwrap(), b"new texture");
+        assert_eq!(fs::read(&live).unwrap(), b"old");
     }
 
     #[test]

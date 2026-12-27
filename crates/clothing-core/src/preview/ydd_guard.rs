@@ -11,7 +11,10 @@ fn malformed() -> CoreError {
     )
 }
 
-pub(super) fn check(bytes: &[u8]) -> Result<()> {
+pub(super) type Palettes = [Vec<Vec<u16>>;4];
+
+pub(super) fn check(bytes: &[u8]) -> Result<Vec<Palettes>> {
+    let mut palettes = Vec::new();
     let (system, graphics) = prepare_rsc7(bytes).map_err(|e| CoreError::Invalid(e.to_string()))?;
     let reader = ResReader {
         system: &system,
@@ -57,7 +60,8 @@ pub(super) fn check(bytes: &[u8]) -> Result<()> {
             u64_le(drawable, 0x60),
             u64_le(drawable, 0x68),
         ];
-        for address in levels {
+        let mut per_lod: Palettes = Default::default();
+        for (address, lod) in levels.into_iter().zip(&mut per_lod) {
             let Some(list) = reader.read_pointer_list_header(address) else {
                 continue;
             };
@@ -70,6 +74,15 @@ pub(super) fn check(bytes: &[u8]) -> Result<()> {
                 let model = reader.resolve(model, 0x30).ok_or_else(malformed)?;
                 for geo in pointers(&reader, u64_le(model, 0x08), u16_le(model, 0x10), 512)? {
                     let geo = reader.resolve(geo, 0x98).ok_or_else(malformed)?;
+                    // Preserve palette order alongside the parser's non-null meshes.
+                    let count = usize::from(u16_le(geo, 0x72));
+                    let palette = if (1..=256).contains(&count) {
+                        reader.resolve(u64_le(geo, 0x68), 2*count)
+                            .map(|ids|ids.chunks_exact(2).map(|p|u16_le(p,0)).collect::<Vec<_>>())
+                            .unwrap_or_default()
+                    } else { Vec::new() };
+                    charge((palette.len() * 2 + 24) as u64)?;
+                    lod.push(palette);
                     let mut vertices = u64::from(u16_le(geo, 0x60)) * u64::from(u16_le(geo, 0x70));
                     if let Some(vb) = reader.resolve(u64_le(geo, 0x18), 0x80) {
                         let legacy = u64::from(u32_le(vb, 0x18)) * u64::from(u16_le(vb, 0x08));
@@ -89,8 +102,9 @@ pub(super) fn check(bytes: &[u8]) -> Result<()> {
                 }
             }
         }
+        palettes.push(per_lod);
     }
-    Ok(())
+    Ok(palettes)
 }
 
 fn pointers<'a>(

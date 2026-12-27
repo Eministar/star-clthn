@@ -304,6 +304,12 @@ fn read_tools_and_preview_image() {
         .to_string();
     let y = fx.ok("read_ymt", json!({ "path": ymt }));
     assert_eq!(y["componentCount"], json!(1));
+    let xml = format!("{ymt}.xml");
+    fx.ok("convert_ymt", json!({ "path": ymt, "outputPath": xml }));
+    fx.fails("convert_ymt", json!({ "path": ymt, "outputPath": xml }));
+    let c = fx.ok("compare_ymt", json!({ "left": ymt, "right": xml }));
+    assert_eq!(c["differences"], json!(0), "{c}");
+    std::fs::remove_file(&xml).unwrap();
     let v = fx.ok("validate_ymt", json!({ "path": ymt }));
     assert_eq!(v["problems"], json!([]), "{v}");
     fx.ok("get_errors", json!({ "severity": 3 }));
@@ -351,6 +357,7 @@ fn clothing_preview_tools_return_png_content() {
         }
     };
     assert_images("render_texture_variation", json!({ "itemId": item, "variantFileId": id, "maxEdge": 64 }), 1);
+    assert_images("render_outfit",json!({"picks":[{"itemId":item,"variantId":id}]}),1);
     assert_images("get_model_preview", json!({ "itemId": item, "view": "back", "maxEdge": 64 }), 1);
     assert_images("get_clothing_thumbnail", json!({ "itemId": item, "mode": "model" }), 1);
     assert_images("compare_texture_variations", json!({ "leftFileId": id, "rightFileId": tex["rows"][1]["fileId"], "channel": "alpha" }), 2);
@@ -411,6 +418,26 @@ fn variant_plan_confirmation_and_undo() {
             json!({ "planId": pid, "confirmationToken": tok })
         )
         .contains("unbekannt"));
+
+    // generated colours are appended, replacing changes an existing index
+    let blue = json!([{ "name": "Blau", "hex": "#0000c8" }]);
+    let p = fx.ok(
+        "preview_generated_variants",
+        json!({ "itemId": fx.item_id(), "letters": ["a", "b"], "colors": blue }),
+    );
+    assert_eq!(p["destructive"], json!(false), "{p}");
+    assert_eq!(p["executable"], json!(true), "{p}");
+    let p = fx.ok(
+        "preview_generated_variants",
+        json!({ "itemId": fx.item_id(), "letters": ["a"], "colors": blue, "replace": true }),
+    );
+    assert_eq!(p["destructive"], json!(true), "{p}");
+    assert!(fx
+        .fails(
+            "preview_generated_variants",
+            json!({ "itemId": fx.item_id(), "letters": ["z"], "colors": blue })
+        )
+        .contains("Variante z"));
 
     // destructive: delete a variant needs full access
     let p = fx.ok(
@@ -758,4 +785,33 @@ fn http_transport() {
     )
     .is_err());
     let _ = SlotKind::Component;
+}
+
+#[test]
+fn outfit_requires_confirmed_plan() {
+    let fx = fixture(McpPermission::Edit);
+    fx.open_with_pack();
+    let item = fx.item_id();
+    let detail = fx.server.engine.get_item(item).unwrap();
+    let variant = detail.variations[0].file.id;
+    let plan = fx.ok("preview_outfit", json!({"name":"Uniform","picks":[{"itemId":item,"variantId":variant}]}));
+    assert_eq!(fx.ok("list_outfits",json!({}))["outfits"], json!([]));
+    let args=json!({"planId":plan["planId"],"confirmationToken":plan["confirmationToken"]});
+    fx.ok("create_outfit",args.clone());
+    assert_eq!(fx.call("create_outfit",args)["isError"],json!(true));
+    assert_eq!(fx.ok("list_outfits",json!({}))["outfits"][0]["document"]["name"],"Uniform");
+}
+
+#[test]
+fn annotation_round_trip_rejects_stale_revision() {
+    let fx = fixture(McpPermission::Edit);
+    fx.open_with_pack();
+    let item = fx.item_id();
+    let mut doc = fx.ok("get_clothing",json!({"itemId":item}))["annotation"].clone();
+    doc["favorite"] = json!(true);
+    doc["tags"] = json!(["FIB"]);
+    let args = json!({"itemId":item,"annotation":doc});
+    fx.ok("annotate_clothing",args.clone());
+    assert_eq!(fx.call("annotate_clothing",args)["isError"],json!(true));
+    assert_eq!(fx.ok("get_clothing",json!({"itemId":item}))["annotation"]["tags"],json!(["FIB"]));
 }

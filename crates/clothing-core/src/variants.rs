@@ -173,9 +173,7 @@ fn load(t: &VariantTarget) -> Result<Loaded> {
     })?;
     let bytes = std::fs::read(ymt_path).map_err(|e| CoreError::io(ymt_path, e))?;
     let ymt = PedVariationInfo::parse(&bytes).map_err(|e| {
-        CoreError::Invalid(format!(
-            "{name}: YMT kann nicht bearbeitet werden ({e}). Unterstützt werden binäre YMTs."
-        ))
+        CoreError::Invalid(format!("{name}: YMT kann nicht bearbeitet werden ({e})."))
     })?;
     let slot = Slot {
         kind: t.kind,

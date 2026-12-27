@@ -43,9 +43,8 @@ pub struct YmtDetails {
     pub prop_count: usize,
 }
 
-/// Contents of a YMT (binary, or CodeWalker XML for the read-only summary).
+/// Contents of a YMT (binary or XML).
 pub fn ymt_details(path: &Path, only_slot: Option<&str>) -> Result<YmtDetails> {
-    let bytes = std::fs::read(path).map_err(|e| CoreError::io(path, e))?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let parsed = parse_ymt_name(name);
     let want = |kind: SlotKind, i: u8| {
@@ -54,106 +53,69 @@ pub fn ymt_details(path: &Path, only_slot: Option<&str>) -> Result<YmtDetails> {
             .unwrap_or(true)
     };
     let mut slots = Vec::new();
-    let (format, dlc) = match PedVariationInfo::parse(&bytes) {
-        Ok(y) => {
-            for cid in 0..12u8 {
-                let n = y.drawable_count(cid);
-                if n == 0 || !want(SlotKind::Component, cid) {
-                    continue;
-                }
-                let drawables = (0..n)
-                    .filter_map(|i| y.drawable(cid, i).map(|d| (i, d)))
-                    .map(|(i, d)| YmtDrawable {
-                        index: i,
-                        textures: d
-                            .textures
-                            .iter()
-                            .map(|t| {
-                                naming::TEXTURE_RACES
-                                    .get(t[0] as usize)
-                                    .unwrap_or(&"?")
-                                    .to_string()
-                            })
-                            .collect(),
-                        prop_mask: Some(d.prop_mask()),
-                        owns_cloth: Some(d.owns_cloth()),
-                    })
-                    .collect();
-                slots.push(YmtSlot {
-                    kind: SlotKind::Component,
-                    slot_index: cid,
-                    code: Slot {
-                        kind: SlotKind::Component,
-                        index: cid,
-                    }
-                    .code()
-                    .into(),
-                    drawables,
-                });
-            }
-            for aid in 0..13u8 {
-                let n = y.prop_count(aid);
-                if n == 0 || !want(SlotKind::Prop, aid) {
-                    continue;
-                }
-                let drawables = (0..n)
-                    .map(|i| YmtDrawable {
-                        index: i,
-                        textures: vec!["-".into(); y.prop_texture_count(aid, i).unwrap_or(0)],
-                        prop_mask: None,
-                        owns_cloth: None,
-                    })
-                    .collect();
-                slots.push(YmtSlot {
-                    kind: SlotKind::Prop,
-                    slot_index: aid,
-                    code: Slot {
-                        kind: SlotKind::Prop,
-                        index: aid,
-                    }
-                    .code()
-                    .into(),
-                    drawables,
-                });
-            }
-            ("binary".to_string(), y.dlc_name().to_string())
+    let y = read_ymt(path)?;
+    for cid in 0..12u8 {
+        let n = y.drawable_count(cid);
+        if n == 0 || !want(SlotKind::Component, cid) {
+            continue;
         }
-        Err(e) => {
-            let text = std::str::from_utf8(&bytes)
-                .map_err(|_| CoreError::Invalid(format!("{name}: YMT nicht lesbar ({e})")))?;
-            let list = gta_formats::ymt::parse_xml_drawables(text)
-                .ok_or_else(|| CoreError::Invalid(format!("{name}: YMT nicht lesbar ({e})")))?;
-            let mut by: std::collections::BTreeMap<u8, Vec<YmtDrawable>> = Default::default();
-            for d in list
-                .into_iter()
-                .filter(|d| want(SlotKind::Component, d.component))
-            {
-                by.entry(d.component).or_default().push(YmtDrawable {
-                    index: d.index,
-                    textures: vec!["?".into(); d.textures],
-                    prop_mask: Some(d.prop_mask),
-                    owns_cloth: Some(d.owns_cloth),
-                });
+        let drawables = (0..n)
+            .filter_map(|i| y.drawable(cid, i).map(|d| (i, d)))
+            .map(|(i, d)| YmtDrawable {
+                index: i,
+                textures: d
+                    .textures
+                    .iter()
+                    .map(|t| {
+                        naming::TEXTURE_RACES
+                            .get(t[0] as usize)
+                            .unwrap_or(&"?")
+                            .to_string()
+                    })
+                    .collect(),
+                prop_mask: Some(d.prop_mask()),
+                owns_cloth: Some(d.owns_cloth()),
+            })
+            .collect();
+        slots.push(YmtSlot {
+            kind: SlotKind::Component,
+            slot_index: cid,
+            code: Slot {
+                kind: SlotKind::Component,
+                index: cid,
             }
-            for (cid, drawables) in by {
-                slots.push(YmtSlot {
-                    kind: SlotKind::Component,
-                    slot_index: cid,
-                    code: Slot {
-                        kind: SlotKind::Component,
-                        index: cid,
-                    }
-                    .code()
-                    .into(),
-                    drawables,
-                });
-            }
-            (
-                "xml".to_string(),
-                parsed.as_ref().map(|p| p.2.clone()).unwrap_or_default(),
-            )
+            .code()
+            .into(),
+            drawables,
+        });
+    }
+    for aid in 0..13u8 {
+        let n = y.prop_count(aid);
+        if n == 0 || !want(SlotKind::Prop, aid) {
+            continue;
         }
-    };
+        let drawables = (0..n)
+            .map(|i| YmtDrawable {
+                index: i,
+                textures: vec!["-".into(); y.prop_texture_count(aid, i).unwrap_or(0)],
+                prop_mask: None,
+                owns_cloth: None,
+            })
+            .collect();
+        slots.push(YmtSlot {
+            kind: SlotKind::Prop,
+            slot_index: aid,
+            code: Slot {
+                kind: SlotKind::Prop,
+                index: aid,
+            }
+            .code()
+            .into(),
+            drawables,
+        });
+    }
+    let format = format_name(&y).to_string();
+    let dlc = y.dlc_name().to_string();
     let component_count = slots
         .iter()
         .filter(|s| s.kind == SlotKind::Component)
@@ -177,6 +139,127 @@ pub fn ymt_details(path: &Path, only_slot: Option<&str>) -> Result<YmtDetails> {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct YmtField {
+    pub name: String,
+    pub left: Option<String>,
+    pub right: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct YmtEntry {
+    /// Slot code; empty for the general values of the file.
+    pub code: String,
+    pub index: usize,
+    /// "changed", "left" (only in the left file) or "right".
+    pub status: &'static str,
+    /// Different values; empty unless `status` is "changed".
+    pub fields: Vec<YmtField>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YmtComparison {
+    pub left_format: &'static str,
+    pub right_format: &'static str,
+    pub identical: usize,
+    pub entries: Vec<YmtEntry>,
+}
+
+fn read_ymt(path: &Path) -> Result<PedVariationInfo> {
+    let bytes = std::fs::read(path).map_err(|e| CoreError::io(path, e))?;
+    PedVariationInfo::parse(&bytes)
+        .map_err(|e| CoreError::Invalid(format!("{}: YMT nicht lesbar ({e})", path.display())))
+}
+
+fn format_name(y: &PedVariationInfo) -> &'static str {
+    if y.xml {
+        "xml"
+    } else {
+        "binary"
+    }
+}
+
+/// Differences between two YMTs, matched by slot and drawable number.
+pub fn ymt_compare(left: &Path, right: &Path) -> Result<YmtComparison> {
+    let (l, r) = (read_ymt(left)?, read_ymt(right)?);
+    let (lv, rv) = (l.values(), r.values());
+    let mut out = YmtComparison {
+        left_format: format_name(&l),
+        right_format: format_name(&r),
+        identical: 0,
+        entries: Vec::new(),
+    };
+    let keys: std::collections::BTreeSet<_> = lv.keys().chain(rv.keys()).collect();
+    for key @ &(group, slot, index) in keys {
+        let (status, fields) = match (lv.get(key), rv.get(key)) {
+            (Some(a), Some(b)) if a == b => {
+                out.identical += 1;
+                continue;
+            }
+            (Some(a), Some(b)) => {
+                let names: std::collections::BTreeSet<_> = a.keys().chain(b.keys()).collect();
+                let fields = names
+                    .into_iter()
+                    .filter(|n| a.get(*n) != b.get(*n))
+                    .map(|n| YmtField {
+                        name: n.to_string(),
+                        left: a.get(n).cloned(),
+                        right: b.get(n).cloned(),
+                    })
+                    .collect();
+                ("changed", fields)
+            }
+            (Some(_), None) => ("left", Vec::new()),
+            _ => ("right", Vec::new()),
+        };
+        // Slot numbers come from the file, `Slot::code` only knows the valid ones.
+        let code = match (group, slot) {
+            (0, _) => String::new(),
+            (1, 0..=11) => Slot {
+                kind: SlotKind::Component,
+                index: slot,
+            }
+            .code()
+            .into(),
+            (2, 0..=12) => Slot {
+                kind: SlotKind::Prop,
+                index: slot,
+            }
+            .code()
+            .into(),
+            _ => format!("#{slot}"),
+        };
+        out.entries.push(YmtEntry {
+            code,
+            index,
+            status,
+            fields,
+        });
+    }
+    Ok(out)
+}
+
+/// Save a binary YMT as XML or an XML YMT as binary. Writes a new file only.
+pub fn ymt_convert(path: &Path, out: &Path) -> Result<&'static str> {
+    let mut y = read_ymt(path)?;
+    if out.exists() {
+        return Err(CoreError::Invalid(format!(
+            "{} existiert bereits – es wird nichts überschrieben.",
+            out.display()
+        )));
+    }
+    y.xml = !y.xml;
+    let failed = |e: String| CoreError::Invalid(format!("Umwandlung fehlgeschlagen: {e}"));
+    let bytes = y.to_bytes().map_err(|e| failed(e.to_string()))?;
+    let again = PedVariationInfo::parse(&bytes).map_err(|e| failed(e.to_string()))?;
+    if again.to_xml() != y.to_xml() {
+        return Err(failed("Selbsttest: Inhalt weicht ab".into()));
+    }
+    crate::fsutil::write_atomic(out, &bytes)?;
+    Ok(format_name(&y))
+}
+
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TexturePreview {
     pub png: Vec<u8>,
@@ -194,7 +277,13 @@ pub fn texture_preview(path: &Path, index: usize, max_edge: u32) -> Result<Textu
     texture_view(path, index, 0, "rgba", Some(max_edge))
 }
 
-pub fn texture_view(path: &Path, index: usize, mip: u8, channel: &str, max_edge: Option<u32>) -> Result<TexturePreview> {
+pub fn texture_view(
+    path: &Path,
+    index: usize,
+    mip: u8,
+    channel: &str,
+    max_edge: Option<u32>,
+) -> Result<TexturePreview> {
     let dict = crate::preview::read_dictionary(path)?;
     let t = dict.textures.get(index).ok_or_else(|| {
         CoreError::NotFound(format!(
@@ -209,7 +298,11 @@ pub fn texture_view(path: &Path, index: usize, mip: u8, channel: &str, max_edge:
         "green" => Some(1),
         "blue" => Some(2),
         "alpha" => Some(3),
-        _ => return Err(CoreError::Invalid(format!("Unbekannter Farbkanal: {channel}"))),
+        _ => {
+            return Err(CoreError::Invalid(format!(
+                "Unbekannter Farbkanal: {channel}"
+            )))
+        }
     };
     if let Some(component) = component {
         for pixel in img.pixels_mut() {
@@ -347,5 +440,49 @@ mod tests {
         assert_eq!(r.prop_count, 1);
         assert_eq!(r.slots[0].drawables[0].textures, vec!["uni", "whi"]);
         assert_eq!(ymt_details(&p, Some("p_head")).unwrap().slots.len(), 1);
+    }
+
+    #[test]
+    fn ymt_compare_and_convert() {
+        let d = tempfile::tempdir().unwrap();
+        let mut y = PedVariationInfo::new_empty("mp_f_x").unwrap();
+        y.add_drawable(11, &[0, 1], 1, false).unwrap();
+        y.add_drawable(4, &[0], 1, false).unwrap();
+        y.add_prop(0, 3).unwrap();
+        let (a, b, x) = (
+            d.path().join("a.ymt"),
+            d.path().join("b.ymt"),
+            d.path().join("a.ymt.xml"),
+        );
+        std::fs::write(&a, y.to_bytes().unwrap()).unwrap();
+        assert_eq!(ymt_convert(&a, &x).unwrap(), "xml");
+        assert!(ymt_convert(&a, &x).is_err(), "must not overwrite");
+        let r = ymt_compare(&a, &x).unwrap();
+        assert_eq!((r.left_format, r.right_format), ("binary", "xml"));
+        assert_eq!((r.identical, r.entries.len()), (4, 0));
+
+        y.add_textures(11, 0, &[0]).unwrap();
+        y.add_drawable(4, &[0], 1, false).unwrap();
+        std::fs::write(&b, y.to_bytes().unwrap()).unwrap();
+        let r = ymt_compare(&x, &b).unwrap();
+        let brief: Vec<_> = r
+            .entries
+            .iter()
+            .map(|e| (e.code.as_str(), e.index, e.status))
+            .collect();
+        assert_eq!(brief, [("lowr", 1, "right"), ("jbib", 0, "changed")]);
+        let tex = r.entries[1]
+            .fields
+            .iter()
+            .find(|f| f.name == "aTexData")
+            .unwrap();
+        assert_eq!(
+            (tex.left.as_deref(), tex.right.as_deref()),
+            (Some("uni, whi"), Some("uni, whi, uni"))
+        );
+
+        let back = d.path().join("back.ymt");
+        assert_eq!(ymt_convert(&x, &back).unwrap(), "binary");
+        assert!(std::fs::read(&back).unwrap() == std::fs::read(&a).unwrap());
     }
 }

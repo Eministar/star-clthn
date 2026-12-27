@@ -29,6 +29,9 @@ pub struct ToolDef {
 }
 
 pub enum PlanPayload {
+    SafeSync(String,String,String,bool),
+    Inspector(Value),
+    Outfit(String,clothing_core::outfits::Outfit),
     Fix(Box<FixPlan>),
     Variants {
         plan: Box<VariantPlan>,
@@ -285,6 +288,19 @@ fn plan_reply(
 fn apply_payload(ctx: &CallCtx, p: crate::StoredPlan, a: &Value) -> R {
     let e = &ctx.server.engine;
     let id = match p.payload {
+        PlanPayload::SafeSync(root,id,digest,probe)=>{
+            let project=e.current().map_err(err)?;
+            if root!=project.root.display().to_string(){return Err("Projekt gewechselt".into())}
+            let link=clothing_core::sync::find(&project.root,&id).map_err(err)?;
+            if probe{return ok(json!({"hardlinks":clothing_core::deploy::probe_link(&link)?}))}
+            return ok(clothing_core::deploy::stage(&link,&[],&digest,&clothing_core::jobs::JobCtx::detached())?)
+        }
+        PlanPayload::Inspector(plan) => return ok(crate::inspector::submit(e, plan)?),
+        PlanPayload::Outfit(project,doc) => {
+            let current=e.current().map_err(err)?;
+            let id=clothing_core::outfits::write(&current,&project,None,0,Some(&doc)).map_err(err)?;
+            return ok(json!({"id":id,"finished":true}));
+        }
         PlanPayload::Fix(plan) => e.start_fixes(*plan),
         PlanPayload::Variants { plan, labels } => e.start_variants(*plan, labels),
         PlanPayload::Merge(plan) => e.start_merge(*plan),
@@ -371,10 +387,10 @@ fn t_capabilities(ctx: &CallCtx, _a: &Value) -> R {
         "tools": available,
         "lockedTools": locked,
         "features": {
-            "binaryYmtEdit": true, "xmlYmtRead": true, "xmlYmtWrite": false,
+            "binaryYmtEdit": true, "xmlYmtRead": true, "xmlYmtWrite": true,
             "variantManagement": true, "autoFix": true, "texturePreview": true, "beforeAfterPreview": true,
             "resourceExplorer": false, "resourceSplit": false, "zipExport": false,
-            "render3d": false, "characterPreview": false, "clippingAnalysis": false,
+            "render3d": false, "characterPreview": "static-open-rpf7-or-loose", "clippingAnalysis": false,
         },
         "note": "Funktionen mit false sind noch nicht implementiert und daher nicht als Werkzeuge registriert.",
     }))
@@ -386,11 +402,11 @@ fn t_formats(_ctx: &CallCtx, _a: &Value) -> R {
             ".ydd": "Kleidungsmodell (RSC7) – Kopf/Version/Größe, kein vollständiger Modell-Reader",
             ".ytd": "Texture Dictionary (RSC7) – vollständig, alle Mip-Stufen",
             ".yld": "Cloth-Physik (RSC7) – Kopf/Version",
-            ".ymt": "CPedVariationInfo – binär vollständig, CodeWalker-XML lesend",
+            ".ymt": "CPedVariationInfo – binär und XML vollständig",
             ".meta": "ShopPedApparel / weitere Metadaten",
             "fxmanifest.lua / __resource.lua": "Manifest",
         },
-        "write": { ".ytd": "ja (eigener Writer)", ".ymt": "binär", ".meta": "Shop-Meta", "fxmanifest.lua": "ja" },
+        "write": { ".ytd": "ja (eigener Writer)", ".ymt": "binär und XML", ".meta": "Shop-Meta", "fxmanifest.lua": "ja" },
         "imageImport": ["png", "jpg", "jpeg", "tga", "bmp", "webp", "dds"],
         "textureFormats": ["DXT1/BC1", "DXT3", "DXT5/BC3", "ATI1/BC4", "ATI2/BC5", "BC7", "A8R8G8B8", "A1R5G5B5", "R5G6B5", "L8", "A8"],
         "encode": ["DXT1", "DXT5", "ATI2", "BC7", "A8R8G8B8"],
@@ -598,10 +614,27 @@ fn item_filter(a: &Value) -> ItemFilter {
         kind: a_str(a, "kind").map(str::to_string),
         slot_code: a_str(a, "slot").map(str::to_string),
         source_id: a_i64(a, "resourceId"),
+        collection:a_str(a,"collection").map(str::to_string),
+        order:a_str(a,"order").map(str::to_string),
         with_issues: a_bool(a, "onlyWithIssues", false),
     }
 }
 
+fn t_export_resources(ctx:&CallCtx,a:&Value)->R{
+ let p=ctx.server.engine.current().map_err(err)?;
+ let ids:Vec<i64>=serde_json::from_value(a["resources"].clone()).map_err(|e|e.to_string())?;
+ let out=check_path(ctx,req_str(a,"outputPath")?)?;
+ let count=clothing_core::archive::export(&p,&ids,&out).map_err(err)?;
+ ok(json!({"written":out,"files":count}))
+}
+fn t_groups(ctx:&CallCtx,a:&Value)->R{
+ let c=ctx.server.engine.current().map_err(err)?.conn().map_err(err)?;
+ let groups=clothing_core::catalog::resource_groups(&c,a_i64(a,"resourceId").ok_or("resourceId")?).map_err(err)?;
+ let (offset,limit)=page(a);
+ let total=groups.len();
+ let rows:Vec<_>=groups.into_iter().skip(offset as usize).take(limit as usize).collect();
+ ok(json!({"total":total,"offset":offset,"rows":rows}))
+}
 fn t_list_clothing(ctx: &CallCtx, a: &Value) -> R {
     let (o, l) = page(a);
     paged(
@@ -621,7 +654,16 @@ fn t_get_clothing(ctx: &CallCtx, a: &Value) -> R {
         .variant_target_for_item(id)
         .ok()
         .and_then(|t| e.variant_info(&t).ok());
-    ok(json!({ "item": d, "variants": variants }))
+    let conn=e.current().map_err(err)?.conn().map_err(err)?;
+    let annotation=clothing_core::organization::get(&conn,id).map_err(err)?;
+    ok(json!({ "item": d, "variants": variants, "annotation":annotation }))
+}
+
+fn t_annotate(ctx:&CallCtx,a:&Value)->R{
+    let conn=ctx.server.engine.current().map_err(err)?.conn().map_err(err)?;
+    let doc=serde_json::from_value(a["annotation"].clone()).map_err(|e|e.to_string())?;
+    let result=clothing_core::organization::save(&conn,vec![(item_id(a)?,doc)]).map_err(err)?;
+    ok(json!({"annotation":result[0]}))
 }
 
 fn t_rename_clothing(ctx: &CallCtx, a: &Value) -> R {
@@ -703,6 +745,22 @@ fn t_list_collections(ctx: &CallCtx, a: &Value) -> R {
 fn t_read_ymt(ctx: &CallCtx, a: &Value) -> R {
     let p = check_path(ctx, req_str(a, "path")?)?;
     ok(inspect::ymt_details(&p, a_str(a, "slot")).map_err(err)?)
+}
+
+fn t_compare_ymt(ctx: &CallCtx, a: &Value) -> R {
+    let left = check_path(ctx, req_str(a, "left")?)?;
+    let right = check_path(ctx, req_str(a, "right")?)?;
+    let mut r = inspect::ymt_compare(&left, &right).map_err(err)?;
+    let differences = r.entries.len();
+    r.entries.truncate(a_i64(a, "limit").unwrap_or(200).clamp(1, 1000) as usize);
+    ok(json!({ "differences": differences, "comparison": r }))
+}
+
+fn t_convert_ymt(ctx: &CallCtx, a: &Value) -> R {
+    let path = check_path(ctx, req_str(a, "path")?)?;
+    let out = check_path(ctx, req_str(a, "outputPath")?)?;
+    let format = inspect::ymt_convert(&path, &out).map_err(err)?;
+    ok(json!({ "written": out, "format": format }))
 }
 
 fn t_validate_ymt(ctx: &CallCtx, a: &Value) -> R {
@@ -844,6 +902,43 @@ fn t_model_render(ctx: &CallCtx, a: &Value) -> R {
 fn t_render_variant(ctx: &CallCtx, a: &Value) -> R {
     a_i64(a, "variantFileId").ok_or("variantFileId fehlt")?;
     t_model_render(ctx, a)
+}
+
+fn t_batch_thumbnails(ctx: &CallCtx, a: &Value) -> R {
+    let ids = serde_json::from_value(a["itemIds"].clone()).map_err(|e| e.to_string())?;
+    let out = a_str(a, "outputDir").map(|d| check_path(ctx, d)).transpose()?;
+    let job = ctx.server.engine.start_thumbnails(req_str(a,"projectId")?, ids,
+        a_str(a, "mode").unwrap_or("auto").into(), a_bool(a,"variants",false), out);
+    started(ctx, job, a)
+}
+
+#[path = "layer_tools.rs"]
+mod layer_tools;
+include!("inspector_tools.rs");
+
+fn t_model_rig(ctx: &CallCtx, a: &Value) -> R {
+    ok(ctx.server.engine.rig_summary(a_i64(a,"fileId").ok_or("fileId")?).map_err(err)?)
+}
+
+fn t_rig(ctx: &CallCtx, a: &Value) -> R {
+    let joints=ctx.server.engine.freemode_skeleton(req_str(a,"gender")?).map_err(err)?;
+    ok(json!({"joints":joints}))
+}
+
+fn t_stream(ctx: &CallCtx, a: &Value) -> R {
+    let out = a_str(a,"outputPath").map(|p|check_path(ctx,p)).transpose()?;
+    started(ctx,ctx.server.engine.start_streaming(req_str(a,"projectId")?,a_i64(a,"resourceId").ok_or("resourceId")?,out),a)
+}
+
+fn t_set_cover(ctx: &CallCtx, a: &Value) -> R {
+    let p = ctx.server.engine.current().map_err(err)?;
+    let file = a_str(a, "path").map(|d| check_path(ctx, d)).transpose()?;
+    if p.manifest().id != req_str(a,"projectId")? || a_bool(a,"clear",false) == file.is_some() {
+        return Err("Projekt-ID prüfen und entweder path oder clear=true angeben".into());
+    }
+    clothing_core::preview::gallery::cover(&p, a_i64(a,"itemId").ok_or("itemId")?,
+        req_str(a,"revision")?, file.as_deref()).map_err(err)?;
+    ok(json!({"updated":true}))
 }
 
 fn t_clothing_thumbnail(ctx: &CallCtx, a: &Value) -> R {
@@ -1115,6 +1210,57 @@ fn t_preview_add_variation(ctx: &CallCtx, a: &Value) -> R {
     variant_plan(ctx, item_id(a)?, |i| {
         Ok((existing_all(i).into_iter().chain(files).collect(), None))
     })
+}
+fn described(description: &str, properties: Value, required: &[&str]) -> Value {
+    let mut o = obj(properties, required);
+    o["description"] = json!(description);
+    o
+}
+fn t_preview_generated(ctx: &CallCtx, a: &Value) -> R {
+    use clothing_core::texstudio::generate;
+    let mut recipe: generate::Recipe = serde_json::from_value(json!({
+        "colors": a.get("colors").cloned().unwrap_or_else(|| json!([])), "only": a["only"], "logo": a["logo"]
+    }))
+    .map_err(|e| e.to_string())?;
+    if let Some(logo) = &mut recipe.logo {
+        logo.path = check_path(ctx, &logo.path)?.display().to_string();
+    }
+    let chosen = letters(a, "letters");
+    let replace = a_bool(a, "replace", false);
+    if replace && recipe.colors.len() > 1 {
+        return Err("replace erlaubt höchstens eine Farbe".into());
+    }
+    let mut images = Vec::new();
+    let mut out = variant_plan(ctx, item_id(a)?, |info| {
+        let mut files = Vec::new();
+        for c in &chosen {
+            let v = info.variants.iter().find(|v| v.letter == *c);
+            files.push(PathBuf::from(
+                v.and_then(|v| v.file.as_deref())
+                    .ok_or(format!("Variante {c} gibt es nicht"))?,
+            ));
+        }
+        images = generate::preview(&files, &recipe).map_err(err)?;
+        let new = ctx.server.engine.stage_generated(&files, &recipe).map_err(err)?;
+        let mut items = existing_all(info);
+        let mut labels: Vec<_> = info.variants.iter().map(|v| v.label.clone()).collect();
+        for g in new {
+            let item = json!({ "file": g.path });
+            let i = info.variants.iter().position(|v| v.letter == chosen[g.source]).unwrap_or(0);
+            let label = [info.variants[i].label.clone().unwrap_or_default(), g.label].join(" ");
+            let label = Some(label.trim().to_string()).filter(|l| !l.is_empty());
+            if replace {
+                items[i] = item;
+                labels[i] = label;
+            } else {
+                items.push(item);
+                labels.push(label);
+            }
+        }
+        Ok((items, Some(labels)))
+    })?;
+    out.images = images.into_iter().take(8).map(|png| (png, "Vorschau".into())).collect();
+    Ok(out)
 }
 fn t_preview_delete_variation(ctx: &CallCtx, a: &Value) -> R {
     let del = letters(a, "letters");
@@ -1565,6 +1711,39 @@ fn t_preview_undo(ctx: &CallCtx, a: &Value) -> R {
 fn t_apply_plan(ctx: &CallCtx, a: &Value) -> R {
     apply_kinds(ctx, a, &[])
 }
+fn t_render_outfit(ctx:&CallCtx,a:&Value)->R{
+ let picks:Vec<clothing_core::outfits::Pick>=serde_json::from_value(a["picks"].clone()).map_err(|e|e.to_string())?;
+ let (png,warnings)=ctx.server.engine.render_outfit(&picks,a_bool(a,"body",false),serde_json::from_value(a.clone()).map_err(|e|e.to_string())?,a_str(a,"view").unwrap_or("front")).map_err(err)?;
+ Ok(ToolOutput{data:json!({"warnings":warnings,"pose":"rest","propAnchors":false}),images:vec![(png,"Outfit".into())]})
+}
+fn t_crossings(ctx:&CallCtx,a:&Value)->R{
+ let ids:Vec<i64>=serde_json::from_value(a["ids"].clone()).map_err(|e|e.to_string())?;
+ let body=if let Some(gender)=a_str(a,"gender"){
+    let mut slots=vec![];
+    let conn=ctx.server.engine.current().map_err(err)?.conn().map_err(err)?;
+    for &id in &ids{
+       let file=clothing_core::catalog::get_file(&conn,id).map_err(err)?;
+       let item=clothing_core::catalog::get_item(&conn,file.item_id.ok_or("item")?).map_err(err)?.item;
+       if item.gender.as_deref()!=Some(gender){return Err("gender".into())}
+       slots.push(item.slot_code);
+    }
+    ctx.server.engine.freemode(gender,serde_json::from_value(a.clone()).map_err(|e|e.to_string())?,&slots).map_err(err)?
+ }else{vec![]};
+ let report=ctx.server.engine.crossings_with_body(&ids,body).map_err(err)?;
+ ok(json!(report))
+}
+fn t_outfits(ctx:&CallCtx,_:&Value)->R{
+ let p=ctx.server.engine.current().map_err(err)?;
+ ok(json!({"outfits":clothing_core::outfits::list(&p).map_err(err)?}))
+}
+fn t_plan_outfit(ctx:&CallCtx,a:&Value)->R{
+ let p=ctx.server.engine.current().map_err(err)?;
+ let picks:Vec<clothing_core::outfits::Pick>=serde_json::from_value(a["picks"].clone()).map_err(|e|e.to_string())?;
+ let doc=clothing_core::outfits::preview(&p,a_str(a,"name").unwrap_or(""),&picks).map_err(err)?;
+ let summary=json!(&doc);
+ plan_reply(ctx,"outfit",false,PlanPayload::Outfit(p.manifest().id,doc),summary,&[],"create_outfit")
+}
+fn t_save_outfit(ctx:&CallCtx,a:&Value)->R{apply_kinds(ctx,a,&["outfit"])}
 fn t_fix_errors(ctx: &CallCtx, a: &Value) -> R {
     apply_kinds(ctx, a, &["fix"])
 }
@@ -1633,6 +1812,8 @@ pub fn all() -> Vec<ToolDef> {
                 "resourceId",
                 int("Nur diese Resource (aus list_resources)", 1, i64::MAX),
             ),
+            ("collection",s("Exakte Collection")),
+            ("order",en("Sortierung",&["name","index","textures"])),
             ("onlyWithIssues", bool_("Nur Teile mit Problemen")),
         ];
         v.extend(paging_props());
@@ -1665,9 +1846,21 @@ pub fn all() -> Vec<ToolDef> {
         def("create_backup", "Sicherung erstellen", Edit, false, false, "Sicherung der Projektdatenbank anlegen.", none(), t_create_backup),
         def("preview_restore_backup", "Wiederherstellung planen", Read, true, false, "Plan zum Wiederherstellen einer Datenbanksicherung (destruktiv; Ausführung mit apply_plan und Erweitertem Zugriff).", obj(props(vec![("fileName", s("Dateiname aus list_backups"))]), &["fileName"]), t_preview_restore),
         // ---- clothing & resources
+        def("get_game_status","GTA V",Read,true,false,"Lokale Installation und Archivunterstützung prüfen.",none(),|ctx,_|{
+            let settings=ctx.server.engine.settings();
+            ok(json!({"installed":clothing_core::settings::gta_installation(settings.gta_dir.as_deref()).is_some(),"archiveRendering":"open-rpf7 / CodeWalker","indexedEntries":ctx.server.engine.legacy_count().ok(),"customSource":settings.freemode_dir.is_some()}))
+        }),
+        def("render_outfit","Outfit als PNG",Read,true,false,"Gemeinsame statische Szene, optional mit lokalem Freemode-Körper. Keine Prop-Anker.",obj(json!({"picks":arr("Teile",obj(json!({"itemId":int("Item",1,i64::MAX),"variantId":int("YTD",1,i64::MAX)}),&["itemId"]),16),"body":bool_("Freemode"),"torso":int("Torso",0,999),"skin":int("YTD letter index (lowr/feet)",0,25),"head":int("Kopf",0,999),"hair":int("Haare",0,999),"view":en("View",&["front","back","left","right","iso"])}),&["picks"]),t_render_outfit),
+        def("analyze_clipping","Statische Schnittlinien",Read,true,false,"Prüft 2 bis 16 YDD-Datei-IDs in Originalposition. Geometrische Schnitte sind keine bestätigten Darstellungsfehler.",obj(json!({"ids":arr("YDD IDs",int("ID",1,i64::MAX),16),"gender":en("Freemode",&["male","female"]),"torso":int("Torso",0,999),"skin":int("YTD letter index (lowr/feet)",0,25),"head":int("Kopf",0,999),"hair":int("Haare",0,999)}),&["ids"]),t_crossings),
+        def("list_outfits","Outfits",Read,true,false,"Gespeicherte Kombinationen. Null markiert veränderte Teile.",none(),t_outfits),
+        def("preview_outfit","Outfit prüfen",Read,true,false,"Kombination aus Item- und YTD-Datei-IDs prüfen.",obj(json!({"name":s("Name"),"picks":arr("Teile",obj(json!({"itemId":int("Item",1,i64::MAX),"variantId":int("YTD",1,i64::MAX)}),&["itemId"]),32)}),&["name","picks"]),t_plan_outfit),
+        def("create_outfit","Outfit speichern",Edit,false,true,"Geprüftes Outfit speichern.",apply_props(),t_save_outfit),
+        def("export_resources_zip","Resource-ZIP",Edit,false,false,"Vollständig indexierte Clothing-Resources als neues ZIP speichern, ohne Überschreiben.",obj(json!({"resources":arr("Resource-IDs",int("Resource",1,i64::MAX),256),"outputPath":s("Absoluter ZIP-Pfad")}),&["resources","outputPath"]),t_export_resources),
+        def("resource_groups","Resource Explorer",Read,true,false,"Collections und Kategorien mit YDD/YTD-Zahlen, Größe und Problemfällen.",obj(props([("resourceId",int("Resource",1,i64::MAX))].into_iter().chain(paging_props()).collect()),&["resourceId"]),t_groups),
         def("list_clothing", "Kleidung auflisten", Read, true, false, "Kleidungsstücke mit Filtern und Seiten (höchstens 200 je Aufruf).", obj(props(item_filter_props()), &[]), t_list_clothing),
         def("search_clothing", "Kleidung suchen", Read, true, false, "Volltextsuche über Kleidungsstücke (Name, Nummer, Sammlung, Anzeigename).", obj(props(item_filter_props()), &["search"]), t_list_clothing),
         def("get_clothing", "Kleidungsstück", Read, true, false, "Details eines Kleidungsstücks: Modelle, Physik, Texturvarianten mit Formaten, Probleme, YMT-Varianten.", obj(props(vec![item()]), &["itemId"]), t_get_clothing),
+        def("annotate_clothing","Organisation",Edit,false,false,"Projektmetadaten mit aktueller Revision aus get_clothing speichern.",obj(props(vec![item(),("annotation",json!({"description":"Vollständige Projektmetadaten","type":"object","additionalProperties":false,"properties":json!({"revision":s("Revision"),"tags":arr("Tags",s("Tag"),32),"notes":s("Notizen"),"description":s("Beschreibung"),"favorite":bool_("Favorit")}),"required":["revision","tags","notes","description","favorite"]}))]),&["itemId","annotation"]),t_annotate),
         def("rename_clothing", "Anzeigename setzen", Edit, false, false, "Anzeigenamen eines Kleidungsstücks im Projekt setzen (Dateinamen bleiben gleich).", obj(props(vec![item(), ("label", s("Neuer Anzeigename; leer = entfernen"))]), &["itemId"]), t_rename_clothing),
         def("import_clothing", "Kleidung importieren", Edit, false, false, "Ordner oder Dateien ins Projekt einlesen und analysieren (die Dateien selbst werden nicht verändert).", obj(props([("paths", arr("Ordner oder Dateien", s("Pfad"), 100))].into_iter().chain(wait_props()).collect()), &["paths"]), t_import),
         def("list_resources", "Resources auflisten", Read, true, false, "Importierte Resources (Quellordner) mit Manifest, Dateien, Teilen, Größe.", none(), t_list_resources),
@@ -1675,6 +1868,8 @@ pub fn all() -> Vec<ToolDef> {
         def("list_collections", "Sammlungen auflisten", Read, true, false, "Sammlungen (YMT) aller oder einer Resource mit Anzahl Teile je Slot.", obj(props(vec![("resourceId", int("Nur diese Resource", 1, i64::MAX))]), &[]), t_list_collections),
         // ---- ymt
         def("read_ymt", "YMT lesen", Read, true, false, "Inhalt einer YMT: Komponenten und Props mit Drawables, Texturanzahl und Rasse je Variante.", obj(props(vec![("path", s("Pfad der .ymt")), ("slot", s("Nur dieser Slot, z. B. jbib"))]), &["path"]), t_read_ymt),
+        def("compare_ymt", "YMTs vergleichen", Read, true, false, "Unterschiede zweier YMTs (binär oder XML) je Slot und Drawable: Texturen, Rassen, Flags, Ausdruckswerte, Props, DLC-Name.", obj(props(vec![("left", s("Pfad der ersten YMT")), ("right", s("Pfad der zweiten YMT")), ("limit", int("Höchstzahl der Einträge (Standard 200)", 1, 1000))]), &["left", "right"]), t_compare_ymt),
+        def("convert_ymt", "YMT umwandeln", Edit, false, false, "Binäre YMT als XML oder XML-YMT als binäre YMT in eine neue Datei speichern (überschreibt nichts).", obj(props(vec![("path", s("Pfad der YMT")), ("outputPath", s("Zieldatei"))]), &["path", "outputPath"]), t_convert_ymt),
         def("validate_ymt", "YMT prüfen", Read, true, false, "Prüft, ob die YMT lesbar ist und zu den Dateien im Projekt passt.", obj(props(vec![("path", s("Pfad der .ymt"))]), &["path"]), t_validate_ymt),
         // ---- textures
         def("list_textures", "Texturen auflisten", Read, true, false, "Texturen aller YTDs mit Format, Größe, Mipmaps; filterbar nach Problemen.", obj(props(vec![
@@ -1691,6 +1886,8 @@ pub fn all() -> Vec<ToolDef> {
         def("get_model_preview", "Modellvorschau", Read, true, false, "Gerendertes PNG des ausgewählten YDD-Drawables.", obj(props(model_preview_props()), &[]), t_model_render),
         def("render_clothing", "Kleidung rendern", Read, true, false, "Rendert Kleidung mit Kamera und optionaler YTD-Variante.", obj(props(model_preview_props()), &[]), t_model_render),
         def("render_texture_variation", "Variante rendern", Read, true, false, "Rendert ein YDD mit einer konkreten YTD-Variante.", obj(props(model_preview_props()), &["variantFileId"]), t_render_variant),
+        def("batch_thumbnails","Vorschaubilder erstellen",Edit,false,false,"PNG für Auswahl vorbereiten oder in vorhandenen Ordner exportieren. Keine Überschreibungen.",obj(props([vec![("projectId",s("Projekt-ID")),("itemIds",arr("Auswahl",int("Item",1,i64::MAX),500)),("mode",en("Typ",&["auto","model","texture"])),("variants",bool_("Alle Varianten")),("outputDir",s("Absoluter Ausgabeordner"))],wait_props()].concat()),&["projectId","itemIds"]),t_batch_thumbnails),
+        def("set_cover","Titelbild",Edit,false,false,"PNG/JPEG als Titelbild setzen oder mit clear entfernen.",obj(props(vec![item(),("projectId",s("Projekt-ID")),("revision",s("Revision des Items")),("path",s("Bildpfad")),("clear",bool_("Zurücksetzen"))]),&["projectId","itemId","revision"]),t_set_cover),
         def("get_clothing_thumbnail", "Kleidungsvorschaubild", Read, true, false, "Liefert ein zwischengespeichertes Vorschau-PNG.", obj(props(vec![item(), ("variantFileId", int("YTD-Datei-ID", 1, i64::MAX)), ("mode", en("Vorschaubildtyp", &["auto", "model", "texture"]))]), &["itemId"]), t_clothing_thumbnail),
         def("compare_texture_variations", "Texturen vergleichen", Read, true, false, "Gibt zwei YTD-Texturen als PNG zur visuellen Prüfung aus.", obj(props(vec![
             ("leftFileId", int("Linke YTD-Datei-ID", 1, i64::MAX)), ("rightFileId", int("Rechte YTD-Datei-ID", 1, i64::MAX)),
@@ -1722,6 +1919,7 @@ pub fn all() -> Vec<ToolDef> {
         // ---- variants
         def("get_texture_mapping", "Varianten eines Teils", Read, true, false, "Texturvarianten (a–z) eines Kleidungsstücks mit Datei, Rasse, Größe, Anzeigename und freien Plätzen.", obj(props(vec![item()]), &["itemId"]), t_get_variants),
         def("preview_variant_change", "Variantenänderung planen", Read, true, false, "Allgemeine Variantenänderung: gewünschte Liste in neuer Reihenfolge angeben (vorhandene per Buchstabe, neue per Datei). Zeigt Indexänderungen, Dateioperationen, YMT/Shop-Meta-Anpassung.", obj(props(vec![item(), ("variants", variant_item), ("labels", arr("Anzeigenamen je neuer Position (optional)", s("Name"), 26))]), &["itemId", "variants"]), t_preview_variant_change),
+        def("preview_generated_variants", "Varianten erzeugen (Plan)", Read, true, false, "Farbvarianten und/oder Logo aus vorhandenen Varianten erzeugen. Je Buchstabe und Farbe entsteht eine Variante, Schattierung bleibt erhalten. Hängt hinten an, mit replace werden die gewählten Varianten ersetzt. Bilder zeigen höchstens die ersten 8 Ergebnisse.", obj(props(vec![item(), ("letters", arr("Ausgangsvarianten", s("Buchstabe"), 26)), ("colors", arr("Zielfarben; leer = nur Logo", obj(json!({"name": s("Anzeigename"), "hex": s("#rrggbb")}), &["hex"]), 26)), ("only", described("Nur eine Farbe ersetzen", json!({"hex": s("Nur Pixel nahe dieser Farbe umfärben, #rrggbb"), "tolerance": json!({"type":"number","minimum":0,"maximum":1,"description":"0 bis 1, z. B. 0.15"})}), &["hex", "tolerance"])), ("logo", described("Logo aufbringen", json!({"path": s("PNG, JPG, WEBP, TGA, BMP oder DDS"), "x": json!({"type":"number","minimum":0,"maximum":1,"description":"Mitte, Anteil der Texturbreite"}), "y": json!({"type":"number","minimum":0,"maximum":1,"description":"Mitte, Anteil der Texturhöhe"}), "width": json!({"type":"number","minimum":0.01,"maximum":1,"description":"Anteil der Texturbreite"})}), &["path", "x", "y", "width"])), ("replace", bool_("Gewählte Varianten ersetzen statt anhängen"))]), &["itemId", "letters"]), t_preview_generated),
         def("preview_add_texture_variation", "Variante hinzufügen (Plan)", Read, true, false, "Neue Varianten (YTD oder Bilder) hinten anhängen. Bestehende Indizes bleiben gleich.", obj(props(vec![item(), ("files", arr("YTD- oder Bilddateien", s("Pfad"), 26))]), &["itemId", "files"]), t_preview_add_variation),
         def("preview_replace_texture", "Variante ersetzen (Plan)", Read, true, false, "Eine Variante durch eine andere Datei ersetzen (gleicher Index, anderer Inhalt).", obj(props(vec![item(), ("letter", s("Buchstabe der Variante")), ("file", s("YTD- oder Bilddatei"))]), &["itemId", "letter", "file"]), t_preview_replace),
         def("preview_delete_texture_variation", "Varianten löschen (Plan)", Read, true, false, "Varianten entfernen; nachfolgende rücken auf (Indexänderung!).", obj(props(vec![item(), ("letters", arr("Buchstaben", s("a–z"), 26))]), &["itemId", "letters"]), t_preview_delete_variation),
@@ -1745,6 +1943,10 @@ pub fn all() -> Vec<ToolDef> {
         ]), &["planId"]), t_compare_fix),
         def("fix_errors", "Korrekturen ausführen", Edit, false, true, "Führt einen Korrekturplan aus (Sicherung, erneute Analyse, Rückgängig möglich). Verlustbehaftete Pläne brauchen Erweiterten Zugriff.", apply_props(), t_fix_errors),
         def("optimize_project", "Optimierung ausführen", Edit, false, true, "Führt einen Plan aus preview_optimization aus.", apply_props(), t_fix_errors),
+        layer_tools::read_tool(), layer_tools::save_tool(),
+        def("get_model_rig","Modellbindung",Read,true,false,"Gewichte und Knochenzuordnung eines YDD.",obj(json!({"fileId":int("YDD",1,i64::MAX)}),&["fileId"]),t_model_rig),
+        def("get_freemode_rig","Freemode-Skelett",Read,true,false,"Lokale YFT-Hierarchie in Ruhepose mit Knochen-IDs.",obj(json!({"gender":en("Freemode",&["male","female"])}),&["gender"]),t_rig),
+        def("streaming_report","Streaming",Edit,false,false,"Geschätzter Speicher, LODs, Duplikate, 15 größte Einträge. Optional vollständiger JSON-Export.",obj(props([("projectId",s("Projekt-ID")),("resourceId",int("Resource",1,i64::MAX)),("outputPath",s("Neuer JSON-Pfad"))].into_iter().chain(wait_props()).collect()),&["projectId","resourceId"]),t_stream),
         def("get_build_report", "Build-Bericht", Read, true, false, "Bericht über Projekt, Quellen, Texturformate, Slots und Probleme.", none(), t_build_report),
         def("export_build_report", "Bericht exportieren", Edit, false, false, "Bericht als .html, .json oder .csv speichern.", obj(props(vec![("outputPath", s("Zieldatei"))]), &["outputPath"]), t_export_report),
         // ---- builder
@@ -1787,6 +1989,22 @@ pub fn all() -> Vec<ToolDef> {
         def("apply_plan", "Plan ausführen", Edit, false, true, "Führt einen beliebigen bestätigten Plan aus (planId + confirmationToken). Destruktive Pläne brauchen Erweiterten Zugriff.", apply_props(), t_apply_plan),
     ]
     .into_iter()
+    .chain([def("safe_sync","Safe Sync",McpPermission::Full,true,false,
+        "Ohne linkId Verknüpfungen lesen. status prüft die Integrität, probe plant einen Kompatibilitätstest und stage plant den Upload neben die Resource. Änderungen nur nach apply_plan. Aktivierung separat beim Serverstart.",
+        obj(json!({"linkId":s("Verknüpfung"),"action":en("Aktion",&["status","probe","stage"])}),&[]),
+        |ctx,a|{
+          let e=&ctx.server.engine;
+          let Some(id)=a_str(a,"linkId") else{return ok(e.sync_links().map_err(err)?)};
+          let project=e.current().map_err(err)?;
+          let link=clothing_core::sync::find(&project.root,id).map_err(err)?;
+          let action=a_str(a,"action").unwrap_or("status");
+          let probe=action=="probe";
+          let report=if probe{None}else{Some(clothing_core::deploy::plan(&link,&[],&clothing_core::jobs::JobCtx::detached())?)};
+          if action=="status"{return ok(report)}
+          let digest=report.as_ref().map(|p|p.digest.clone()).unwrap_or_default();
+          plan_reply(ctx,"safe_sync",true,PlanPayload::SafeSync(project.root.display().to_string(),id.into(),digest,probe),json!({"action":action,"target":link.remote,"plan":report}),&[],"apply_plan")
+        })])
+    .chain(inspector_defs())
     .map(|mut t| {
         // restoring a backup is the only full-only preview consumer; all apply tools check per plan
         if t.name == "preview_restore_backup" {

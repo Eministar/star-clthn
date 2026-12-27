@@ -21,7 +21,7 @@ use crate::fsutil;
 use crate::jobs::JobCtx;
 use crate::shopmeta::{self, ShopItem};
 use gta_formats::naming::{self, AssetRole, ClothingName, Gender, SlotKind};
-use gta_formats::ymt::{self, PedVariationInfo, MAX_INDEX};
+use gta_formats::ymt::{PedVariationInfo, MAX_INDEX};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -358,7 +358,7 @@ fn load_targets(target: &Path, files: &[PathBuf], errors: &mut Vec<String>) -> V
         let ymt = match PedVariationInfo::parse(&bytes) {
             Ok(y) => y,
             Err(e) => {
-                errors.push(format!("{name}: YMT kann nicht bearbeitet werden ({e}). Unterstützt werden binäre YMTs (RSC7)."));
+                errors.push(format!("{name}: YMT kann nicht bearbeitet werden ({e})."));
                 continue;
             }
         };
@@ -485,16 +485,6 @@ fn source_meta(files: &[PathBuf]) -> HashMap<(Gender, String, u8, usize), (u8, b
                         );
                     }
                 }
-            }
-        } else if let Some(list) = std::str::from_utf8(&bytes)
-            .ok()
-            .and_then(ymt::parse_xml_drawables)
-        {
-            for d in list {
-                map.insert(
-                    (gender, coll.clone(), d.component, d.index),
-                    (d.prop_mask, d.owns_cloth),
-                );
             }
         }
     }
@@ -1808,7 +1798,7 @@ fn copy_new(from: &Path, to: &Path, expected: &str) -> Result<()> {
         .parent()
         .ok_or_else(|| CoreError::Invalid("no parent".into()))?;
     std::fs::create_dir_all(dir).map_err(|e| CoreError::io(dir, e))?;
-    let tmp = dir.join(format!(".{}.merge.tmp", uuid::Uuid::new_v4().simple()));
+    let tmp = fsutil::staging_dir(to).unwrap_or(dir).join(format!(".{}.merge.tmp", uuid::Uuid::new_v4().simple()));
     std::fs::copy(from, &tmp).map_err(|e| CoreError::io(from, e))?;
     if crate::txn::hash_file(&tmp).ok().as_deref() != Some(expected) {
         let _ = std::fs::remove_file(&tmp);
@@ -1903,12 +1893,13 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
         .enumerate()
         .filter(|(_, w)| w.action == "create")
         .collect();
-    let modifies: Vec<(usize, &PlannedWrite)> = plan
+    let mut modifies: Vec<(usize, &PlannedWrite)> = plan
         .writes
         .iter()
         .enumerate()
         .filter(|(_, w)| w.action == "modify")
         .collect();
+    modifies.sort_by_key(|(_, w)| crate::txn::rank(&w.path));
     let all_new = copies
         .iter()
         .map(|f| PathBuf::from(&f.to))

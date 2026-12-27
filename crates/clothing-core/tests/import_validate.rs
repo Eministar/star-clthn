@@ -206,9 +206,24 @@ fn import_group_validate_reimport() {
         );
     }
 
+    let groups=catalog::resource_groups(&conn,jbib0.source_id).unwrap();
+    assert!(!groups.is_empty());
+    for g in groups {
+        let group=catalog::list_items(&conn,&ItemFilter{source_id:Some(jbib0.source_id),collection:Some(g.collection),gender:Some(g.gender),kind:Some(g.kind),slot_code:Some(g.slot_code),order:Some("textures".into()),..Default::default()},0,10).unwrap();
+        assert_eq!(group.total,g.items);
+    }
     // Labels survive re-grouping
     catalog::set_item_label(&conn, jbib0.id, Some("Police vest")).unwrap();
 
+    use clothing_core::organization;
+    let mut annotation=organization::get(&conn,jbib0.id).unwrap();
+    annotation.tags=vec!["Police".into(),"police".into(),"FIB".into()];
+    annotation.favorite=true;
+    let written=organization::save(&conn,vec![(jbib0.id,annotation.clone())]).unwrap();
+    assert_eq!(written[0].tags.len(),2);
+    let mut update=written[0].clone();
+    update.favorite=false;
+    assert!(organization::save(&conn,vec![(jbib0.id,update),(jbib0.id,annotation)]).is_err());
     // Incremental re-import: nothing changed
     let r2 = import::import_paths(&proj, std::slice::from_ref(&packs), 4, &ctx).unwrap();
     assert_eq!(r2.files_unchanged, 14);
@@ -224,6 +239,9 @@ fn import_group_validate_reimport() {
     )
     .unwrap();
     assert_eq!(labelled.total, 1);
+    let tagged=catalog::list_items(&conn,&ItemFilter{ search:Some("favorite:true tag:FIB tag:police edited:7d".into()),..Default::default()},0,10).unwrap();
+    assert_eq!(tagged.total,1);
+    assert_eq!(tagged.rows[0].id,labelled.rows[0].id);
 
     // Remove a file → removed from index
     fs::remove_file(s.join("whatever_000.ydd")).unwrap();
@@ -261,4 +279,39 @@ fn single_file_import_and_cancel() {
     .unwrap();
     assert_eq!(items.total, 1);
     assert_eq!(items.rows[0].slot_code, "uppr");
+}
+
+#[test]
+fn export_complete_resources_without_overwrite_or_stale_assets() {
+    use clothing_core::archive::export;
+    use std::io::Read;
+    let tmp=tempfile::tempdir().unwrap();
+    let pack=tmp.path().join("test_pack");
+    let manifest=pack.join("fxmanifest.lua");
+    write(&manifest,b"fx_version 'cerulean'");
+    let rel="stream/mp_f_freemode_01_demo^feet_000_u.ydd";
+    let model=pack.join(rel);
+    let bytes=ydd();
+    write(&model,&bytes);
+    let project=Project::create(tmp.path(),"project").unwrap();
+    import::import_paths(&project,std::slice::from_ref(&pack),1,&JobCtx::detached()).unwrap();
+    let ids=[catalog::list_sources(&project.conn().unwrap()).unwrap()[0].id];
+    let out=tmp.path().join("pack.zip");
+    assert_eq!(export(&project,&ids,&out).unwrap(),2);
+    assert!(export(&project,&ids,&out).is_err());
+    let mut zip=zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
+    let mut actual=vec![];
+    zip.by_name(&format!("test_pack/{rel}")).unwrap().read_to_end(&mut actual).unwrap();
+    assert_eq!(actual,bytes);
+    let next=tmp.path().join("next.zip");
+    write(&model,b"changed");
+    assert!(export(&project,&ids,&next).is_err());
+    assert!(!next.exists());
+    write(&model,&bytes);
+    write(&manifest,b"changed");
+    assert!(export(&project,&ids,&next).is_err());
+    write(&manifest,b"fx_version 'cerulean'");
+    write(&pack.join("private.txt"),b"ignore");
+    assert!(export(&project,&ids,&next).is_err());
+    assert!(!next.exists());
 }

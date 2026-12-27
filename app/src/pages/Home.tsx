@@ -12,7 +12,9 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage, formatBytes, RecentProject } from "../api";
 import { formatDate, useI18n } from "../i18n";
 import { useApp } from "../state";
+import { QuickButtons } from "../components/QuickPreview";
 import { Card, PageTitle } from "../components/common";
+import { CommunityCard } from "../components/Community";
 
 export function HomePage() {
   const { t } = useI18n();
@@ -21,6 +23,7 @@ export function HomePage() {
   return (
     <div className="page">
       <PageTitle>{t("home.welcome")}</PageTitle>
+      <QuickButtons />
       <p className="muted page-subtitle">
         {t("home.subtitle")}
       </p>
@@ -80,6 +83,9 @@ export function HomePage() {
         <li>{t("home.step4")}</li>
         <li>{t("home.step5")}</li>
       </ol>
+
+      <div className="section-title">Community</div>
+      <CommunityCard />
     </div>
   );
 }
@@ -116,10 +122,10 @@ export function useBrowseProject() {
       const path = await open({
         directory: true,
         multiple: false,
-        title: lang === "de" ? "Projektordner mit project.json auswählen" : "Choose the folder containing project.json",
+        title: lang === "de" ? "STAR-Projekt oder Clothing-Pack auswählen" : "Choose a STAR project or clothing pack",
         defaultPath: app.settings?.projectsDir || app.appInfo?.defaultProjectsDir,
       });
-      if (typeof path === "string") await app.openProject(path);
+      if (typeof path === "string") await app.openProject(path, true);
     } catch (e) {
       app.notify("error", errorMessage(e));
     }

@@ -27,6 +27,7 @@ import {
   ArrowUndo20Regular,
   ArrowUp20Regular,
   Copy20Regular,
+  Color20Regular,
   Delete20Regular,
   ReOrderDotsVertical20Regular,
 } from "@fluentui/react-icons";
@@ -44,6 +45,7 @@ import {
 import { formatDate, useI18n } from "../i18n";
 import { isCommandKey, isMac } from "../platform";
 import { useApp } from "../state";
+import { GeneratedRow, VariantGenerator } from "../components/VariantGenerator";
 
 interface Row {
   key: string;
@@ -80,6 +82,7 @@ export function VariantEditor({ itemId, name, open: isOpen, onClose }: { itemId:
   const [plan, setPlan] = useState<VariantPlan | null>(null);
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [history, setHistory] = useState<ChangeHistoryEntry[]>([]);
   const dragKey = useRef<string | null>(null);
@@ -90,6 +93,7 @@ export function VariantEditor({ itemId, name, open: isOpen, onClose }: { itemId:
     setLoadError(null);
     setPlan(null);
     setAck(false);
+    setGenerating(false);
     try {
       const tg = await api.variantTargetForItem(itemId);
       setTarget(tg);
@@ -173,6 +177,20 @@ export function VariantEditor({ itemId, name, open: isOpen, onClose }: { itemId:
     if (!f) return;
     const k = selected[0].key;
     edit((r) => r.map((x) => (x.key === k ? { ...x, source: { type: "file", path: f }, desc: t("variants.newFile", { name: baseName(f) }) } : x)));
+  };
+  const fileOf = (r: Row) => {
+    const s = r.source;
+    return (s.type === "file" ? s.path : info?.variants.find((v) => v.letter === s.letter)?.file) ?? "";
+  };
+  const generated = (made: GeneratedRow[], swap: boolean) => {
+    const row = (g: GeneratedRow): Row => ({
+      key: nextKey(), source: { type: "file", path: g.path }, label: g.label, desc: t("generate.new"),
+    });
+    edit((r) => swap
+      ? r.map((x) => { const g = made.find((m) => m.sourceKey === x.key); return g ? row(g) : x; })
+      : [...r, ...made.map(row)]);
+    setSel(new Set());
+    setGenerating(false);
   };
   const duplicate = () => {
     if (!selected.length) return;
@@ -312,6 +330,9 @@ export function VariantEditor({ itemId, name, open: isOpen, onClose }: { itemId:
                   <ToolbarButton icon={<Add20Regular />} disabled={blocked || busy || rows.length >= 26} onClick={add}>
                     {t("variants.add")}
                   </ToolbarButton>
+                  <ToolbarButton icon={<Color20Regular />} disabled={blocked || busy || !selected.length || generating} onClick={() => setGenerating(true)}>
+                    {t("generate.title")}
+                  </ToolbarButton>
                   <ToolbarButton icon={<ArrowSwap20Regular />} disabled={blocked || selected.length !== 1} onClick={replace}>
                     {t("variants.replace")}
                   </ToolbarButton>
@@ -410,6 +431,10 @@ export function VariantEditor({ itemId, name, open: isOpen, onClose }: { itemId:
                   })}
                 </div>
 
+                {generating && <VariantGenerator
+                  sources={selected.map((r) => ({ key: r.key, file: fileOf(r), label: r.label.trim() }))}
+                  free={26 - rows.length} onDone={generated} onCancel={() => setGenerating(false)} />}
+
                 {plan && (
                   <div className="stack" style={{ alignItems: "stretch", gap: 6 }}>
                     {plan.errors.length > 0 && (
@@ -472,7 +497,7 @@ export function VariantEditor({ itemId, name, open: isOpen, onClose }: { itemId:
               </Button>
             )}
             {!plan || plan.errors.length > 0 ? (
-              <Button appearance="primary" disabled={!canPreview || busy || running} icon={busy ? <Spinner size="tiny" /> : undefined} onClick={preview}>
+              <Button appearance="primary" disabled={!canPreview || busy || running || generating} icon={busy ? <Spinner size="tiny" /> : undefined} onClick={preview}>
                 {t("variants.preview")}
               </Button>
             ) : (

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CommunityCard } from "../components/Community";
 import { Button, Dropdown, Input, Option, SpinButton, Switch } from "@fluentui/react-components";
 import {
   Color24Regular,
@@ -10,6 +11,7 @@ import {
   ShieldError24Regular,
   EyeTracking24Regular,
 } from "@fluentui/react-icons";
+import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, Settings } from "../api";
 import { Key, useI18n } from "../i18n";
@@ -18,14 +20,45 @@ import { Card, PageTitle } from "../components/common";
 import { UpdatePanel } from "../components/UpdatePanel";
 
 export function SettingsPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const de = lang === "de";
   const app = useApp();
   const s = app.settings;
+  const [index,setIndex]=useState<{available:boolean;count:number|null}>();
+  const [indexing,working]=useState(false);
+  useEffect(()=>{invoke<{available:boolean;count:number|null}>("legacy_status").then(setIndex).catch(()=>setIndex(undefined))},[s?.gtaDir]);
   const [draftDir, setDraftDir] = useState(s?.projectsDir ?? "");
   useEffect(() => setDraftDir(s?.projectsDir ?? ""), [s?.projectsDir]);
   if (!s) return null;
 
   const update = (patch: Partial<Settings>) => app.setSettings({ ...s, ...patch });
+  const chooseGame = async (auto: boolean) => {
+    try {
+      const path = auto ? null : await open({ directory: true });
+      if (!auto && !path) return;
+      const gtaDir = await invoke<string | null>("gta_installation", { path });
+      if (gtaDir) await update({ gtaDir });
+      else app.notify("error", de ? "Keine passende Installation gefunden" : "No matching installation found");
+    } catch (e) {
+      app.notify("error", String(e));
+    }
+  };
+
+  const readGame = async () => {
+    working(true);
+    try {
+      const count = await invoke<number | null>("index_game");
+      if (count) {
+        setIndex({ available: true, count });
+        if (s.freemodeDir) await update({ freemodeDir: null });
+      }
+    } catch (e) {
+      app.notify("error", String((e as Error).message ?? e));
+    } finally {
+      working(false);
+    }
+  };
+
   const autoWorkers = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
 
   return (
@@ -33,6 +66,45 @@ export function SettingsPage() {
       <PageTitle>{t("settings.title")}</PageTitle>
 
       <UpdatePanel />
+      <section className="legacy-settings" aria-labelledby="legacy-heading">
+        <h2 className="section-title" id="legacy-heading">GTA V · PC Legacy</h2>
+        <Card title={de ? "Spielordner" : "Game folder"}
+          description={s.gtaDir || (de ? "Kein Spielordner ausgewählt" : "No game folder selected")}>
+          <div className="legacy-actions">
+            <Button disabled={indexing} onClick={() => chooseGame(true)}>{de ? "Automatisch erkennen" : "Detect"}</Button>
+            <Button disabled={indexing} onClick={() => chooseGame(false)}>{de ? "Auswählen" : "Browse"}</Button>
+            {s.gtaDir && <Button disabled={indexing} onClick={() => update({ gtaDir: null })}>{de ? "Entfernen" : "Clear"}</Button>}
+          </div>
+        </Card>
+        {index?.available && (
+          <Card title={de ? "Freemode aus GTA V" : "Freemode from GTA V"}
+            description={<>
+              {de ? "Wähle nur eine vertrauenswürdige CodeWalker.Core.dll aus deiner CodeWalker-Installation. Benötigt .NET 8."
+                : "Select only a trusted CodeWalker.Core.dll from your CodeWalker installation. Requires .NET 8."}
+              {index.count != null && <span className="legacy-status">{de ? "Indexierte Dateien" : "Indexed files"} · {index.count}</span>}
+              {s.freemodeDir && <span className="legacy-status">{de ? "Nach erfolgreichem Einlesen wird der optionale Ordner abgewählt." : "A successful import clears the optional folder selection."}</span>}
+            </>}>
+            <Button disabled={indexing} onClick={readGame}>
+              {indexing ? (de ? "Wird eingelesen …" : "Reading…") : index.count
+                ? (de ? "Index aktualisieren" : "Refresh index")
+                : (de ? "Mit CodeWalker einlesen" : "Index with CodeWalker")}
+            </Button>
+          </Card>
+        )}
+        <Card title={de ? "Freemode-Ordner (optional)" : "Freemode folder (optional)"}
+          description={<>
+            {de ? "Dieser Ordner hat Vorrang vor den Spieldateien." : "This folder takes priority over game files."}
+            {s.freemodeDir && <span className="legacy-status">{s.freemodeDir}</span>}
+          </>}>
+          <div className="legacy-actions">
+            <Button disabled={indexing} onClick={async () => {
+              const dir = await open({ directory: true });
+              if (dir) await update({ freemodeDir: dir });
+            }}>{de ? "Ordner auswählen" : "Browse folder"}</Button>
+            {s.freemodeDir && <Button disabled={indexing} onClick={() => update({ freemodeDir: null })}>{de ? "Entfernen" : "Clear"}</Button>}
+          </div>
+        </Card>
+      </section>
 
       <div className="section-title">
         {t("settings.appearance")}
@@ -149,6 +221,7 @@ export function SettingsPage() {
       </Card>
 
       <div className="section-title">{t("settings.about")}</div>
+      <CommunityCard />
       <div className="card stack">
         <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
           <Info24Regular />

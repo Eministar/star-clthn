@@ -13,6 +13,7 @@ export function errorMessage(e: unknown): string {
 }
 
 export interface AppInfo {
+  quickPath?: string | null;
   version: string;
   dataDir: string;
   logsDir: string;
@@ -29,6 +30,8 @@ export interface Settings {
   autoBackupHours: number;
   backupsToKeep: number;
   projectsDir: string | null;
+  gtaDir: string | null;
+  freemodeDir: string | null;
   watchSources: boolean;
   thumbnailCacheMib: number;
   mcp: McpSettings;
@@ -230,6 +233,8 @@ export interface Page<T> {
 }
 
 export interface ItemFilter {
+  collection?: string;
+  order?: string;
   search?: string;
   gender?: string;
   kind?: string;
@@ -254,6 +259,8 @@ export interface ItemRow {
   hasModel: boolean;
   hasPhysics: boolean;
   textureCount: number;
+  favorite: boolean;
+  tags: string[];
   issueCount: number;
   worstSeverity: number | null;
 }
@@ -323,7 +330,7 @@ export interface PreviewGeometry {
   warnings: string[];
 }
 export interface PreviewMaterials {
-  materials: { name: string; diffuse: string | null; normal: string | null; specular: string | null; renderBucket: number }[];
+  materials: { name: string; externalDiffuse?: string | null; diffuse: string | null; normal: string | null; specular: string | null; renderBucket: number }[];
   images: Record<string, string>;
   warnings: string[];
 }
@@ -480,6 +487,13 @@ export interface MergeHistoryEntry {
 export type Profile = "quality" | "balanced" | "small";
 export type TexFormat = "Dxt1" | "Dxt5" | "Ati2" | "Bc7" | "A8R8G8B8";
 
+/** Placement and tolerance are fractions (0–1). */
+export interface GenerateRecipe {
+  colors: { name: string; hex: string }[];
+  only: { hex: string; tolerance: number } | null;
+  logo: { path: string; x: number; y: number; width: number } | null;
+}
+
 export interface EncodeOptions {
   profile: Profile;
   format: TexFormat | null;
@@ -515,6 +529,7 @@ export interface EncodeReport {
 }
 
 export interface StudioTexture {
+  contentHash: string;
   index: number;
   name: string;
   width: number;
@@ -610,10 +625,10 @@ export const api = {
   clothingModelInfo: (fileId: number) => invoke<PreviewDrawable[]>("clothing_model_info", { fileId }),
   clothingModelGeometry: (fileId: number, drawable: number, lod: string) =>
     invoke<PreviewGeometry>("clothing_model_geometry", { fileId, drawable, lod }),
-  clothingModelTextures: (fileId: number, drawable: number, variant?: number) =>
-    invoke<PreviewMaterials>("clothing_model_textures", { fileId, drawable, variant }),
+  clothingModelTextures: (fileId: number, drawable: number, variant?: number, edge?: number) =>
+    invoke<PreviewMaterials>("clothing_model_textures", { fileId, drawable, variant, edge }),
   clothingThumbnail: (itemId: number, mode: ThumbnailMode, variant?: number) =>
-    invoke<{ url: string; kind: "model" | "texture" }>("clothing_thumbnail", { itemId, mode, variant }),
+    invoke<{ url: string; kind: "model" | "texture" | "custom" }>("clothing_thumbnail", { itemId, mode, variant }),
   regenerateThumbnails: () => invoke<void>("regenerate_thumbnails"),
   openClothingPreview: (itemId: number) => invoke<void>("open_clothing_preview", { itemId }),
   savePreviewPng: (path: string, png: number[]) => invoke<void>("save_preview_png", { path, png }),
@@ -624,6 +639,8 @@ export const api = {
   forgetRecent: (path: string) => invoke<void>("forget_recent", { path }),
   /** Opens an existing folder in Explorer or Finder (folders only, never files). */
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
+  safePlan:(id:string, resolve:string[],probe:boolean)=>invoke<{digest:string;phase:string;added:string[];removed:string[];replaced:string[];hardlinks:boolean|null;history:string[]}>("safe_plan",{id,resolve,probe}),
+  safeStage:(id:string,resolve:string[],digest:string)=>invoke<number>("safe_stage",{id,resolve,digest}),
   syncLinks: () => invoke<SyncLinkInfo[]>("sync_links"),
   syncAddLink: (name: string, local: string, remote: string) =>
     invoke<SyncLinkInfo>("sync_add_link", { name, local, remote }),
@@ -634,6 +651,7 @@ export const api = {
     invoke<number>("start_sync", { request }),
   createProject: (name: string, parent?: string) =>
     invoke<ProjectInfo>("create_project", { name, parent: parent ?? null }),
+  launchPreview: (path: string) => invoke<void>("quick_launch", { path }),
   openProject: (path: string) => invoke<ProjectInfo>("open_project", { path }),
   closeProject: () => invoke<void>("close_project"),
   projectInfo: () => invoke<ProjectInfo | null>("project_info"),
@@ -677,6 +695,9 @@ export const api = {
     invoke<{ path: string; bytes: number; backup: string | null }>("studio_save", { path }),
   startConvert: (files: string[], outDir: string, options: EncodeOptions) =>
     invoke<number>("start_convert", { files, outDir, options }),
+  previewGenerated: (files: string[], recipe: GenerateRecipe) => invoke<string[]>("preview_generated", { files, recipe }),
+  stageGenerated: (files: string[], recipe: GenerateRecipe) =>
+    invoke<{ source: number; label: string; path: string }[]>("stage_generated", { files, recipe }),
   stageTextures: (files: string[], options: EncodeOptions) => invoke<string[]>("stage_textures", { files, options }),
   planRequest: (request: MergeRequest, target: string) => invoke<MergePlan>("plan_request", { request, target }),
   scanSources: (sources: string[], target: string | null) =>

@@ -14,9 +14,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tempfile.workspace = true
-semver = "1"
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
-reqwest = { version = "0.13", default-features = false }
 clothing-core.workspace = true
 mcp-server.workspace = true
 uuid.workspace = true
@@ -31,6 +28,9 @@ tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tokio = { version = "1", features = ["sync"] }
 tauri-plugin-updater = "2"
+semver = "1"
+rustls = {version="0.23",default-features=false,features= ["ring"] }
+reqwest = {version="0.13",default-features=false}
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"

@@ -326,7 +326,37 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
     std::fs::remove_file(from).map_err(|e| CoreError::io(from, e))
 }
 
-fn copy_synced(from: &Path, to: &Path) -> Result<()> {
+pub(crate) fn verify(path: &Path, hash: &str) -> Result<()> {
+    if hash_file(path).map_err(|e| CoreError::io(path, e))? != hash {
+        return Err(CoreError::Invalid(format!(
+            "Prüfsumme geändert: {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+fn restore_backup(src: &Path, to: &Path, hash: &str, replace: bool) -> Result<()> {
+    let dir = to
+        .parent()
+        .ok_or_else(|| CoreError::Invalid("Ziel fehlt".into()))?;
+    std::fs::create_dir_all(dir).map_err(|e| CoreError::io(dir, e))?;
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".star-")
+        .tempfile_in(fsutil::staging_dir(to).unwrap_or(dir))
+        .map_err(|e| CoreError::io(dir, e))?;
+    let mut f = std::fs::File::open(src).map_err(|e| CoreError::io(src, e))?;
+    std::io::copy(&mut f, &mut tmp).map_err(|e| CoreError::io(to, e))?;
+    tmp.as_file().sync_all().map_err(|e| CoreError::io(to, e))?;
+    let t = tmp.into_temp_path();
+    verify(&t, hash)?;
+    if replace {
+        fsutil::replace(&t, to)?;
+    } else {
+        t.persist_noclobber(to).map_err(|e| CoreError::io(to, e.error))?;
+    }
+    verify(to, hash)
+}
+pub(crate) fn copy_synced(from: &Path, to: &Path) -> Result<()> {
     let res = (|| -> std::io::Result<()> {
         let mut src = std::fs::File::open(from)?;
         let mut dst = std::fs::OpenOptions::new()
@@ -371,6 +401,103 @@ fn remove_empty_dirs(dirs: &[String]) {
 
 // ---------------------------------------------------------------- execute
 
+/// Order of replacement: models and textures, metadata, then the YMT that refers to them.
+pub(crate) fn rank(path: &str) -> u8 {
+    match Path::new(path).extension().and_then(|e| e.to_str()) {
+        Some(e) if e.eq_ignore_ascii_case("ymt") => 2,
+        Some(e) if ["ydd", "ytd", "yld"].iter().any(|x| e.eq_ignore_ascii_case(x)) => 0,
+        _ => 1,
+    }
+}
+
+/// `_tmp` in the pack: same volume as `path`, but outside `stream`.
+fn temp_dir(path: &Path, roots: &[String]) -> PathBuf {
+    let parent = path.parent().unwrap_or(Path::new("."));
+    let dir = fsutil::staging_dir(path).unwrap_or(parent);
+    let root = roots.iter().map(Path::new).find(|r| dir == parent && path.starts_with(r));
+    root.unwrap_or(dir).join("_tmp")
+}
+
+pub(crate) fn remove_temp_dirs(m: &TxnManifest) {
+    let dirs: HashSet<_> = m.temps.iter().flatten().filter_map(|t| Path::new(t).parent()).collect();
+    for d in dirs {
+        let _ = std::fs::remove_dir(d); // only succeeds when empty
+    }
+}
+
+pub(crate) fn result(dir: &Path, m: &TxnManifest) -> TxnResult {
+    let count = |k: &str| m.ops.iter().filter(|o| o.kind() == k).count();
+    TxnResult {
+        backup_dir: dir.display().to_string(),
+        created: count("create"),
+        modified: count("modify"),
+        copied: count("copy"),
+        moved: count("move"),
+        deleted: count("delete"),
+        roots: m.roots.clone(),
+    }
+}
+
+/// Create the backup folder and record everything that is about to happen.
+pub(crate) fn begin(
+    ops: &[FileOp],
+    title: &str,
+    kind: &str,
+    roots: &[String],
+    extra: serde_json::Value,
+    backup_root: &Path,
+) -> Result<(PathBuf, TxnManifest)> {
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let dir = fsutil::unique_dir(
+        backup_root,
+        &format!("{stamp}_{}", fsutil::sanitize_file_name(kind)),
+    );
+    std::fs::create_dir_all(&dir).map_err(|e| CoreError::io(&dir, e))?;
+    let id = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
+    let n = ops.len();
+    let mut temps = vec![None; n];
+    let mut backups = vec![None; n];
+    for (i, op) in ops.iter().enumerate() {
+        match op {
+            FileOp::Copy { to: p, .. }
+            | FileOp::Create { path: p, .. }
+            | FileOp::Move { from: p, .. } => {
+                let tmp = temp_dir(Path::new(p), roots).join(format!(".star-{id}-{i}.tmp"));
+                temps[i] = Some(tmp.display().to_string());
+            }
+            FileOp::Modify { path, .. } | FileOp::Delete { path, .. } => {
+                let name = Path::new(path)
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+                backups[i] = Some(format!("{i:05}_{name}"));
+            }
+        }
+    }
+    let created_dirs = missing_dirs(
+        ops.iter()
+            .filter_map(|o| o.target())
+            .map(PathBuf::from),
+    );
+    let m = TxnManifest {
+        version: 1,
+        created_at: chrono::Utc::now().to_rfc3339(),
+        title: title.to_string(),
+        kind: kind.to_string(),
+        roots: roots.to_vec(),
+        ops: ops.to_vec(),
+        temps,
+        backups,
+        created_dirs,
+        completed: false,
+        undone_at: None,
+        extra,
+    };
+    fsutil::write_json_atomic(&dir.join(MANIFEST), &m)?;
+    Ok((dir, m))
+}
+
 /// Execute a change. On error everything done so far is reverted.
 pub fn execute(
     change: &Change,
@@ -409,69 +536,9 @@ pub fn execute(
             )));
         }
     }
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let dir = fsutil::unique_dir(
-        backup_root,
-        &format!("{stamp}_{}", fsutil::sanitize_file_name(kind)),
-    );
-    std::fs::create_dir_all(&dir).map_err(|e| CoreError::io(&dir, e))?;
-    let id = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
     let n = change.ops.len();
-    let mut temps = vec![None; n];
-    let mut backups = vec![None; n];
-    for (i, op) in change.ops.iter().enumerate() {
-        match op {
-            FileOp::Copy { to: p, .. } | FileOp::Create { path: p, .. } => {
-                let parent = Path::new(p).parent().unwrap_or(Path::new("."));
-                temps[i] = Some(
-                    parent
-                        .join(format!(".star-{id}-{i}.tmp"))
-                        .display()
-                        .to_string(),
-                );
-            }
-            FileOp::Move { from, .. } => {
-                let parent = Path::new(from).parent().unwrap_or(Path::new("."));
-                temps[i] = Some(
-                    parent
-                        .join(format!(".star-{id}-{i}.tmp"))
-                        .display()
-                        .to_string(),
-                );
-            }
-            FileOp::Modify { path, .. } | FileOp::Delete { path, .. } => {
-                let name = Path::new(path)
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_string();
-                backups[i] = Some(format!("{i:05}_{name}"));
-            }
-        }
-    }
-    let created_dirs = missing_dirs(
-        change
-            .ops
-            .iter()
-            .filter_map(|o| o.target())
-            .map(PathBuf::from),
-    );
-    let mut m = TxnManifest {
-        version: 1,
-        created_at: chrono::Utc::now().to_rfc3339(),
-        title: title.to_string(),
-        kind: kind.to_string(),
-        roots: roots.to_vec(),
-        ops: change.ops.clone(),
-        temps,
-        backups,
-        created_dirs,
-        completed: false,
-        undone_at: None,
-        extra,
-    };
+    let (dir, mut m) = begin(&change.ops, title, kind, roots, extra, backup_root)?;
     let mpath = dir.join(MANIFEST);
-    fsutil::write_json_atomic(&mpath, &m)?;
 
     let run =
         || -> Result<()> {
@@ -484,6 +551,26 @@ pub fn execute(
                 .count() as u64;
             let nother = n as u64 - ncopy;
             let ncommit = m.temps.iter().filter(|t| t.is_some()).count() as u64;
+            // Copy/Create + Delete of the same path is one replacement. Never
+            // unlink the old name before the verified sibling is ready.
+            let replacements: HashMap<&str, &str> = m
+                .ops
+                .iter()
+                .filter_map(|op| match op {
+                    FileOp::Copy { to, hash, .. } | FileOp::Create { path: to, hash, .. } => {
+                        Some((to.as_str(), hash.as_str()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let deleted: HashMap<&str, &str> = m
+                .ops
+                .iter()
+                .filter_map(|op| match op {
+                    FileOp::Delete { path, hash, .. } => Some((path.as_str(), hash.as_str())),
+                    _ => None,
+                })
+                .collect();
             // 1. backups
             let mut backed = 0u64;
             for (i, op) in m.ops.iter().enumerate() {
@@ -493,6 +580,12 @@ pub fn execute(
                     ctx.check()?;
                     ctx.progress("backup", backed, nb);
                     copy_synced(Path::new(path), &dir.join(b))?;
+                    let original = match op {
+                        FileOp::Modify { before, .. } => before,
+                        FileOp::Delete { hash, .. } => hash,
+                        _ => unreachable!(),
+                    };
+                    verify(&dir.join(b), original)?;
                     backed += 1;
                 }
             }
@@ -531,9 +624,15 @@ pub fn execute(
                     }
                     FileOp::Move { from, .. } => {
                         let t = tmp.unwrap();
+                        std::fs::create_dir_all(t.parent().unwrap())
+                            .map_err(|e| CoreError::io(&t, e))?;
                         std::fs::rename(from, &t).map_err(|e| CoreError::io(from, e))?;
                     }
-                    FileOp::Delete { path, .. } => {
+                    FileOp::Delete { path, hash, .. } => {
+                        verify(Path::new(path), hash)?;
+                        if replacements.contains_key(path.as_str()) {
+                            continue;
+                        }
                         std::fs::remove_file(path).map_err(|e| CoreError::io(path, e))?;
                     }
                     FileOp::Modify { .. } => {}
@@ -547,28 +646,58 @@ pub fn execute(
                 }
             }
             // 3. commit temps to their final names
-            for (i, op) in m.ops.iter().enumerate() {
+            //    (new names before replacements)
+            let mut order: Vec<_> = m.ops.iter().enumerate().collect();
+            order.sort_by_key(|(_, o)| {
+                o.target().map(|t| (deleted.contains_key(t), rank(t)))
+            });
+            for &(i, op) in &order {
                 if let (Some(t), Some(to)) = (&m.temps[i], op.target()) {
                     ctx.check()?;
-                    move_file(Path::new(t), Path::new(to))?;
+                    if let Some(hash) = replacements.get(to) {
+                        verify(Path::new(t), hash)?;
+                        if let Some(old) = deleted.get(to) {
+                            verify(Path::new(to), old)?;
+                            fsutil::replace(Path::new(t), Path::new(to))?;
+                        } else if exists(to) {
+                            return Err(CoreError::AlreadyExists(to.to_string()));
+                        } else {
+                            let d = Path::new(to).parent().unwrap_or(Path::new("."));
+                            std::fs::create_dir_all(d).map_err(|e| CoreError::io(d, e))?;
+                            fsutil::replace(Path::new(t), Path::new(to))?;
+                        }
+                        verify(Path::new(to), hash)?;
+                    } else {
+                        move_file(Path::new(t), Path::new(to))?;
+                    }
                     committed += 1;
                     ctx.progress("commit", committed, ncommit);
                 }
             }
             // 4. modify in place (atomic each)
-            for (i, op) in m.ops.iter().enumerate() {
-                if let FileOp::Modify { path, .. } = op {
+            for &(i, op) in &order {
+                if let FileOp::Modify {
+                    path,
+                    before,
+                    after,
+                    ..
+                } = op
+                {
+                    verify(Path::new(path), before)?;
                     let data = change.data[i]
                         .as_deref()
                         .ok_or_else(|| CoreError::Invalid("missing data".into()))?;
                     fsutil::write_atomic(Path::new(path), data)?;
+                    verify(Path::new(path), after)?;
                 }
             }
             Ok(())
         };
     if let Err(e) = run() {
         tracing::warn!(%e, "change failed, rolling back");
-        let r = revert_state(&m, &dir, &|done, total| ctx.progress("rollback", done, total));
+        let r = revert_state(&m, &dir, &|done, total| {
+            ctx.progress("rollback", done, total)
+        });
         m.undone_at = Some(chrono::Utc::now().to_rfc3339());
         let _ = fsutil::write_json_atomic(&mpath, &m);
         if !r.skipped.is_empty() {
@@ -583,17 +712,9 @@ pub fn execute(
     }
     m.completed = true;
     fsutil::write_json_atomic(&mpath, &m)?;
-    let count = |k: &str| m.ops.iter().filter(|o| o.kind() == k).count();
+    remove_temp_dirs(&m);
     tracing::info!(kind, ops = n, dir = %dir.display(), "change completed");
-    Ok(TxnResult {
-        backup_dir: dir.display().to_string(),
-        created: count("create"),
-        modified: count("modify"),
-        copied: count("copy"),
-        moved: count("move"),
-        deleted: count("delete"),
-        roots: roots.to_vec(),
-    })
+    Ok(result(&dir, &m))
 }
 
 fn write_new(p: &Path, data: &[u8]) -> Result<()> {
@@ -611,7 +732,7 @@ fn write_new(p: &Path, data: &[u8]) -> Result<()> {
 
 /// Bring the files back to the state before the change, using only the
 /// manifest and what is on disk. Files that were changed afterwards are skipped.
-fn revert_state(m: &TxnManifest, dir: &Path, progress: &dyn Fn(u64, u64)) -> RevertResult {
+pub(crate) fn revert_state(m: &TxnManifest, dir: &Path, progress: &dyn Fn(u64, u64)) -> RevertResult {
     let mut r = RevertResult {
         roots: m.roots.clone(),
         ..Default::default()
@@ -627,6 +748,15 @@ fn revert_state(m: &TxnManifest, dir: &Path, progress: &dyn Fn(u64, u64)) -> Rev
         .collect();
     let total = (m.ops.len() * 2) as u64;
     let mut step = 0u64;
+    let saved: HashMap<&str, &str> = m
+        .ops
+        .iter()
+        .zip(&m.backups)
+        .filter_map(|(op, b)| match (op, b) {
+            (FileOp::Delete { path, .. }, Some(b)) => Some((path.as_str(), b.as_str())),
+            _ => None,
+        })
+        .collect();
     // Phase 1: remove what this change created, move moved files to their temp names.
     for (i, op) in m.ops.iter().enumerate().rev() {
         step += 1;
@@ -640,8 +770,23 @@ fn revert_state(m: &TxnManifest, dir: &Path, progress: &dyn Fn(u64, u64)) -> Rev
                 if exists(to) {
                     let now = hash_file(Path::new(to)).unwrap_or_default();
                     if &now == hash {
-                        if std::fs::remove_file(to).is_ok() {
+                        if let Some(b) = saved.get(to.as_str()) {
+                            if restore_backup(
+                                &dir.join(b),
+                                Path::new(to),
+                                originals[&key(to)],
+                                true,
+                            )
+                            .is_ok()
+                            {
+                                r.restored += 1
+                            } else {
+                                r.skipped.push(to.clone())
+                            }
+                        } else if std::fs::remove_file(to).is_ok() {
                             r.restored += 1;
+                        } else {
+                            r.skipped.push(to.clone())
                         }
                     } else if originals.get(&key(to)) == Some(&now.as_str()) {
                         // the replaced original is still in place (cancelled
@@ -702,7 +847,7 @@ fn revert_state(m: &TxnManifest, dir: &Path, progress: &dyn Fn(u64, u64)) -> Rev
                 if !b.is_file() {
                     continue; // never deleted (failed before)
                 }
-                if copy_synced(&b, Path::new(path)).is_ok() {
+                if restore_backup(&b, Path::new(path), hash, false).is_ok() {
                     r.restored += 1;
                 } else {
                     r.skipped.push(path.clone());
@@ -737,6 +882,7 @@ fn revert_state(m: &TxnManifest, dir: &Path, progress: &dyn Fn(u64, u64)) -> Rev
             _ => {}
         }
     }
+    remove_temp_dirs(m);
     remove_empty_dirs(&m.created_dirs);
     r
 }

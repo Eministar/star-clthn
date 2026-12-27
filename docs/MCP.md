@@ -177,6 +177,8 @@ Erzeugt mit `cargo run -p mcp-server --example tool_reference`. Die vollständig
 | `get_resource` | Nur Lesen | lesend | Eine Resource mit ihren Sammlungen (YMTs). | `resourceId`* |
 | `list_collections` | Nur Lesen | lesend | Sammlungen (YMT) aller oder einer Resource mit Anzahl Teile je Slot. | `resourceId` |
 | `read_ymt` | Nur Lesen | lesend | Inhalt einer YMT: Komponenten und Props mit Drawables, Texturanzahl und Rasse je Variante. | `path`*, `slot` |
+| `compare_ymt` | Nur Lesen | lesend | Unterschiede zweier YMTs (binär oder XML) je Slot und Drawable: Texturen, Rassen, Flags, Ausdruckswerte, Props, DLC-Name. | `left`*, `limit`, `right`* |
+| `convert_ymt` | Bearbeiten | ändernd | Binäre YMT als XML oder XML-YMT als binäre YMT in eine neue Datei speichern (überschreibt nichts). | `outputPath`*, `path`* |
 | `validate_ymt` | Nur Lesen | lesend | Prüft, ob die YMT lesbar ist und zu den Dateien im Projekt passt. | `path`* |
 | `list_textures` | Nur Lesen | lesend | Texturen aller YTDs mit Format, Größe, Mipmaps; filterbar nach Problemen. | `format`, `limit`, `minEdge`, `offset`, `problem`, `search` |
 | `get_texture` | Nur Lesen | lesend | Eine Texturdatei (YTD) mit allen enthaltenen Texturen. | `fileId`* |
@@ -194,6 +196,7 @@ Erzeugt mit `cargo run -p mcp-server --example tool_reference`. Die vollständig
 | `batch_convert_textures` | Bearbeiten | ändernd | Mehrere Bilder in YTDs umwandeln. | `files`*, `maxEdge`, `outputDir`*, `profile`, `timeoutSeconds`, `wait` |
 | `get_texture_mapping` | Nur Lesen | lesend | Texturvarianten (a–z) eines Kleidungsstücks mit Datei, Rasse, Größe, Anzeigename und freien Plätzen. | `itemId`* |
 | `preview_variant_change` | Nur Lesen | lesend | Allgemeine Variantenänderung: gewünschte Liste in neuer Reihenfolge angeben (vorhandene per Buchstabe, neue per Datei). Zeigt Indexänderungen, Dateioperationen, YMT/Shop-Meta-Anpassung. | `itemId`*, `labels`, `variants`* |
+| `preview_generated_variants` | Nur Lesen | lesend | Farbvarianten und/oder Logo aus vorhandenen Varianten erzeugen. Je Buchstabe und Farbe entsteht eine Variante, Schattierung bleibt erhalten. Hängt hinten an, mit replace werden die gewählten Varianten ersetzt. Bilder zeigen höchstens die ersten 8 Ergebnisse. | `colors`, `itemId`*, `letters`*, `logo`, `only`, `replace` |
 | `preview_add_texture_variation` | Nur Lesen | lesend | Neue Varianten (YTD oder Bilder) hinten anhängen. Bestehende Indizes bleiben gleich. | `files`*, `itemId`* |
 | `preview_replace_texture` | Nur Lesen | lesend | Eine Variante durch eine andere Datei ersetzen (gleicher Index, anderer Inhalt). | `file`*, `itemId`*, `letter`* |
 | `preview_delete_texture_variation` | Nur Lesen | lesend | Varianten entfernen; nachfolgende rücken auf (Indexänderung!). | `itemId`*, `letters`* |
@@ -252,6 +255,32 @@ Diagnosewerkzeuge: `diagnose_connection`, `get_logs {contains: "ERROR"}`, in der
 - Keine serverseitigen Benachrichtigungen ohne Anfrage (`GET /mcp` → 405) und keine Sitzungswiederaufnahme nach Neustart.
 - HTTP ohne TLS. Netzwerkzugriff nur in vertrauenswürdigen Netzen.
 - Keine OAuth-Autorisierung, nur ein statischer Bearer-Token.
-- Werkzeuge für Resource Explorer, Splitting, XML-YMT und den zentralen Export kommen hinzu, sobald die jeweilige Funktion in der App existiert. Es werden keine Platzhalter-Werkzeuge registriert.
+- Werkzeuge für Resource Explorer, Splitting und den zentralen Export kommen hinzu, sobald die jeweilige Funktion in der App existiert. Es werden keine Platzhalter-Werkzeuge registriert.
 - Modellbilder kommen als PNG in MCP-`image`-Inhalten. Wähle mit `fileId` eine YDD-Datei oder verwende mit `itemId` das erste YDD des Kleidungsstücks. Ohne `variantFileId` wird die erste zugehörige YTD-Variante verwendet. `view` akzeptiert `front`, `back`, `left`, `right`, `top`, `iso` oder Gradangaben wie `30:15`. Rendering-Warnungen und die tatsächliche LOD stehen in `structuredContent`. Die [Rendering-Grenzen](LIMITATIONS.md#kleidungsvorschau) gelten auch für MCP.
 - Client-Konfigurationen für Claude Desktop, Codex, Cursor, VS Code und Gemini CLI sind nach deren Dokumentation erstellt, aber nicht mit den Clients selbst getestet.
+
+## Entwicklungsstand 0.3
+`get_game_status` prüft die lokale Legacy-Installation. `list_outfits` liefert gespeicherte Zuordnungen im aktuellen Projekt. `preview_outfit` erwartet einen Namen und `picks` mit itemId und bei vorhandenen Varianten der YTD-Datei-ID variantId. `create_outfit` benötigt den Plan und ein einmaliges Bestätigungstoken. `search_clothing` unterstützt die Filter aus OUTFIT_STUDIO.md.
+
+## Projektorganisation
+
+get_clothing liefert annotation mit revision, tags, favorite, notes und description. Für annotate_clothing (Edit) itemId und das vollständig bearbeitete annotation-Objekt übergeben. Bei abgewiesener Revision neu lesen und Änderungen vergleichen. search_clothing unterstützt tag:FIB, favorite:true, resolution:>2048 und edited:7d. Der Canvas-Ebeneneditor ist über MCP noch nicht steuerbar.
+
+Im Entwicklungsbranch nach RC1 nimmt analyze_clipping ein Array ids mit 2 bis 16 unterschiedlichen YDD-Datei-IDs entgegen. hits enthält Indizes in models und Schnittsegmente in GTA-Koordinaten. Bei truncated ist der Bericht unvollständig. Die Analyse wertet keine Körper oder Posen aus.
+
+resource_groups liefert im Entwicklungsbranch die gruppierten Katalogdaten einer resourceId mit offset und limit. Für list_clothing und search_clothing lassen sich resourceId, collection (exakter Wert), gender, kind und slot kombinieren. order akzeptiert name, index oder textures.
+
+export_resources_zip benötigt Edit, resources mit 1–256 Resource-IDs und outputPath als erlaubten absoluten Pfad zu einer neuen ZIP-Datei. Der Export folgt denselben [Einschränkungen](RESOURCE_MANAGEMENT.md) wie die Oberfläche.
+
+render_outfit nimmt picks wie preview_outfit entgegen und liefert ein echtes 768×768-PNG. Optional sind view, body, torso und skin. Verschiedene Bildinhalte mit derselben Shader-Texturkennung führen zum Abbruch. analyze_clipping kann mit gender, torso und skin lokale Basisteile einbeziehen.
+
+## Galerie im Entwicklungsbranch
+
+- `batch_thumbnails` benötigt `projectId` und `itemIds` mit bis zu 500 Einträgen. Der Modus `auto`, `model` oder `texture` steuert die Darstellung. Mit `variants: true` werden alle Varianten einzeln erzeugt. Ohne `outputDir` wird nur der Cache befüllt. Der Ausgabeordner muss bereits existieren. Vorhandene PNGs bleiben erhalten. Mit `wait: false` gibt der Aufruf sofort die Auftrags-ID zurück.
+- `set_cover` benötigt `projectId`, `itemId` und die aktuelle `annotation.revision` aus `get_clothing`. Genau eine Aktion wählen, entweder den absoluten PNG- oder JPEG-Pfad in `path` oder `clear: true`. Danach die Revision erneut abrufen. `get_clothing_thumbnail` meldet bei eigenen Titelbildern `kind: custom`.
+
+## RC2
+
+safe_sync verwendet bestehende Links des geöffneten Projekts. Ohne linkId werden diese aufgelistet. status prüft den Plan oder ein ausstehendes Paket. probe und stage benötigen Full, Nutzerzustimmung und apply_plan. Konflikte zuerst in STAR lösen. Weitere Hinweise in [Safe Sync](SAFE_SYNC.md).
+
+preview_fivem plant einen einmaligen Test. get_fivem_result liest die Rückmeldung. Für die Einrichtung siehe [Inspector](../fivem/star_inspector/README.md). get_layer_document und save_layer_document arbeiten auf den Ebenenentwürfen. Die Revision verhindert das versehentliche Überschreiben eines neueren Standes.

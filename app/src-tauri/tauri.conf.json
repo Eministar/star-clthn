@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "STAR Clothing Manager",
-  "version": "0.2.11",
+  "version": "0.3.0-rc.2",
   "identifier": "dev.star.clothingmanager",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -49,7 +49,9 @@
     "shortDescription": "Clothing-Manager für GTA V / FiveM",
     "longDescription": "Import, Analyse, Korrektur und Bau von GTA-V-/FiveM-Kleidungspaketen – lokal, ohne Cloud.",
     "windows": {
+      "allowDowngrades": true,
       "nsis": {
+        "installerHooks": "installer/hooks.nsh",
         "installerIcon": "icons/icon.ico",
         "headerImage": "installer/header.bmp",
         "sidebarImage": "installer/sidebar.bmp",

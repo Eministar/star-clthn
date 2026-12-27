@@ -17,6 +17,7 @@
 
 pub mod audit;
 pub mod http;
+pub mod inspector;
 pub mod schema;
 pub mod stdio;
 pub mod tools;

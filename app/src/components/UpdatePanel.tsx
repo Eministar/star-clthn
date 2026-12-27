@@ -93,7 +93,7 @@ export function UpdatePanel() {
       if(candidates!==undefined) setSt(await updaterApi.channel(candidates));
       const rows=await updaterApi.versions();
       list(rows);
-      select(rows.find(v => (candidates ?? st.prefs.candidates) === v.includes("-rc.")) ?? rows[0]);
+      select(rows.find(v=>v!==st.currentVersion && ((candidates??st.prefs.candidates)===v.includes("-rc.")))??rows[0]);
     } catch(e) {setError(asUpdateError(e));}
     finally {load(false)}
   };

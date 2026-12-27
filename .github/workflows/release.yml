@@ -126,10 +126,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $files = Get-ChildItem target/release/bundle/nsis -File -Filter *.exe
+          cargo build --locked --release -p clothing-core --bin star-deploy
+          if ($LASTEXITCODE) { exit 1 }
+          Compress-Archive -Path fivem/star_inspector -DestinationPath star_inspector.zip
+          $files = @($files) + @(Get-Item target/release/star-deploy.exe,star_inspector.zip)
           $lines = $files | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name.Replace(' ', '.'))" }
           $lines | Set-Content -Encoding utf8 SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
-          gh release upload $env:TAG SHA256SUMS.txt --clobber
+          gh release upload $env:TAG SHA256SUMS.txt target/release/star-deploy.exe star_inspector.zip --clobber
 
   # Runs after the Windows build because it adds its entries to the latest.json
   # and SHA256SUMS.txt which that job created.

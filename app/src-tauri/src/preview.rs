@@ -1,5 +1,6 @@
 use super::{map, AppState, Res};
 use clothing_core::error::ErrorDto;
+use std::path::PathBuf;
 use tauri::{Emitter, Manager, State};
 
 #[tauri::command]
@@ -36,7 +37,7 @@ pub(crate) async fn open_clothing_preview(
     Ok(())
 }
 
-async fn preview_task<T: Send + 'static>(
+pub(super) async fn preview_task<T: Send + 'static>(
     task: impl FnOnce() -> clothing_core::Result<T> + Send + 'static,
 ) -> Res<T> {
     static WORKERS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
@@ -124,9 +125,10 @@ pub(crate) async fn clothing_model_textures(
     file_id: i64,
     drawable: usize,
     variant: Option<i64>,
+    edge: Option<u32>,
 ) -> Res<clothing_core::preview::ModelTextures> {
     let e = s.engine.clone();
-    preview_task(move || e.model_textures(file_id, drawable, variant)).await
+    preview_task(move || e.model_textures(file_id, drawable, variant, edge.unwrap_or(1024))).await
 }
 
 #[tauri::command]
@@ -166,4 +168,72 @@ pub(crate) async fn save_preview_png(path: String, png: Vec<u8>) -> Res<()> {
         clothing_core::fsutil::write_atomic(std::path::Path::new(&path), &png)
     })
     .await
+}
+
+/// Marketing profiles and templates, shared by all projects.
+#[tauri::command]
+pub(crate) async fn marketing_read(s: State<'_, AppState>) -> Res<serde_json::Value> {
+    let path = s.engine.paths().data_dir.join("marketing.json");
+    preview_task(move || {
+        if !path.exists() {
+            return Ok(serde_json::Value::Null);
+        }
+        clothing_core::fsutil::read_json(&path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn marketing_save(
+    s: State<'_, AppState>,
+    document: serde_json::Value,
+) -> Res<()> {
+    let path = s.engine.paths().data_dir.join("marketing.json");
+    preview_task(move || clothing_core::fsutil::write_json_atomic(&path, &document)).await
+}
+
+#[tauri::command]
+pub(crate) async fn ymt_compare(
+    left: PathBuf,
+    right: PathBuf,
+) -> Res<clothing_core::inspect::YmtComparison> {
+    preview_task(move || clothing_core::inspect::ymt_compare(&left, &right)).await
+}
+
+#[tauri::command]
+pub(crate) async fn ymt_convert(path: PathBuf, out: PathBuf) -> Res<&'static str> {
+    preview_task(move || clothing_core::inspect::ymt_convert(&path, &out)).await
+}
+
+#[tauri::command]
+pub(crate) async fn marketing_export(dir: String, name: String, image: String) -> Res<String> {
+    preview_task(move || {
+        let path = clothing_core::fsutil::write_new_image(std::path::Path::new(&dir), &name, &image)?;
+        Ok(path.display().to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn static_crossings(s:State<'_,AppState>,ids:Vec<i64>,path:Option<String>,body:Option<Body>)->Res<clothing_core::preview::clipping::Report>{
+ let engine=s.engine.clone();
+ let report=preview_task(move||{
+ let parts=body.map(|b|engine.freemode(&b.gender,b.appearance,&b.exclude)).transpose()?.unwrap_or_default();
+ engine.crossings_with_body(&ids,parts)
+ }).await?;
+ if let Some(path)=path{super::write_json_new(path,&report)?;}
+ Ok(report)
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct Body{gender:String,#[serde(flatten)] appearance:clothing_core::preview::freemode::Appearance,exclude:Vec<String>}
+#[tauri::command]
+pub(crate) async fn freemode_skeleton(s:State<'_,AppState>,gender:String)->Res<Vec<clothing_core::preview::freemode::Joint>> {
+    let e=s.engine.clone();
+    preview_task(move||e.freemode_skeleton(&gender)).await
+}
+#[tauri::command]
+pub(crate) async fn freemode(s:State<'_,AppState>,body:Body)->Res<Vec<clothing_core::preview::freemode::BodyPart>>{
+ let e=s.engine.clone();
+ preview_task(move||e.freemode(&body.gender,body.appearance,&body.exclude)).await
 }

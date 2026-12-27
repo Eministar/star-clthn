@@ -58,3 +58,13 @@ Alle Abhängigkeiten sind Open Source unter permissiven Lizenzen. Es werden kein
 | wgpu | 3D-Vorschau (falls nativ statt WebGL) | MIT / Apache-2.0 |
 | zip | ZIP-Export | MIT |
 | git-CLI (extern, optional) | Git/GitHub/LFS | GPL-2.0 (separates Programm, nicht gelinkt) |
+
+## v0.3.0-rc.1
+
+Keine neuen Laufzeitabhängigkeiten. Die Zeichenfläche nutzt Canvas 2D und lokal installierte Schriften. Der Build enthält keine GTA-Modelle, Spielarchive, kopierten Testdateien oder Schriften.
+
+## Entwicklungsbranch nach RC1
+
+Der ZIP-Export verwendet zip 9.9.0 (MIT) und tempfile (MIT oder Apache-2.0) als Laufzeitabhängigkeiten.
+
+Der offene RPF7-Lesepfad nutzt [rage-rpf 0.5.1](https://crates.io/crates/rage-rpf/0.5.1) unter MIT. STAR liefert weder Schlüssel noch Spieldateien mit.

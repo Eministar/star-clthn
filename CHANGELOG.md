@@ -1,5 +1,45 @@
 # Changelog
 
+## Unveröffentlicht
+
+- „In FiveM testen“ in Kleidung und Outfit Studio: schickt die aktuelle Auswahl ohne vorheriges Speichern an den FiveM Inspector. Bestätigung im Spiel mit `/starinspect apply`. Im Spiel noch nicht abgenommen.
+- Varianten-Generator „Farben & Logo“: Farbvarianten und Logo aus vorhandenen Varianten, mit Live-Vorschau, als neue Varianten oder als Ersatz. YMT, Shop-Meta, Sicherung und Rückgängig wie bei der Variantenverwaltung. Auch über MCP (`preview_generated_variants`). Im Spiel noch nicht bestätigt.
+- **Marketing Studio** (neue Seite): Produktbilder aus den echten YDD-Modellen und YTD-Texturen. Vorne, vorne und hinten, drei Ansichten oder alle Varianten, gespeicherte Outfits, acht Vorlagen und eigene Vorlagen, Branding-Profile mit Logo, Stapelexport als PNG, WebP oder JPEG bis 4096 px. Bestehende Dateien werden nie überschrieben. Die STAR-Signatur ist standardmäßig aus.
+- UV-Ansicht im Ebenen-Editor mit Export als PNG.
+- XML-YMTs lassen sich bearbeiten, zwischen binär und XML umwandeln und vergleichen („YMT vergleichen“ unter Kleidung, MCP `compare_ymt` und `convert_ymt`). Umwandeln schreibt nur neue Dateien.
+- **Sicher auf Server aktualisieren** (experimentell): aktualisiert ein Pack bei laufendem Server nur durch Umbenennen, mit Vorschau, Sicherung, Rücknahme bei Fehlern und Wiederaufnahme nach einem Absturz. [Ablauf, Grenzen und offene Tests](docs/SERVER_UPDATE.md).
+- Temporäre Dateien liegen beim Schreiben in Packs nicht mehr im `stream`-Ordner.
+- STAR Community: Discord in der Seitenleiste, auf der Startseite und unter „Über“, ein einmaliger Hinweis beim ersten Start. Exporte bleiben davon unberührt.
+- Dokumentation an den tatsächlichen Stand angepasst, neuer [Entwicklungsplan](docs/ROADMAP.md).
+
+## v0.3.0-rc.2
+
+**Vorabversion für Tests mit Kopien.** Stable bleibt bei 0.2.9. Vor einem Downgrade Projekt und Daten sichern und den Installer für die Rückkehr speichern.
+
+- Safe Sync lädt neben die aktive Resource. [Anleitung und Testgrenzen](https://github.com/Eministar/star-clthn/blob/v0.3.0-rc.2/docs/SAFE_SYNC.md). Aktivierung nur mit star-deploy vor dem Serverstart. Kein Nachweis für echte Client-Downloads oder SMB. Keine Produktionsfreigabe.
+- Transaktionen prüfen Sicherung und Austausch. Push und Rücksicherung schützen bestehende Hardlinks im lokalen Test.
+- ZIP- und Ordner-Schnellansicht, einzelne YDD/YTD über Öffnen mit, getrennter Import.
+- Signierter Versionswechsel mit optionalen Release Candidates.
+- Lokale Freemode-Basisteile, gewichtete Posen, Zeitleiste und Ebenenentwürfe mit Gruppen, Masken und Verlauf.
+- Streaming-Bericht und experimenteller FiveM Inspector. Der Inspector ist im Spiel noch nicht abgenommen.
+
+
+- Statische Schnittlinien zwischen YDD-Modellen mit JSON-Bericht, Materialtests im Einzelmodell.
+- Resource Explorer mit Gruppierung, Filterung, Sortierung und geprüftem ZIP-Export für reine Clothing-Resources.
+- MCP für Geometrieanalyse, Gruppierung und ZIP-Export.
+
+## v0.3.0-rc.1
+
+**Vorabversion für Tests mit Kopien.** Keine bestätigte FiveM-Kompatibilität. Die Kombination zeigt die Kleidungsmodelle ohne Freemode-Körper. Posen, Clipping-Prüfung, der neue Resource Explorer und die zusätzlichen Sync- und Git-Funktionen sind noch offen.
+
+- Tags, Favoriten, Beschreibung, Notizen und Sammelbearbeitung über Strg+Klick.
+
+- GTA-V-Legacy-Pfad, Outfit Studio mit gemeinsamer 3D-Szene, JSON und PNG, projektlokale Outfits und MCP.
+- Strg+K, kombinierte Suchfilter, gespeicherte Abfragen und Ebeneneditor mit Modellvorschau.
+- Grenzen und Testumfang siehe [Entwicklungsstand](docs/OUTFIT_STUDIO.md).
+
+ **Nicht im Spiel (FiveM) getestet.** Vor dem Einsatz auf einem Server bitte mit Kopien testen (siehe `docs/FIVEM_TESTPLAN.md`).
+
 ## v0.2.11
 
 - macOS-Version für Intel und Apple Silicon ab macOS 10.13 High Sierra, mit eigener Mac-Oberfläche: durchscheinende Seitenleiste, Symbolleiste, Menüleiste und Mac-Bedienelemente. Siehe docs/MACOS.md.

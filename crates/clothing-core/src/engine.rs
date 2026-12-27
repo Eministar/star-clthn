@@ -20,6 +20,8 @@ pub struct Engine {
     recent: Mutex<RecentProjects>,
     current: RwLock<Option<Arc<Project>>>,
     studio: Mutex<Option<crate::texstudio::Studio>>,
+    pub(crate) thumbnail_job: Mutex<bool>,
+    pub(crate) thumbnail_db: Mutex<Option<rusqlite::Connection>>,
     pub(crate) preview_models: crate::preview::ModelCache,
     watcher: Mutex<Option<crate::watch::FolderWatcher>>,
     pub jobs: JobManager,
@@ -60,6 +62,8 @@ impl Engine {
             recent: Mutex::new(recent),
             current: RwLock::new(None),
             studio: Mutex::new(None),
+            thumbnail_db: Mutex::new(None),
+            thumbnail_job: Mutex::new(false),
             preview_models: Default::default(),
             watcher: Mutex::new(None),
             jobs: JobManager::new(),
@@ -233,6 +237,9 @@ impl Engine {
         let dd = self.paths.data_dir.clone();
         Ok(self.jobs.spawn("import", "Import", move |ctx| {
             let _lock = crate::locks::try_lock(&dd, &project_key(&p), "Das Projekt")?;
+            let (inputs, dirs) = crate::packs::inputs(&inputs,&dd,ctx)?;
+            // Indexing can commit one source at a time. Never delete an already linked copy.
+            for dir in dirs { let _ = dir.keep(); }
             let report = import::import_paths(&p, &inputs, workers, ctx)?;
             // Analyse immediately so the user sees problems right after import.
             let summary = validate::validate_project(&p, &opts, ctx)?;
@@ -370,6 +377,10 @@ impl Engine {
         self.with_studio(|s| s.add_images(&files, opts))
     }
 
+    pub fn studio_composite(&self,index:usize,name:&str,original:&str,png:&[u8],opts:&texture_tools::EncodeOptions)->Result<texture_tools::EncodeReport>{
+        self.with_studio(|s|s.composite(index,name,original,png,opts))
+    }
+
     pub fn studio_replace(
         &self,
         index: usize,
@@ -427,15 +438,9 @@ impl Engine {
         }))
     }
 
-    /// Convert images into `.ytd` files in a private staging folder (for the
-    /// Resource Builder). `.ytd` inputs are passed through unchanged.
-    pub fn stage_textures(
-        &self,
-        files: &[String],
-        opts: &texture_tools::EncodeOptions,
-    ) -> Result<Vec<String>> {
+    /// New private staging folder path. Removes staging folders older than 7 days.
+    fn staging_dir(&self) -> PathBuf {
         let staging = self.paths.data_dir.join("staging");
-        // remove staging folders older than 7 days
         if let Ok(rd) = std::fs::read_dir(&staging) {
             for e in rd.flatten() {
                 let old = e
@@ -452,7 +457,40 @@ impl Engine {
                 }
             }
         }
-        let dir = staging.join(uuid::Uuid::new_v4().simple().to_string());
+        staging.join(uuid::Uuid::new_v4().simple().to_string())
+    }
+
+    /// Data URLs of the variants [`Self::stage_generated`] would write.
+    pub fn preview_generated(
+        &self,
+        files: &[PathBuf],
+        recipe: &crate::texstudio::generate::Recipe,
+    ) -> Result<Vec<String>> {
+        use base64::Engine as _;
+        let b64 = base64::engine::general_purpose::STANDARD;
+        Ok(crate::texstudio::generate::preview(files, recipe)?
+            .iter()
+            .map(|png| format!("data:image/png;base64,{}", b64.encode(png)))
+            .collect())
+    }
+
+    /// Generated variants as `.ytd` files in the staging folder.
+    pub fn stage_generated(
+        &self,
+        files: &[PathBuf],
+        recipe: &crate::texstudio::generate::Recipe,
+    ) -> Result<Vec<crate::texstudio::generate::Generated>> {
+        crate::texstudio::generate::generate(files, recipe, &self.staging_dir())
+    }
+
+    /// Convert images into `.ytd` files in a private staging folder (for the
+    /// Resource Builder). `.ytd` inputs are passed through unchanged.
+    pub fn stage_textures(
+        &self,
+        files: &[String],
+        opts: &texture_tools::EncodeOptions,
+    ) -> Result<Vec<String>> {
+        let dir = self.staging_dir();
         let mut out = Vec::new();
         let mut images = Vec::new();
         for f in files {
@@ -871,6 +909,52 @@ impl Engine {
         )
     }
 
+
+    // ---- update of a running server --------------------------------------
+
+    pub fn plan_server_update(&self, source: PathBuf, target: PathBuf) -> u64 {
+        self.jobs.spawn("server-plan", "Server-Update", move |ctx| {
+            Ok(serde_json::to_value(crate::update::plan(&source, &target, ctx)?)?)
+        })
+    }
+
+    pub fn start_server_update(
+        &self,
+        source: PathBuf,
+        target: PathBuf,
+        digest: String,
+    ) -> Result<u64> {
+        let keys = [&source, &target].map(|p| p.display().to_string()).to_vec();
+        self.spawn_change(
+            "server-update",
+            "Server-Update",
+            keys,
+            move |backups, ctx| crate::update::start(&source, &target, &digest, backups, ctx),
+            |_, _| {},
+        )
+    }
+
+    /// Finish (`resume`) or take back an update that stopped half way.
+    pub fn recover_server_update(&self, backup_dir: &str, resume: bool) -> Result<u64> {
+        let dir = PathBuf::from(backup_dir);
+        if !dir.starts_with(self.change_backup_root()) {
+            return Err(CoreError::Invalid("not a change backup folder".into()));
+        }
+        let keys = crate::txn::read_manifest(&dir)?.roots;
+        let (kind, run): (_, fn(&Path, &crate::jobs::JobCtx) -> _) = if resume {
+            ("server-update", crate::update::resume)
+        } else {
+            ("server-reset", crate::update::reset)
+        };
+        self.spawn_change(kind, "Server-Update", keys, move |_, ctx| run(&dir, ctx), |_, _| {})
+    }
+
+    pub fn interrupted_server_updates(&self) -> Vec<crate::update::Interrupted> {
+        if ["server-update", "server-reset"].iter().any(|k| self.jobs.any_running(k)) {
+            return Vec::new(); // still at work
+        }
+        crate::update::interrupted(&self.change_backup_root())
+    }
 
     /// YMT + slot of a catalog item, for the variant editor.
     pub fn variant_target_for_item(&self, item_id: i64) -> Result<crate::variants::VariantTarget> {
