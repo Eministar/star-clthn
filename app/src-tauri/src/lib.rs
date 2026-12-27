@@ -226,6 +226,24 @@ fn safe_stage(s:State<AppState>,id:String,resolve:Vec<String>,digest:String)->Re
  }))
 }
 #[tauri::command]
+fn server_plan(s: State<AppState>, source: std::path::PathBuf, target: std::path::PathBuf) -> u64 {
+    s.engine.plan_server_update(source, target)
+}
+#[tauri::command]
+fn server_update(s: State<AppState>, source: std::path::PathBuf, target: std::path::PathBuf, digest: String) -> Res<u64> {
+    map(s.engine.start_server_update(source, target, digest))
+}
+#[tauri::command]
+fn server_recover(s: State<AppState>, backup_dir: String, resume: bool) -> Res<u64> {
+    map(s.engine.recover_server_update(&backup_dir, resume))
+}
+/// Hashes the affected files on the server, so never on the UI thread.
+#[tauri::command]
+async fn server_interrupted(s: State<'_, AppState>) -> Res<Vec<clothing_core::update::Interrupted>> {
+    let engine = s.engine.clone();
+    preview::preview_task(move || Ok(engine.interrupted_server_updates())).await
+}
+#[tauri::command]
 fn start_sync(s: State<AppState>, request: clothing_core::sync::SyncRequest) -> Res<u64> {
     map(s.engine.start_sync(request))
 }
@@ -982,6 +1000,7 @@ pub fn run() {
             recent_projects,
             forget_recent,
             open_folder,
+            server_plan, server_update, server_recover, server_interrupted,
             safe_plan, safe_stage, sync_links,
             sync_add_link,
             sync_remove_link,

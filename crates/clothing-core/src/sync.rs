@@ -235,7 +235,7 @@ pub fn rel_key(rel: &str) -> String {
     rel.replace('/', "\\").to_lowercase()
 }
 
-fn ignored(name: &str) -> bool {
+pub(crate) fn ignored(name: &str) -> bool {
     let n = name.to_lowercase();
     n.starts_with(".star-")
         || n.starts_with("~$")
@@ -793,7 +793,7 @@ fn read_lock(remote: &Path) -> Option<LockInfo> {
     Some(info)
 }
 
-struct DriveLock(PathBuf);
+pub(crate) struct DriveLock(PathBuf);
 
 impl Drop for DriveLock {
     fn drop(&mut self) {
@@ -801,7 +801,7 @@ impl Drop for DriveLock {
     }
 }
 
-fn lock_drive(remote: &Path) -> Result<DriveLock> {
+pub(crate) fn lock_drive(remote: &Path) -> Result<DriveLock> {
     if let Some(other) = read_lock(remote) {
         return Err(CoreError::Invalid(format!(
             "Das Netzlaufwerk wird gerade von {} aktualisiert. Bitte gleich erneut versuchen.",

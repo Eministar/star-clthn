@@ -29,6 +29,7 @@ pub mod sync;
 pub mod testkit;
 pub mod texstudio;
 pub mod txn;
+pub mod update;
 pub mod validate;
 pub mod variants;
 pub mod watch;

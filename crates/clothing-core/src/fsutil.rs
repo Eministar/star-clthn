@@ -6,11 +6,39 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
-    let dir = path
+/// Folder for temporary files of `path`: same volume, but outside `stream`,
+/// because FXServer serves everything it finds in there at startup.
+pub fn staging_dir(path: &Path) -> Option<&Path> {
+    path.ancestors()
+        .skip(1)
+        .find(|d| d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("stream")))
+        .unwrap_or(path)
         .parent()
-        .ok_or_else(|| CoreError::Invalid(format!("no parent: {}", path.display())))?;
-    fs::create_dir_all(dir).map_err(|e| CoreError::io(dir, e))?;
+}
+
+/// Put `tmp` in the place of `path`. The old content is never written to, so
+/// hardlinks to it (FXServer cache) stay valid. Fails instead of copying.
+pub fn replace(tmp: &Path, path: &Path) -> Result<()> {
+    let mut tries = 0;
+    loop {
+        // On Windows std::fs::rename uses MoveFileExW(MOVEFILE_REPLACE_EXISTING).
+        match fs::rename(tmp, path) {
+            // Someone may be reading the file right now (access denied, sharing violation).
+            // Over SMB an open file can never be replaced, so wait up to 5 seconds.
+            Err(e) if tries < 50 && matches!(e.raw_os_error(), Some(5 | 32)) && cfg!(windows) => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            r => return r.map_err(|e| CoreError::io(path, e)),
+        }
+    }
+}
+
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
+    let parents = path.parent().zip(staging_dir(path));
+    let (parent, dir) =
+        parents.ok_or_else(|| CoreError::Invalid(format!("no parent: {}", path.display())))?;
+    fs::create_dir_all(parent).map_err(|e| CoreError::io(parent, e))?;
     let tmp = dir.join(format!(
         ".{}.{}.tmp",
         path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
@@ -19,16 +47,13 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     let res = (|| -> std::io::Result<()> {
         let mut f = fs::File::create_new(&tmp)?;
         f.write_all(data)?;
-        f.sync_all()?;
-        drop(f);
-        // On Windows std::fs::rename uses MoveFileExW(MOVEFILE_REPLACE_EXISTING).
-        fs::rename(&tmp, path)
+        f.sync_all()
     })();
-    if let Err(e) = res {
+    let res = res.map_err(|e| CoreError::io(path, e)).and_then(|_| replace(&tmp, path));
+    if res.is_err() {
         let _ = fs::remove_file(&tmp);
-        return Err(CoreError::io(path, e));
     }
-    Ok(())
+    res
 }
 
 pub fn write_json_atomic<T: serde::Serialize>(path: &Path, value: &T) -> Result<()> {

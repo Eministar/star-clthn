@@ -34,6 +34,7 @@ import { AppStateProvider, Notify, PageId, useApp } from "./state";
 import { JobsBar } from "./components/JobsBar";
 import { useCommunity } from "./components/Community";
 import { useUpdateNotifications } from "./components/UpdatePanel";
+import { ServerUpdate } from "./components/ServerUpdate";
 import { useSyncNotifications } from "./components/SyncPanel";
 import { HomePage } from "./pages/Home";
 import { ProjectsPage } from "./pages/Projects";
@@ -130,7 +131,8 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
 
   // Job completion toasts
   useEffect(() => {
-    if (!lastJob) return;
+    // The server update reports in its own dialog.
+    if (!lastJob || lastJob.kind.startsWith("server-")) return;
     const title =
       lastJob.kind === "streaming" ? "Streaming" : lastJob.kind === "thumbnails" ? "PNG" : lastJob.kind === "import"
         ? t("jobs.import")
@@ -269,6 +271,7 @@ function Shell() {
       data-drop-hint={t("home.dropHint")}
     >
       <Commands pages={NAV} />
+      <ServerUpdate recovery />
       <nav className="nav" style={{ width: collapsed ? 48 : 280 }} aria-label="Navigation">
         <Tooltip content={t("nav.collapse")} relationship="label" positioning="after">
           <button className="nav-item" onClick={() => setCollapsed((c) => !c)} aria-expanded={!collapsed}>

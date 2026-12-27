@@ -910,6 +910,52 @@ impl Engine {
     }
 
 
+    // ---- update of a running server --------------------------------------
+
+    pub fn plan_server_update(&self, source: PathBuf, target: PathBuf) -> u64 {
+        self.jobs.spawn("server-plan", "Server-Update", move |ctx| {
+            Ok(serde_json::to_value(crate::update::plan(&source, &target, ctx)?)?)
+        })
+    }
+
+    pub fn start_server_update(
+        &self,
+        source: PathBuf,
+        target: PathBuf,
+        digest: String,
+    ) -> Result<u64> {
+        let keys = [&source, &target].map(|p| p.display().to_string()).to_vec();
+        self.spawn_change(
+            "server-update",
+            "Server-Update",
+            keys,
+            move |backups, ctx| crate::update::start(&source, &target, &digest, backups, ctx),
+            |_, _| {},
+        )
+    }
+
+    /// Finish (`resume`) or take back an update that stopped half way.
+    pub fn recover_server_update(&self, backup_dir: &str, resume: bool) -> Result<u64> {
+        let dir = PathBuf::from(backup_dir);
+        if !dir.starts_with(self.change_backup_root()) {
+            return Err(CoreError::Invalid("not a change backup folder".into()));
+        }
+        let keys = crate::txn::read_manifest(&dir)?.roots;
+        let (kind, run): (_, fn(&Path, &crate::jobs::JobCtx) -> _) = if resume {
+            ("server-update", crate::update::resume)
+        } else {
+            ("server-reset", crate::update::reset)
+        };
+        self.spawn_change(kind, "Server-Update", keys, move |_, ctx| run(&dir, ctx), |_, _| {})
+    }
+
+    pub fn interrupted_server_updates(&self) -> Vec<crate::update::Interrupted> {
+        if ["server-update", "server-reset"].iter().any(|k| self.jobs.any_running(k)) {
+            return Vec::new(); // still at work
+        }
+        crate::update::interrupted(&self.change_backup_root())
+    }
+
     /// YMT + slot of a catalog item, for the variant editor.
     pub fn variant_target_for_item(&self, item_id: i64) -> Result<crate::variants::VariantTarget> {
         let p = self.current()?;

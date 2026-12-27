@@ -1797,7 +1797,7 @@ fn copy_new(from: &Path, to: &Path, expected: &str) -> Result<()> {
         .parent()
         .ok_or_else(|| CoreError::Invalid("no parent".into()))?;
     std::fs::create_dir_all(dir).map_err(|e| CoreError::io(dir, e))?;
-    let tmp = dir.join(format!(".{}.merge.tmp", uuid::Uuid::new_v4().simple()));
+    let tmp = fsutil::staging_dir(to).unwrap_or(dir).join(format!(".{}.merge.tmp", uuid::Uuid::new_v4().simple()));
     std::fs::copy(from, &tmp).map_err(|e| CoreError::io(from, e))?;
     if crate::txn::hash_file(&tmp).ok().as_deref() != Some(expected) {
         let _ = std::fs::remove_file(&tmp);
@@ -1892,12 +1892,13 @@ pub fn execute_merge(plan: &MergePlan, backup_root: &Path, ctx: &JobCtx) -> Resu
         .enumerate()
         .filter(|(_, w)| w.action == "create")
         .collect();
-    let modifies: Vec<(usize, &PlannedWrite)> = plan
+    let mut modifies: Vec<(usize, &PlannedWrite)> = plan
         .writes
         .iter()
         .enumerate()
         .filter(|(_, w)| w.action == "modify")
         .collect();
+    modifies.sort_by_key(|(_, w)| crate::txn::rank(&w.path));
     let all_new = copies
         .iter()
         .map(|f| PathBuf::from(&f.to))

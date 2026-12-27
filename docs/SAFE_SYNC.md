@@ -2,6 +2,8 @@
 
 Entscheidend ist der Zeitraum **nach dem Upload bis zum nächsten Start**. Dort muss ein Spieler ohne Cache weiterhin jedes Byte der beim Start registrierten Version abrufen können. Safe Sync lässt den aktiven Resource-Baum und den FXServer-Cache während des Uploads und anschließend unangetastet. Alle Spieler behalten bis zur Aktivierung die alte Version.
 
+Ohne Start-Agent auf dem Server: [Sicher auf Server aktualisieren](SERVER_UPDATE.md). Das ersetzt Dateien im aktiven Ordner und ist nur mit Hardlinks im Cache geschützt.
+
 ## Befund
 
 [ResourceStreamComponent.cpp](https://github.com/citizenfx/fivem/blob/master/code/components/citizen-server-impl/src/ResourceStreamComponent.cpp) versucht einen Hardlink unter stream_cache/z plus SHA-1 zu erzeugen. Bei Erfolg setzt es loadDiskPath. [FilesHttpHandler.cpp](https://github.com/citizenfx/fivem/blob/master/code/components/citizen-server-impl/src/FilesHttpHandler.cpp) benutzt andernfalls onDiskPath. Überschreiben des Inhalts beschädigt im ersten Fall auch die verlinkten Bytes. Im zweiten kann selbst ein erfolgreicher Austausch des Dateinamens die neuen Bytes unter der alten Registrierung liefern. Bereits existierende Links, SMB und ein vorgeschalteter Downloadserver müssen separat geprüft werden. Der konkrete Auslieferungspfad auf NERO-V ist unbekannt.

@@ -29,6 +29,7 @@ import {
   Warning20Regular,
 } from "@fluentui/react-icons";
 import { listen } from "@tauri-apps/api/event";
+import { ServerUpdate } from "./ServerUpdate";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import {
   api,
@@ -490,6 +491,7 @@ function SyncLinkCard({
           <Button appearance="primary" disabled={planning||running||busyChecking} onClick={()=>inspectSafe(true)}>
             {planning?<Spinner size="tiny"/>:"Safe Sync"}
           </Button>
+          <ServerUpdate source={link.local} target={link.remote} />
           <Button
             icon={<ArrowUpload20Regular />}
             disabled={pushN === 0 || busyChecking || running || !!status?.remoteLockedBy}
@@ -514,7 +516,7 @@ function SyncLinkCard({
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
       )}
-      <div className="card-desc">{de?"Laufender FiveM-Server? Safe Sync lässt die aktive Resource bis zum Restart unverändert. Direktes Kopieren kann Downloads beschädigen.":"Live FiveM server? Safe Sync preserves served files until restart. Direct copy can break downloads."}</div>
+      <div className="card-desc">{de?"Laufender FiveM-Server? Safe Sync lässt die aktive Resource bis zum Restart unverändert, braucht aber star-deploy auf dem Server. „Sicher auf Server aktualisieren“ kommt ohne aus und löscht nichts. Direktes Kopieren entfernt auch gelöschte Dateien.":"Live FiveM server? Safe Sync preserves served files until restart but needs star-deploy on the server. “Update server safely” works without it and deletes nothing. Direct copy also removes deleted files."}</div>
       {safe && <div className="card">
         <strong>Safe Sync · {safe.phase==="pending"?(de?"Upload geprüft · Aktivierung ausstehend":"Verified · awaiting activation"):safe.phase|| (de?"Plan geprüft":"Plan verified")}</strong>
         <div>{safe.added.length} {de?"neu":"new"} · {safe.replaced.length} {de?"geändert":"changed"} · {safe.removed.length} {de?"gelöscht":"deleted"}</div>
@@ -670,7 +672,7 @@ function SyncHistory() {
   useEffect(() => {
     api
       .changeHistory()
-      .then((h) => setItems(h.filter((x) => x.kind.startsWith("sync-") && x.completed).slice(0, 5)))
+      .then((h) => setItems(h.filter((x) => (x.kind.startsWith("sync-") || x.kind === "server-update") && x.completed).slice(0, 5)))
       .catch(() => {});
   }, [app.dataVersion]);
   if (items.length === 0) return null;

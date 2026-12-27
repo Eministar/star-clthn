@@ -28,6 +28,7 @@ import { formatDate, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { Card, PageTitle } from "../components/common";
 import { IssueSummary, OpenProjectButton, RecentProjects } from "./Home";
+import { ServerUpdate } from "../components/ServerUpdate";
 import { SyncPanel } from "../components/SyncPanel";
 
 export function ProjectsPage() {
@@ -58,6 +59,7 @@ export function ProjectsPage() {
     <div className="page">
       <PageTitle
         actions={<>
+          <ServerUpdate />
           <OpenProjectButton />
           <Button appearance={p ? "secondary" : "primary"} icon={<Add24Regular />} onClick={() => setCreateOpen(true)}>
             {t("home.newProject")}

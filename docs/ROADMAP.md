@@ -35,6 +35,7 @@ Jeder Meilenstein ist für sich auslieferbar. Der nächste beginnt erst, wenn de
 | 5 | Prop-Anker, Hauttönung, Absatzhöhe | GTA-Archive lokal einlesen (CodeWalker, .NET 8), sonst nicht prüfbar |
 | 6 | Marketing Studio, erste Stufe: Mehrfachansicht, Hintergrund, Logo, Branding-Profil, Stapelexport | – (erledigt, weitere Stufen offen) |
 | 7 | XML-YMT schreiben, Metadaten-Vergleich | – (erledigt, Abnahme im Spiel offen) |
+| 7b | Sicheres Update bei laufendem Server | – (erledigt, [Joins auf dem Testserver offen](SERVER_UPDATE.md#tests)) |
 | 8 | YDD-Writer mit Roundtrip, danach eingebettete Texturen und GLB | Meilenstein 2 |
 | 9 | FiveM Enhanced, YLD lesen | echte Beispieldateien |
 

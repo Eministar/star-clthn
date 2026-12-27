@@ -13,8 +13,8 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
 };
-type Tree = BTreeMap<String, String>;
-type R<T> = Result<T, String>;
+pub(crate) type Tree = BTreeMap<String, String>;
+pub(crate) type R<T> = Result<T, String>;
 fn err(e: impl ToString) -> String {
     e.to_string()
 }
@@ -56,7 +56,7 @@ fn checked(p: &Path) -> R<()> {
     }
     Ok(())
 }
-fn tree(root: &Path, ctx: &JobCtx) -> R<Tree> {
+pub(crate) fn tree(root: &Path, ctx: &JobCtx) -> R<Tree> {
     checked(root)?;
     let mut out = Tree::new();
     let mut names = std::collections::HashSet::new();
@@ -84,6 +84,7 @@ fn tree(root: &Path, ctx: &JobCtx) -> R<Tree> {
         if !names.insert(rel.to_lowercase()) {
             return Err(format!("Doppelter Pfad: {rel}"));
         }
+        ctx.progress("syncPrepare", out.len() as u64, 0);
         out.insert(rel, txn::hash_file(p).map_err(err)?);
     }
     Ok(out)
