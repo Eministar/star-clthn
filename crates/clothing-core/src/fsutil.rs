@@ -152,6 +152,13 @@ pub fn write_new_image(dir: &Path, name: &str, data_url: &str) -> Result<PathBuf
     Err(bad())
 }
 
+/// macOS writes the metadata of `x.ytd` as `._x.ytd` next to it on SMB, exFAT
+/// and FAT drives. These companions share the extension but are never resources.
+pub fn is_apple_double(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.as_encoded_bytes().starts_with(b"._"))
+}
+
 pub fn dir_size(path: &Path) -> u64 {
     walkdir::WalkDir::new(path)
         .into_iter()
@@ -188,6 +195,14 @@ mod tests {
         assert_eq!(second, tmp.path().join("a_b (2).png"));
         assert!(write_new_image(tmp.path(), "x", &png.replace("png", "jpeg")).is_err());
     }
+
+    #[test]
+    fn apple_double() {
+        assert!(is_apple_double(Path::new("a/stream/._jbib_000_u.ydd")));
+        assert!(!is_apple_double(Path::new("a/._stream/jbib_000_u.ydd")));
+        assert!(!is_apple_double(Path::new("a/jbib_000_u.ydd")));
+    }
+
     #[test]
     fn sanitize() {
         assert_eq!(sanitize_file_name("a/b:c?"), "a_b_c_");

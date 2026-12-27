@@ -1,7 +1,8 @@
 import { Button, Checkbox, Input, Select, Slider } from "@fluentui/react-components";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ask, save } from "@tauri-apps/plugin-dialog";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { save } from "../api";
 import { api, EncodeOptions, errorMessage, FileRow, StudioTexture } from "../api";
 import { useI18n } from "../i18n";
 import { useApp } from "../state";

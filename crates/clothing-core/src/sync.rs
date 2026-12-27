@@ -238,6 +238,7 @@ pub fn rel_key(rel: &str) -> String {
 pub(crate) fn ignored(name: &str) -> bool {
     let n = name.to_lowercase();
     n.starts_with(".star-")
+        || n.starts_with("._")
         || n.starts_with("~$")
         || n == "desktop.ini"
         || n == "thumbs.db"

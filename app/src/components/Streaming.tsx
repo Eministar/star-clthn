@@ -1,7 +1,7 @@
 import { Button } from "@fluentui/react-components";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
+import { save } from "../api";
 import { SourceRow, errorMessage, formatBytes } from "../api";
 import { useApp } from "../state";
 import { useI18n } from "../i18n";

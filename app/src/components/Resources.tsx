@@ -1,5 +1,5 @@
 import { Streaming } from "./Streaming";
-import { save } from "@tauri-apps/plugin-dialog";
+import { save } from "../api";
 import {
   Button,
   Checkbox,

@@ -3,7 +3,8 @@ import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, DialogTrigger, Spinner,
 } from "@fluentui/react-components";
 import { invoke } from "@tauri-apps/api/core";
-import { open as openFile, save } from "@tauri-apps/plugin-dialog";
+import { open as openFile } from "@tauri-apps/plugin-dialog";
+import { save } from "../api";
 import { errorMessage } from "../api";
 import { useI18n } from "../i18n";
 import { useApp } from "../state";

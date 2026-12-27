@@ -11,7 +11,8 @@ import {
   Info20Regular,
 } from "@fluentui/react-icons";
 import { listen } from "@tauri-apps/api/event";
-import { ask, save } from "@tauri-apps/plugin-dialog";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { save } from "../api";
 import { formatDate, Lang, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { asUpdateError, UpdateError, UpdateProgress, UpdateStatus, updaterApi, updateT } from "../updater";
@@ -101,7 +102,7 @@ export function UpdatePanel() {
     try {
       let file:string|null=null;
       if(installer){
-        file=await save({defaultPath:"STAR.Clothing.Manager_"+target+"_x64-setup.exe",filters:[{name:"Installer",extensions:["exe"]}]});
+        file=await save({defaultPath:"STAR.Clothing.Manager_"+target+st.packageSuffix,filters:[{name:"Installer",extensions:[st.packageSuffix.split(".").pop()!]}]});
         if(!file)return;
       } else {
         const warning=de ?

@@ -1,8 +1,7 @@
 import { Button, Checkbox, Field, Select, Slider, Spinner } from "@fluentui/react-components";
 import { ArrowDownload20Regular, ArrowReset20Regular } from "@fluentui/react-icons";
-import { save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
-import { api, errorMessage, formatBytes, ItemDetail, TextureChannel } from "../api";
+import { save, api, errorMessage, formatBytes, ItemDetail, TextureChannel } from "../api";
 import { useI18n } from "../i18n";
 import { useApp } from "../state";
 import { usePreviewRequest } from "./previewRequests";
@@ -67,7 +66,7 @@ export default function TextureViewer({ variations, active: selected }: { variat
     const element = surfaces.current;
     if (!element) return;
     const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.altKey) return;
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) return;
       event.preventDefault();
       zoomBy(event.deltaY < 0 ? 1.15 : 1 / 1.15);
     };

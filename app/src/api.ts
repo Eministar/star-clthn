@@ -1,4 +1,5 @@
 // Typed wrappers around the Tauri commands exposed by src-tauri/src/lib.rs.
+import { save as saveDialog, type SaveDialogOptions } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 
 export interface ApiError {
@@ -18,6 +19,7 @@ export interface AppInfo {
   logsDir: string;
   defaultProjectsDir: string;
   accentColor: string | null;
+  saveFilters: boolean;
 }
 
 export interface Settings {
@@ -635,7 +637,7 @@ export const api = {
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
   recentProjects: () => invoke<RecentProject[]>("recent_projects"),
   forgetRecent: (path: string) => invoke<void>("forget_recent", { path }),
-  /** Opens an existing folder in Explorer (folders only, never files). */
+  /** Opens an existing folder in Explorer or Finder (folders only, never files). */
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   safePlan:(id:string, resolve:string[],probe:boolean)=>invoke<{digest:string;phase:string;added:string[];removed:string[];replaced:string[];hardlinks:boolean|null;history:string[]}>("safe_plan",{id,resolve,probe}),
   safeStage:(id:string,resolve:string[],digest:string)=>invoke<number>("safe_stage",{id,resolve,digest}),
@@ -797,4 +799,10 @@ export function formatBytes(n: number): string {
 
 export function itemName(i: Pick<ItemRow, "slotCode" | "drawable">): string {
   return `${i.slotCode}_${String(i.drawable).padStart(3, "0")}`;
+}
+
+/** Save dialog; without file type filters on systems that cannot show them. */
+export async function save(options: SaveDialogOptions): Promise<string | null> {
+  const { saveFilters } = await api.appInfo();
+  return saveDialog(saveFilters ? options : { ...options, filters: undefined });
 }
