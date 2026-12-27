@@ -526,6 +526,25 @@ pub struct ClientConfig {
     note: String,
 }
 
+#[cfg(windows)]
+const CLAUDE_DESKTOP: &str = r"%APPDATA%\Claude\claude_desktop_config.json";
+#[cfg(not(windows))]
+const CLAUDE_DESKTOP: &str = "~/Library/Application Support/Claude/claude_desktop_config.json";
+const SHELL: &str = if cfg!(windows) { "powershell" } else { "bash" };
+
+/// Path in the notation of this system.
+fn native(p: &str) -> String {
+    if cfg!(windows) {
+        p.replace('/', "\\")
+    } else {
+        p.into()
+    }
+}
+
+fn home_file(p: &str) -> String {
+    native(&format!("{}/{p}", if cfg!(windows) { "%USERPROFILE%" } else { "~" }))
+}
+
 fn toml_str(s: &str) -> String {
     // literal string: no escapes needed for Windows paths
     if s.contains('\'') {
@@ -559,7 +578,7 @@ pub fn client_configs(h: &McpHost) -> Vec<ClientConfig> {
         name: "Claude Code",
         transport: "stdio",
         target: "Terminal".into(),
-        language: "powershell",
+        language: SHELL,
         snippet: format!("claude mcp add --transport stdio --scope user {SERVER_KEY} -- {exe_q} --mcp-stdio"),
         note: "Startet die App ohne Fenster als MCP-Server, sobald Claude Code ihn braucht. Alternativ in .mcp.json des Projekts eintragen.".into(),
     });
@@ -568,7 +587,7 @@ pub fn client_configs(h: &McpHost) -> Vec<ClientConfig> {
         name: "Claude Code",
         transport: "http",
         target: "Terminal".into(),
-        language: "powershell",
+        language: SHELL,
         snippet: if token {
             format!("claude mcp add --transport http --scope user {SERVER_KEY} {url} --header \"Authorization: {bearer}\"")
         } else {
@@ -581,7 +600,7 @@ pub fn client_configs(h: &McpHost) -> Vec<ClientConfig> {
         id: "claude-desktop",
         name: "Claude Desktop",
         transport: "stdio",
-        target: r"%APPDATA%\Claude\claude_desktop_config.json".into(),
+        target: CLAUDE_DESKTOP.into(),
         language: "json",
         snippet: pretty(json!({ "mcpServers": { SERVER_KEY: stdio_json } })),
         note: "Eintrag in „mcpServers“ ergänzen und Claude Desktop neu starten.".into(),
@@ -591,10 +610,10 @@ pub fn client_configs(h: &McpHost) -> Vec<ClientConfig> {
         id: "cursor",
         name: "Cursor",
         transport: "stdio",
-        target: r"%USERPROFILE%\.cursor\mcp.json".into(),
+        target: home_file(".cursor/mcp.json"),
         language: "json",
         snippet: pretty(json!({ "mcpServers": { SERVER_KEY: stdio_json } })),
-        note: "Global für alle Projekte; alternativ .cursor\\mcp.json im Projektordner.".into(),
+        note: "Global für alle Projekte; alternativ .cursor/mcp.json im Projektordner.".into(),
     });
     let mut cursor_http = json!({ "url": url });
     if token {
@@ -604,7 +623,7 @@ pub fn client_configs(h: &McpHost) -> Vec<ClientConfig> {
         id: "cursor",
         name: "Cursor",
         transport: "http",
-        target: r"%USERPROFILE%\.cursor\mcp.json".into(),
+        target: home_file(".cursor/mcp.json"),
         language: "json",
         snippet: pretty(json!({ "mcpServers": { SERVER_KEY: cursor_http } })),
         note: "Verbindet sich mit der laufenden App.".into(),
@@ -614,7 +633,7 @@ pub fn client_configs(h: &McpHost) -> Vec<ClientConfig> {
         id: "vscode",
         name: "VS Code",
         transport: "stdio",
-        target: r".vscode\mcp.json".into(),
+        target: native(".vscode/mcp.json"),
         language: "json",
         snippet: pretty(json!({ "servers": { SERVER_KEY: { "type": "stdio", "command": exe, "args": ["--mcp-stdio"] } } })),
         note: "Im Arbeitsbereich oder über „MCP: Open User Configuration“.".into(),
@@ -627,7 +646,7 @@ pub fn client_configs(h: &McpHost) -> Vec<ClientConfig> {
         id: "vscode",
         name: "VS Code",
         transport: "http",
-        target: r".vscode\mcp.json".into(),
+        target: native(".vscode/mcp.json"),
         language: "json",
         snippet: pretty(json!({ "servers": { SERVER_KEY: vs_http } })),
         note: "Verbindet sich mit der laufenden App.".into(),
@@ -637,7 +656,7 @@ pub fn client_configs(h: &McpHost) -> Vec<ClientConfig> {
         id: "codex",
         name: "Codex",
         transport: "stdio",
-        target: r"%USERPROFILE%\.codex\config.toml".into(),
+        target: home_file(".codex/config.toml"),
         language: "toml",
         snippet: format!(
             "[mcp_servers.{key}]\ncommand = {cmd}\nargs = [\"--mcp-stdio\"]\nstartup_timeout_sec = 30\n",
@@ -650,7 +669,7 @@ pub fn client_configs(h: &McpHost) -> Vec<ClientConfig> {
         id: "codex",
         name: "Codex",
         transport: "http",
-        target: r"%USERPROFILE%\.codex\config.toml".into(),
+        target: home_file(".codex/config.toml"),
         language: "toml",
         snippet: if token {
             format!(
@@ -674,7 +693,7 @@ pub fn client_configs(h: &McpHost) -> Vec<ClientConfig> {
         id: "gemini",
         name: "Gemini CLI",
         transport: "stdio",
-        target: r"%USERPROFILE%\.gemini\settings.json".into(),
+        target: home_file(".gemini/settings.json"),
         language: "json",
         snippet: pretty(json!({ "mcpServers": { SERVER_KEY: { "command": exe, "args": ["--mcp-stdio"], "timeout": 600000 } } })),
         note: "Eintrag in „mcpServers“ ergänzen.".into(),
@@ -687,7 +706,7 @@ pub fn client_configs(h: &McpHost) -> Vec<ClientConfig> {
         id: "gemini",
         name: "Gemini CLI",
         transport: "http",
-        target: r"%USERPROFILE%\.gemini\settings.json".into(),
+        target: home_file(".gemini/settings.json"),
         language: "json",
         snippet: pretty(json!({ "mcpServers": { SERVER_KEY: gem_http } })),
         note: "Verbindet sich mit der laufenden App.".into(),

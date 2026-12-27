@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, Checkbox, Slider } from "@fluentui/react-components";
-import { save } from "@tauri-apps/plugin-dialog";
+import { save } from "../api";
 import { useEffect, useRef, useState } from "react";
 import { createViewer, applyMaterials } from "./ModelViewer";
 import { api, errorMessage, PreviewGeometry, PreviewMaterials } from "../api";

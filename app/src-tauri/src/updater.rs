@@ -30,6 +30,18 @@ pub fn endpoint() -> Option<String> {
         .map(|r| format!("https://github.com/{r}/releases/latest/download/latest.json"))
 }
 
+/// Ending of the signed update package on a release. Windows gets the NSIS
+/// installer, macOS the packed universal app (Intel and Apple Silicon).
+const PACKAGE_SUFFIX: &str = if cfg!(target_os = "macos") {
+    "_universal.app.tar.gz"
+} else {
+    "_x64-setup.exe"
+};
+
+fn package_name(v: impl std::fmt::Display) -> String {
+    format!("STAR.Clothing.Manager_{v}{PACKAGE_SUFFIX}")
+}
+
 /// `owner/name` with GitHub's allowed characters.
 fn is_repo_slug(r: &str) -> bool {
     let mut parts = r.split('/');
@@ -114,6 +126,8 @@ pub struct UpdateStatus {
     /// False for local builds without an update source.
     configured: bool,
     catalog: bool,
+    /// See [`PACKAGE_SUFFIX`]; the UI suggests a file name with it.
+    package_suffix: &'static str,
     endpoint: Option<String>,
     prefs: UpdatePrefs,
     available: Option<AvailableUpdate>,
@@ -149,6 +163,7 @@ pub fn status(app: &AppHandle, st: &UpdaterState) -> UpdateStatus {
         current_version: app.package_info().version.to_string(),
         configured: endpoint().is_some(),
         catalog: repository().is_some(),
+        package_suffix: PACKAGE_SUFFIX,
         endpoint: endpoint(),
         prefs: st.prefs(),
         available: st.pending.lock().unwrap().as_ref().map(available),
@@ -461,8 +476,8 @@ fn parse_releases(value: serde_json::Value) -> Vec<String> {
         let Some(assets) = row["assets"].as_array() else {
             continue;
         };
-        let exe = format!("STAR.Clothing.Manager_{v}_x64-setup.exe");
-        if ["latest.json", &exe, &format!("{exe}.sig")]
+        let package = package_name(&v);
+        if ["latest.json", &package, &format!("{package}.sig")]
             .iter()
             .all(|n| assets.iter().any(|a| a["name"] == *n))
         {
@@ -500,7 +515,7 @@ async fn releases() -> Result<Vec<String>, UpdateError> {
         serde_json::from_slice(&body).map_err(|e| simple("network", e.to_string()))?,
     );
     if list.is_empty() {
-        return Err(simple("network", "No compatible Windows releases"));
+        return Err(simple("network", "No compatible releases for this system"));
     }
     Ok(list)
 }
@@ -512,10 +527,7 @@ fn manifest(v: &str) -> Result<String, UpdateError> {
     ))
 }
 fn validate_target(update: &Update, v: &str) -> Result<(), UpdateError> {
-    let expected = manifest(v)?.replace(
-        "latest.json",
-        &format!("STAR.Clothing.Manager_{v}_x64-setup.exe"),
-    );
+    let expected = manifest(v)?.replace("latest.json", &package_name(v));
     if update.version != v
         || update.download_url.as_str() != expected
         || update.signature.is_empty()
@@ -554,7 +566,10 @@ pub async fn update_switch(
     if save.as_ref().is_some_and(|p| {
         !p.is_absolute()
             || p.exists()
-            || p.extension().is_none_or(|x| !x.eq_ignore_ascii_case("exe"))
+            || PACKAGE_SUFFIX.rsplit('.').next()
+                != p.extension()
+                    .map(|x| x.to_string_lossy().to_ascii_lowercase())
+                    .as_deref()
     }) {
         return Err(simple("io", "Choose a new installer path"));
     }
@@ -600,7 +615,7 @@ mod tests {
     #[test]
     fn stable_rc_and_rollback_catalog() {
         let row=|v:&str|serde_json::json!({"tag_name":format!("v{v}"),"draft":false,"prerelease":v.contains("-rc."),"assets":[
-            {"name":"latest.json"},{"name":format!("STAR.Clothing.Manager_{v}_x64-setup.exe")},{"name":format!("STAR.Clothing.Manager_{v}_x64-setup.exe.sig")}
+            {"name":"latest.json"},{"name":package_name(v)},{"name":format!("{}.sig",package_name(v))}
         ]});
         let mut hidden=row("1.0.0");
         hidden["draft"]=serde_json::json!(true);

@@ -1,10 +1,9 @@
 import { Button, Checkbox, Field, Popover, PopoverSurface, PopoverTrigger, Select, Slider, Spinner } from "@fluentui/react-components";
 import { ArrowReset20Regular, Camera20Regular, Settings20Regular, ZoomIn20Regular, ZoomOut20Regular } from "@fluentui/react-icons";
-import { save } from "@tauri-apps/plugin-dialog";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { api, errorMessage, FileRow, PreviewGeometry, PreviewMaterials } from "../api";
+import { save, api, errorMessage, FileRow, PreviewGeometry, PreviewMaterials } from "../api";
 import { useI18n } from "../i18n";
 import { useApp } from "../state";
 import { usePreviewRequest } from "./previewRequests";

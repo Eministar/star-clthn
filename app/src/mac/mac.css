@@ -1,0 +1,245 @@
+/* macOS appearance. Everything is scoped to html.mac, Windows is unaffected.
+   The sidebar shows the window's NSVisualEffectView (material "sidebar",
+   tauri.macos.conf.json); the content area is opaque like in System Settings. */
+
+html.mac {
+  --window: #f6f6f6;
+  --layer: var(--window);
+  --layer-alt: #ffffff;
+  --card: #ffffff;
+  --card-hover: #fafafa;
+  --stroke: rgba(0, 0, 0, 0.08);
+  --stroke-strong: rgba(0, 0, 0, 0.12);
+  --subtle-hover: rgba(0, 0, 0, 0.05);
+  --subtle-pressed: rgba(0, 0, 0, 0.09);
+  --text-secondary: rgba(0, 0, 0, 0.55);
+  --text-tertiary: rgba(0, 0, 0, 0.4);
+  --fallback-bg: #ececec;
+  --control: #ffffff;
+  --control-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 1px 1.5px rgba(0, 0, 0, 0.14);
+  --control-pressed: #ececec;
+  --track: rgba(0, 0, 0, 0.09);
+  --segment: #ffffff;
+}
+html.mac[data-theme="dark"] {
+  --window: #1e1e1e;
+  --layer: var(--window);
+  --layer-alt: #2a2a2a;
+  --card: #292929;
+  --card-hover: #303030;
+  --stroke: rgba(255, 255, 255, 0.09);
+  --stroke-strong: rgba(255, 255, 255, 0.14);
+  --subtle-hover: rgba(255, 255, 255, 0.07);
+  --subtle-pressed: rgba(255, 255, 255, 0.11);
+  --text-secondary: rgba(255, 255, 255, 0.55);
+  --text-tertiary: rgba(255, 255, 255, 0.4);
+  --fallback-bg: #282828;
+  --control: #5a5a5c;
+  --control-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.4), inset 0 0.5px 0 rgba(255, 255, 255, 0.14), 0 1px 1px rgba(0, 0, 0, 0.25);
+  --control-pressed: #6c6c6e;
+  --track: rgba(255, 255, 255, 0.1);
+  --segment: #636366;
+}
+
+html.mac,
+html.mac body,
+html.mac #root {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  font-size: 13px;
+}
+html.mac body { -webkit-user-select: none; cursor: default; }
+html.mac input, html.mac textarea, html.mac .selectable { -webkit-user-select: text; }
+html.mac button, html.mac .card.clickable, html.mac .project-target:enabled { cursor: default; }
+html.mac .mono, html.mac .issue-files li, html.mac .code-block {
+  font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace;
+  font-size: 11px;
+}
+
+/* ---- sidebar */
+html.mac .nav { padding: 0 10px 10px; transition: none; }
+.mac-titlebar { height: 52px; flex-shrink: 0; }
+html.mac .nav-item { height: 30px; margin: 1px 0; padding: 0 8px; gap: 8px; border-radius: 6px; font-size: 13px; }
+html.mac .nav-item svg { width: 18px; height: 18px; color: var(--accent); }
+html.mac .nav-item:hover { background: transparent; }
+html.mac .nav-item:active { background: var(--subtle-pressed); }
+html.mac .nav-item.selected { background: var(--accent); color: #fff; }
+html.mac .nav-item.selected svg { color: #fff; }
+html.mac .nav-item.selected::before { display: none; }
+html.mac .nav-item.active-project { height: 44px; margin-bottom: 6px; background: var(--subtle-hover); }
+html.mac .active-project small { font-size: 11px; }
+html.mac .active-project strong { font-weight: 500; }
+
+/* ---- toolbar (unified title bar) */
+html.mac .content { border-top: none; border-radius: 0; background: var(--window); border-left: 1px solid var(--stroke-strong); }
+.mac-toolbar {
+  display: flex;
+  align-items: center;
+  height: 52px;
+  flex-shrink: 0;
+  padding: 0 16px 0 10px;
+  border-bottom: 1px solid var(--stroke);
+}
+/* sidebar hidden: keep clear of the red, yellow and green buttons */
+.mac-toolbar.under-window-buttons { padding-left: 86px; }
+.mac-sidebar-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 28px;
+  margin-right: 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.mac-sidebar-toggle:hover { background: var(--subtle-hover); }
+.mac-sidebar-toggle:active { background: var(--subtle-pressed); }
+.mac-toolbar-slot { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; }
+html.mac .mac-toolbar .page-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 52px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mac-toolbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: 12px; }
+
+/* ---- pages */
+html.mac .page { padding: 20px 24px 24px; animation: none; }
+html.mac .page.fill { padding-bottom: 0; }
+html.mac .page-subtitle { margin: 0 0 16px; }
+html.mac .jobs-bar { padding: 10px 24px 0; }
+html.mac .section-title { font-size: 13px; line-height: 18px; margin: 22px 0 8px; }
+
+/* Grouped rows with separators, as in System Settings */
+html.mac .card { border-radius: 8px; padding: 9px 12px; min-height: 40px; gap: 12px; box-sizing: border-box; }
+html.mac .card.update-hero { padding: 16px; }
+html.mac .card.recent-project { padding: 0 8px 0 0; }
+html.mac .card.clickable:active { background: var(--subtle-pressed); }
+html.mac .card .card-desc { font-size: 11px; }
+html.mac .project-target { padding: 9px 12px; gap: 12px; }
+html.mac .project-target:enabled:hover { background: transparent; }
+@supports selector(:has(a)) {
+  html.mac .card:has(+ .card) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  html.mac .card + .card { margin-top: 0; border-top: none; border-top-left-radius: 0; border-top-right-radius: 0; }
+}
+
+/* ---- lists */
+html.mac .list-header { height: 26px; font-size: 11px; font-weight: 500; }
+html.mac .list-row { border-radius: 6px; font-size: 13px; }
+html.mac .list-row:hover { background: transparent; }
+html.mac .list-row.selected { background: var(--accent); box-shadow: none; }
+html.mac .list-row.selected,
+html.mac .list-row.selected .muted,
+html.mac .list-row.selected .tertiary,
+html.mac .list-row.selected small { color: #fff; }
+
+/* ---- push buttons */
+html.mac .fui-Button { min-width: 0; border-radius: 6px; font-weight: 400; transition: none; }
+html.mac .fui-Button svg { width: 16px; height: 16px; }
+html.mac .mac-secondary { border-color: transparent; background: var(--control); box-shadow: var(--control-shadow); }
+html.mac .mac-secondary:active { background: var(--control-pressed); }
+html.mac .mac-primary { background: var(--accent); color: #fff; box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.25); }
+html.mac .mac-primary:active { filter: brightness(0.9); }
+html.mac .fui-Button:disabled { opacity: 0.45; }
+
+/* ---- fields */
+html.mac .fui-Input::after,
+html.mac .fui-SearchBox::after,
+html.mac .fui-SpinButton::before,
+html.mac .fui-SpinButton::after,
+html.mac .fui-Textarea::after,
+html.mac .fui-Dropdown::after,
+html.mac .fui-Select::after { display: none; }
+html.mac .fui-Input,
+html.mac .fui-SpinButton,
+html.mac .fui-Textarea { min-height: 28px; border: 1px solid var(--stroke-strong); border-radius: 6px; background: var(--layer-alt); }
+html.mac .fui-Input:focus-within,
+html.mac .fui-SpinButton:focus-within,
+html.mac .fui-Textarea:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.3); }
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  html.mac .fui-Input:focus-within,
+  html.mac .fui-SpinButton:focus-within,
+  html.mac .fui-Textarea:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+}
+html.mac .fui-SearchBox { border-radius: 7px; background: var(--track); border-color: transparent; }
+
+/* pop-up buttons */
+html.mac .fui-Dropdown,
+html.mac .fui-Select__select { border: none; border-radius: 6px; background: var(--control); box-shadow: var(--control-shadow); }
+html.mac .fui-Dropdown__button { padding-top: 0; padding-bottom: 0; min-height: 26px; }
+html.mac .fui-Select__select { height: 26px; color: inherit; -webkit-appearance: none; }
+html.mac .fui-Dropdown__expandIcon,
+html.mac .fui-Select__icon { color: var(--accent); }
+
+/* menus */
+html.mac .fui-MenuPopover,
+html.mac .fui-Listbox { border-radius: 8px; padding: 5px; }
+html.mac .fui-MenuItem,
+html.mac .fui-Option { min-height: 24px; padding: 3px 8px; border-radius: 5px; }
+html.mac .fui-MenuItem:hover,
+html.mac .fui-Option:hover { background: var(--accent); color: #fff; }
+html.mac .fui-Option:hover .fui-Option__checkIcon { color: #fff; }
+
+/* ---- switch */
+html.mac .fui-Switch__indicator {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 10px;
+  background: var(--stroke-strong);
+  box-shadow: inset 0 0 1px rgba(0, 0, 0, 0.25);
+}
+html.mac .fui-Switch__indicator > * { display: none; }
+html.mac .fui-Switch__indicator::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: transform 180ms ease;
+}
+html.mac .fui-Switch__input:checked ~ .fui-Switch__indicator { background: var(--accent); }
+html.mac .fui-Switch__input:checked ~ .fui-Switch__indicator::after { transform: translateX(16px); }
+html.mac .fui-Switch__input:disabled ~ .fui-Switch__indicator { opacity: 0.45; }
+
+/* ---- checkbox */
+html.mac .fui-Checkbox__indicator { border-radius: 4px; border-color: var(--stroke-strong); background: var(--control); box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.12); }
+html.mac .fui-Checkbox__input:checked ~ .fui-Checkbox__indicator,
+html.mac .fui-Checkbox__input:indeterminate ~ .fui-Checkbox__indicator { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* ---- tabs → segmented control */
+html.mac .fui-TabList { align-self: flex-start; width: -webkit-max-content; width: max-content; max-width: 100%; background: var(--track); border-radius: 7px; padding: 2px; }
+html.mac .fui-Tab { min-height: 0; padding: 3px 12px; border-radius: 5px; }
+html.mac .fui-Tab::before, html.mac .fui-Tab::after { display: none; }
+html.mac .fui-Tab[aria-selected="true"] { background: var(--segment); box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.25); }
+html.mac .fui-Tab .fui-Tab__content { font-weight: 400; }
+html.mac .preview-heading { border-bottom: none; }
+
+/* ---- dialogs: confirm button on the right */
+html.mac .fui-DialogSurface { border-radius: 12px; padding: 20px; }
+html.mac .fui-DialogSurface .fui-DialogActions { display: flex; justify-content: flex-end; }
+html.mac .fui-DialogActions .mac-primary { order: 1; }
+html.mac .fui-DialogTitle { font-size: 13px; line-height: 18px; font-weight: 600; }
+html.mac .fui-Toast { border-radius: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  html.mac .fui-Switch__indicator::after { transition: none; }
+}
+/* Safari < 15.4 has no dynamic viewport units */
+@supports not (height: 100dvh) {
+  .clothing-preview.expanded { --stage-height: calc(100vh - 245px); }
+  .detached-preview .clothing-preview:not(.expanded) { --stage-height: calc(100vh - 290px); }
+}
