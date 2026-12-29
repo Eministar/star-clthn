@@ -8,6 +8,19 @@ import { useI18n } from "../i18n";
 import { useApp } from "../state";
 import { usePreviewRequest } from "./previewRequests";
 import { decode } from "./uv";
+import type { Vec } from "./decal";
+
+/** A point on the model: position in model space, texture position and what is up on screen. */
+export type Hit = { p: Vec; u: number; v: number; texture: string | null; file: number; drawable: number; up: Vec };
+/** Lets the layer editor work directly on the model. Dragging turns the camera unless `down` takes the point. */
+export type ModelEdit = {
+  frame: { corners: Vec[]; normal: Vec } | null;
+  down: (hit: Hit) => boolean;
+  move: (hit: Hit) => void;
+  grab: () => void;
+  transform: (scale: number, turn: number) => void;
+  up: () => void;
+};
 
 const VIEWS = {
   front: [0, 0, 1],
@@ -80,7 +93,8 @@ export function createViewer(host: HTMLDivElement, lost: () => void, transparent
   let frame = 0;
   let aspect = 1;
   let halfSize = new THREE.Vector3(.5, .5, .5);
-  const render = () => renderer.render(scene, controls.object);
+  let onFrame = () => {};
+  const render = () => { renderer.render(scene, controls.object); onFrame(); };
   const refresh = () => {
     if (frame) return;
     frame = requestAnimationFrame(() => { frame = 0; render(); });
@@ -106,11 +120,11 @@ export function createViewer(host: HTMLDivElement, lost: () => void, transparent
   };
   const observer = new ResizeObserver(resize);
   observer.observe(host);
-  const setView = (view: View, minimum = 0) => {
+  const setView = (view: View, minimum = 0, evenLight = transparent) => {
     controls.target.set(0, 0, 0);
     const direction = new THREE.Vector3(...VIEWS[view]).normalize();
     // Product images light every side alike, the interactive view keeps a fixed light.
-    if (transparent) key.position.set(3, 5, 6).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(direction.x, direction.z));
+    if (evenLight) key.position.set(3, 5, 6).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(direction.x, direction.z));
     const right = new THREE.Vector3(0, 1, 0).cross(direction).normalize();
     const up = direction.clone().cross(right);
     const vertical = Math.tan(THREE.MathUtils.degToRad(perspective.fov / 2));
@@ -143,7 +157,33 @@ export function createViewer(host: HTMLDivElement, lost: () => void, transparent
   };
   setView("reset");
   return {
-    canvas, group, refresh, setView, clear,
+    canvas, group, refresh, setView, clear, controls,
+    setOnFrame(f: () => void) { onFrame = f; },
+    pick(clientX: number, clientY: number) {
+      const box = canvas.getBoundingClientRect(), camera = controls.object;
+      const x = (clientX - box.left) / box.width * 2 - 1, y = 1 - (clientY - box.top) / box.height * 2;
+      if (Math.abs(x) > 1 || Math.abs(y) > 1) return null;
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(x, y), camera);
+      const hit = ray.intersectObjects(group.children.filter((m) => m.visible), false)[0];
+      if (!hit?.uv) return null;
+      const turn = hit.object.getWorldQuaternion(new THREE.Quaternion()).invert();
+      return {
+        p: hit.object.worldToLocal(hit.point.clone()).toArray() as Vec, u: hit.uv.x, v: hit.uv.y,
+        shader: hit.object.userData.shader as number,
+        up: new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).applyQuaternion(turn).toArray() as Vec,
+      };
+    },
+    /** Model space to pixels within the canvas, null when the surface there faces away. */
+    project(points: Vec[], normal: Vec) {
+      const mesh = group.children[0], camera = controls.object;
+      if (!mesh) return null;
+      const world = points.map((p) => mesh.localToWorld(new THREE.Vector3(...p)));
+      const facing = new THREE.Vector3(...normal).transformDirection(mesh.matrixWorld);
+      const towards = camera instanceof THREE.OrthographicCamera ? camera.position.clone().sub(controls.target) : camera.position.clone().sub(world[0]);
+      if (facing.dot(towards) <= 0) return null;
+      return world.map((p) => { p.project(camera); return [(p.x + 1) / 2 * canvas.clientWidth, (1 - p.y) / 2 * canvas.clientHeight]; });
+    },
     focusSegment(segment:number[][]){
       const midpoint=new THREE.Vector3().fromArray(segment[0]).lerp(new THREE.Vector3().fromArray(segment[1]),.5);
       midpoint.applyAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2);
@@ -219,18 +259,19 @@ export function createViewer(host: HTMLDivElement, lost: () => void, transparent
   };
 }
 
-export function applyMaterials(runtime: { group: THREE.Group; refresh: () => void }, maps: PreviewMaterials | undefined,
+type Maps = Omit<PreviewMaterials, "images"> & { images: Record<string, string | HTMLCanvasElement> };
+export function applyMaterials(runtime: { group: THREE.Group; refresh: () => void }, maps: Maps | undefined,
   textured: boolean, normalEnabled: boolean, specularEnabled: boolean, failure: () => void, children = runtime.group.children, manager?: THREE.LoadingManager) {
   const textures = new Map<string, THREE.Texture>();
   const loader = new THREE.TextureLoader(manager);
   let active = true;
   const load = (name: string | null, color = false) => {
-    const path = name ? maps?.images[name] : null;
+    const path: string | HTMLCanvasElement | null | undefined = name ? maps?.images[name] : null;
     if (!path) return null;
     const cacheKey = String(color) + name;
     const cached = textures.get(cacheKey);
     if (cached) return cached;
-    const texture = loader.load(path, () => { if (active) runtime.refresh(); }, undefined, () => { if (active) failure(); });
+    const texture = typeof path !== "string" ? new THREE.CanvasTexture(path) : loader.load(path, () => { if (active) runtime.refresh(); }, undefined, () => { if (active) failure(); });
     texture.flipY = false;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -259,8 +300,13 @@ export function applyMaterials(runtime: { group: THREE.Group; refresh: () => voi
   };
 }
 
-export default function ModelViewer({ files, variant, name, thumbnails, popoverMount, overlay }: {
-  overlay?: {name:string; image:string};
+export default function ModelViewer({ files, variant, name, thumbnails, popoverMount, overlay, edit, pick, onReady }: {
+  /** The model is loaded and shows its textures. */
+  onReady?: (viewer: ReturnType<typeof createViewer>) => void;
+  /** Replaces a texture live. A new `version` uploads the canvas again. */
+  overlay?: { name: string; image: HTMLCanvasElement; version: number };
+  edit?: ModelEdit;
+  pick?: React.RefObject<((x: number, y: number) => Hit | null) | null>;
   files: FileRow[]; variant?: number; name: string; thumbnails: ReactNode;
   popoverMount?: HTMLElement | null;
 }) {
@@ -320,7 +366,7 @@ export default function ModelViewer({ files, variant, name, thumbnails, popoverM
     const runtime = viewer.current;
     if (!runtime || !geometry?.value) return;
     setMapError(false);
-    let bound = maps?.value;
+    let bound: Maps | undefined = maps?.value;
     if (bound && overlay) {
       const images = {...bound.images};
       const targets = bound.materials.filter(m=>m.externalDiffuse===overlay.name && m.diffuse);
@@ -328,8 +374,96 @@ export default function ModelViewer({ files, variant, name, thumbnails, popoverM
       for(const m of targets)images[m.diffuse!]=overlay.image;
       bound={...bound,images};
     }
-    return applyMaterials(runtime, bound, textured, normal, specular, () => setMapError(true));
+    const undo = applyMaterials(runtime, bound, textured, normal, specular, () => setMapError(true));
+    if (bound) onReady?.(runtime);
+    return undo;
   }, [geometry?.value, maps?.value, textured, normal, specular, overlay?.image, overlay?.name]);
+  useEffect(() => {
+    const runtime = viewer.current;
+    if (!runtime || !overlay) return;
+    for (const mesh of runtime.group.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhongMaterial>[]) {
+      if (mesh.material.map?.image === overlay.image) mesh.material.map!.needsUpdate = true;
+    }
+    runtime.refresh();
+  }, [overlay?.version]);
+
+  const frame = useRef<SVGSVGElement>(null);
+  const hitAt = (x: number, y: number): Hit | null => {
+    const hit = viewer.current?.pick(x, y);
+    return hit ? { ...hit, texture: maps?.value?.materials[hit.shader]?.externalDiffuse ?? null, file: file.id, drawable: index } : null;
+  };
+  const latest = useRef({ edit, hitAt });
+  latest.current = { edit, hitAt };
+  if (pick) pick.current = hitAt;
+  const drawFrame = () => {
+    const svg = frame.current, shape = latest.current.edit?.frame;
+    if (!svg) return;
+    const c = shape && viewer.current?.project(shape.corners, shape.normal);
+    svg.style.display = c ? "" : "none";
+    if (!c) return;
+    const top = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2], middle = [(c[0][0] + c[2][0]) / 2, (c[0][1] + c[2][1]) / 2];
+    const length = Math.hypot(top[0] - middle[0], top[1] - middle[1]) || 1;
+    const knob = [0, 1].map((i) => top[i] + (top[i] - middle[i]) / length * 24);
+    svg.querySelector("polygon")!.setAttribute("points", c.map((p) => p.join()).join(" "));
+    const line = svg.querySelector("line")!;
+    line.setAttribute("x1", String(top[0])); line.setAttribute("y1", String(top[1]));
+    line.setAttribute("x2", String(knob[0])); line.setAttribute("y2", String(knob[1]));
+    svg.querySelectorAll("circle").forEach((e, i) => {
+      const [x, y] = i ? c[i - 1] : knob;
+      e.setAttribute("cx", String(x)); e.setAttribute("cy", String(y));
+    });
+    svg.dataset.middle = middle.join();
+  };
+  useEffect(drawFrame, [edit?.frame]);
+  useEffect(() => {
+    const element = host.current, runtime = viewer.current;
+    if (!element || !runtime || !edit) return;
+    runtime.setOnFrame(drawFrame);
+    let dragging = false;
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || e.target !== runtime.canvas) return;
+      const hit = latest.current.hitAt(e.clientX, e.clientY);
+      if (!hit || !latest.current.edit?.down(hit)) return;
+      e.stopPropagation(); // the camera stays still
+      dragging = true;
+      runtime.canvas.setPointerCapture(e.pointerId);
+    };
+    const move = (e: PointerEvent) => {
+      if (!dragging) return;
+      e.stopPropagation();
+      const hit = latest.current.hitAt(e.clientX, e.clientY);
+      if (hit) latest.current.edit?.move(hit);
+    };
+    const end = () => { if (dragging) { dragging = false; latest.current.edit?.up(); } };
+    element.addEventListener("pointerdown", down, true);
+    element.addEventListener("pointermove", move, true);
+    element.addEventListener("lostpointercapture", end, true);
+    return () => {
+      element.removeEventListener("pointerdown", down, true);
+      element.removeEventListener("pointermove", move, true);
+      element.removeEventListener("lostpointercapture", end, true);
+    };
+  }, [!!edit]);
+  const handle = useRef<{ length: number; angle: number; turn: boolean } | null>(null);
+  const reach = (e: React.PointerEvent) => {
+    const box = frame.current!.getBoundingClientRect(), [x, y] = frame.current!.dataset.middle!.split(",").map(Number);
+    return { length: Math.hypot(e.clientX - box.left - x, e.clientY - box.top - y) || 1, angle: Math.atan2(e.clientY - box.top - y, e.clientX - box.left - x) };
+  };
+  const handles = (turn: boolean) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      handle.current = { ...reach(e), turn };
+      edit!.grab();
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const start = handle.current;
+      if (!start) return;
+      const now = reach(e);
+      edit!.transform(start.turn ? 1 : now.length / start.length, start.turn ? (now.angle - start.angle) * 180 / Math.PI : 0);
+    },
+    onLostPointerCapture: () => { if (handle.current) { handle.current = null; edit!.up(); } },
+  });
   useEffect(() => {
     const runtime = viewer.current;
     if (!runtime) return;
@@ -409,6 +543,11 @@ export default function ModelViewer({ files, variant, name, thumbnails, popoverM
         if (e.key === "+" || e.key === "=") viewer.current?.zoomBy(1.2);
         if (e.key === "-") viewer.current?.zoomBy(1 / 1.2);
       }} />
+      {edit && <svg className="model-frame" ref={frame} style={{ display: "none" }}>
+        <polygon /><line />
+        <circle r="7" className="turn" data-testid="turn" {...handles(true)}><title>{de ? "Drehen" : "Rotate"}</title></circle>
+        {[0, 1, 2, 3].map((i) => <circle key={i} r="6" data-testid="resize" {...handles(false)}><title>{de ? "Größe ändern" : "Resize"}</title></circle>)}
+      </svg>}
       {(failure || !geometry?.value) && <div className="preview-status" role="status">
         {failure ?? <Spinner size="small" label={t("preview.modelLoading")} />}
       </div>}

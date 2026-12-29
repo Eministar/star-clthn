@@ -36,12 +36,15 @@ struct AppState {
     engine: Arc<Engine>,
     mcp: Arc<mcp::McpHost>,
     quick: Option<std::path::PathBuf>,
+    /// This instance is only the window that shows what an assistant does.
+    mcp_view: bool,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AppInfo {
     quick_path: Option<String>,
+    mcp_view: bool,
     version: String,
     data_dir: String,
     logs_dir: String,
@@ -118,6 +121,7 @@ fn app_info(s: State<AppState>) -> AppInfo {
     let e = &s.engine;
     AppInfo {
         quick_path:s.quick.as_ref().map(|p|p.display().to_string()),
+        mcp_view: s.mcp_view,
         version: env!("CARGO_PKG_VERSION").into(),
         data_dir: e.paths().data_dir.display().to_string(),
         logs_dir: e.paths().logs_dir().display().to_string(),
@@ -597,6 +601,22 @@ async fn stage_textures(
 }
 
 #[tauri::command]
+async fn stage_design(
+    s: State<'_, AppState>,
+    name: String,
+    png: Vec<u8>,
+    options: EncOpts,
+) -> Res<String> {
+    map(s.engine.stage_design(&name, &png, &options))
+}
+
+/// An image file dropped onto the layer editor, as a data URL.
+#[tauri::command]
+async fn read_image(path: std::path::PathBuf) -> Res<String> {
+    map(clothing_core::texstudio::layers::read_image(&path))
+}
+
+#[tauri::command]
 async fn preview_generated(
     s: State<'_, AppState>,
     files: Vec<std::path::PathBuf>,
@@ -861,6 +881,23 @@ fn mcp_tools(s: State<AppState>) -> Vec<Value> {
     mcp::tools(&s.mcp)
 }
 
+/// Steps and waiting design work for the live window. `steps` is null while the log has not grown past `seen`.
+#[tauri::command]
+fn mcp_live(s: State<AppState>, seen: u64) -> Value {
+    let audit = &s.mcp.server.audit;
+    let size = std::fs::metadata(audit.path()).map_or(0, |m| m.len());
+    serde_json::json!({
+        "size": size,
+        "steps": (size != seen).then(|| audit.live(200)),
+        "request": mcp_server::live::take_request(&s.engine.paths().mcp_dir()),
+    })
+}
+
+#[tauri::command]
+fn mcp_live_answer(s: State<AppState>, id: String, answer: Value) -> Result<(), String> {
+    mcp_server::live::give_answer(&s.engine.paths().mcp_dir(), &id, &answer)
+}
+
 #[tauri::command]
 fn mcp_audit(s: State<AppState>, lines: usize) -> Vec<Value> {
     mcp::audit_tail(&s.mcp, lines)
@@ -968,7 +1005,7 @@ pub fn run() {
                 }
             })
             .collect();
-        std::process::exit(mcp_server::run_cli(&args));
+        std::process::exit(mcp_server::run_cli(&args, std::env::current_exe().ok()));
     }
     let paths = AppPaths::default_location();
     #[cfg(debug_assertions)]
@@ -979,6 +1016,23 @@ pub fn run() {
         .and_then(|path|std::path::absolute(path).ok()).filter(|p|clothing_core::packs::supported(p));
     let mut isolated=quick.as_ref().map(|_|tempfile::Builder::new().prefix("star-quick-").tempdir().expect("Quick preview directory"));
     let paths=isolated.as_ref().map(|dir|AppPaths::at(dir.path().join("data"))).unwrap_or(paths);
+    let mcp_view = args.iter().any(|a| a == "--mcp-view");
+    let paths = args
+        .iter()
+        .position(|a| mcp_view && a == "--data-dir")
+        .and_then(|i| args.get(i + 1))
+        .map(AppPaths::at)
+        .unwrap_or(paths);
+    // One live window per data folder. Servers check the lock for a moment, so try more than once.
+    let _view_lock = mcp_view.then(|| {
+        for _ in 0..10 {
+            if let Ok(lock) = clothing_core::locks::try_lock(&paths.data_dir, mcp_server::live::LOCK, "KI live") {
+                return lock;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        std::process::exit(0)
+    });
     let _guard = init_logging(&paths);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting");
     let engine = Arc::new(Engine::new(paths));
@@ -994,6 +1048,7 @@ pub fn run() {
             engine: engine.clone(),
             mcp: mcp_host.clone(),
             quick:quick.clone(),
+            mcp_view,
         })
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -1016,6 +1071,16 @@ pub fn run() {
                 .set_activity_hook(Arc::new(move |tool: &str| {
                     let _ = h2.emit("mcp-activity", tool);
                 }));
+            if mcp_view {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_title("STAR · KI live");
+                    let _ = w.set_size(tauri::LogicalSize::new(1080.0, 720.0));
+                }
+                return Ok(());
+            }
+            if let Ok(exe) = std::env::current_exe() {
+                mcp_host.server.set_viewer(exe);
+            }
             if let Some(path)=quick {
                 if let Some(w)=app.get_webview_window("main"){
                     let _=w.set_title(&format!("{} · STAR Clothing Manager",path.file_name().unwrap_or_default().to_string_lossy()));
@@ -1123,6 +1188,8 @@ pub fn run() {
             studio_save,
             start_convert,
             stage_textures,
+            stage_design,
+            read_image,
             preview_generated,
             stage_generated,
             plan_merge,
@@ -1153,6 +1220,8 @@ pub fn run() {
             mcp_status,
             mcp_tools,
             mcp_audit,
+            mcp_live,
+            mcp_live_answer,
             mcp_generate_token,
             mcp_client_configs,
             mcp_close_session,

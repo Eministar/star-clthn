@@ -912,6 +912,8 @@ fn t_batch_thumbnails(ctx: &CallCtx, a: &Value) -> R {
     started(ctx, job, a)
 }
 
+#[path = "design_tool.rs"]
+mod design_tool;
 #[path = "layer_tools.rs"]
 mod layer_tools;
 include!("inspector_tools.rs");
@@ -1944,7 +1946,7 @@ pub fn all() -> Vec<ToolDef> {
         ]), &["planId"]), t_compare_fix),
         def("fix_errors", "Korrekturen ausführen", Edit, false, true, "Führt einen Korrekturplan aus (Sicherung, erneute Analyse, Rückgängig möglich). Verlustbehaftete Pläne brauchen Erweiterten Zugriff.", apply_props(), t_fix_errors),
         def("optimize_project", "Optimierung ausführen", Edit, false, true, "Führt einen Plan aus preview_optimization aus.", apply_props(), t_fix_errors),
-        layer_tools::read_tool(), layer_tools::save_tool(),
+        layer_tools::read_tool(), layer_tools::save_tool(), design_tool::tool(),
         def("get_model_rig","Modellbindung",Read,true,false,"Gewichte und Knochenzuordnung eines YDD.",obj(json!({"fileId":int("YDD",1,i64::MAX)}),&["fileId"]),t_model_rig),
         def("get_freemode_rig","Freemode-Skelett",Read,true,false,"Lokale YFT-Hierarchie in Ruhepose mit Knochen-IDs.",obj(json!({"gender":en("Freemode",&["male","female"])}),&["gender"]),t_rig),
         def("streaming_report","Streaming",Edit,false,false,"Geschätzter Speicher, LODs, Duplikate, 15 größte Einträge. Optional vollständiger JSON-Export.",obj(props([("projectId",s("Projekt-ID")),("resourceId",int("Resource",1,i64::MAX)),("outputPath",s("Neuer JSON-Pfad"))].into_iter().chain(wait_props()).collect()),&["projectId","resourceId"]),t_stream),

@@ -330,9 +330,11 @@ export function VariantEditor({ itemId, name, open: isOpen, onClose }: { itemId:
                   <ToolbarButton icon={<Add20Regular />} disabled={blocked || busy || rows.length >= 26} onClick={add}>
                     {t("variants.add")}
                   </ToolbarButton>
-                  <ToolbarButton icon={<Color20Regular />} disabled={blocked || busy || !selected.length || generating} onClick={() => setGenerating(true)}>
+                  <ToolbarButton icon={<Color20Regular />} disabled={blocked || busy || !rows.length || generating} onClick={() => { if (!selected.length) setSel(new Set([rows[0].key])); setGenerating(true); }}>
                     {t("generate.title")}
                   </ToolbarButton>
+                  {/* only what works right now */}
+                  {selected.length > 0 && <>
                   <ToolbarButton icon={<ArrowSwap20Regular />} disabled={blocked || selected.length !== 1} onClick={replace}>
                     {t("variants.replace")}
                   </ToolbarButton>
@@ -345,10 +347,10 @@ export function VariantEditor({ itemId, name, open: isOpen, onClose }: { itemId:
                   <ToolbarDivider />
                   <ToolbarButton icon={<ArrowUp20Regular />} disabled={blocked || !selected.length} onClick={() => move(-1)} aria-label={t("variants.up")} title={t("variants.up")} />
                   <ToolbarButton icon={<ArrowDown20Regular />} disabled={blocked || !selected.length} onClick={() => move(1)} aria-label={t("variants.down")} title={t("variants.down")} />
-                  <ToolbarDivider />
-                  <ToolbarButton icon={<ArrowReset20Regular />} disabled={sourcesEqualInfo && !labelsChanged} onClick={() => edit(() => rowsFromInfo(info))}>
+                  </>}
+                  {(!sourcesEqualInfo || labelsChanged) && <ToolbarButton icon={<ArrowReset20Regular />} onClick={() => edit(() => rowsFromInfo(info))}>
                     {t("variants.reset")}
-                  </ToolbarButton>
+                  </ToolbarButton>}
                 </Toolbar>
                 <div className="muted" style={{ fontSize: 11 }}>{t("variants.dragHint")}</div>
                 <div

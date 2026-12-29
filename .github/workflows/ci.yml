@@ -46,6 +46,10 @@ jobs:
         working-directory: app
         run: npx tsc --noEmit -p .
 
+      - name: Projection onto the model
+        working-directory: app
+        run: node --experimental-strip-types tests/decal.mjs
+
       - name: Tests
         run: cargo test --workspace --locked
 

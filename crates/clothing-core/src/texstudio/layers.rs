@@ -18,6 +18,16 @@ struct Stroke {
     points: Vec<[f64; 2]>,
 }
 
+/// Position of a layer on the model surface.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Decal {
+    p: [f64; 3],
+    n: [f64; 3],
+    up: [f64; 3],
+    k: f64,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Layer {
@@ -45,6 +55,8 @@ struct Layer {
     stroke: Option<String>,
     paint: Option<Vec<Stroke>>,
     mask: Option<Vec<Stroke>>,
+    spacing: Option<f64>,
+    decal: Option<Decal>,
 }
 fn color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s.as_bytes()[1..].iter().all(|c| c.is_ascii_hexdigit())
@@ -93,6 +105,12 @@ fn validate(raw: &str) -> Result<()> {
             || !(0. ..=100.).contains(&l.opacity)
             || !(0. ..=30.).contains(&l.outline)
             || (l.kind == "image") != l.src.is_some()
+            || l.spacing.is_some_and(|v| !(-20. ..=100.).contains(&v))
+            || l.decal.is_some_and(|d| {
+                d.k <= 0.
+                    || d.k > 1.
+                    || [d.p, d.n, d.up].iter().flatten().any(|v| v.abs() > 100.)
+            })
         {
             return Err(bad());
         }
@@ -123,6 +141,26 @@ fn validate(raw: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// An image file as a data URL the layer editor accepts.
+pub fn read_image(path: &std::path::Path) -> Result<String> {
+    use base64::Engine as _;
+    let invalid = || CoreError::Invalid("PNG, JPG, WEBP ≤ 16 MiB".into());
+    if std::fs::metadata(path)
+        .map_err(|e| CoreError::io(path, e))?
+        .len() > 16 << 20 {
+        return Err(invalid());
+    }
+    let data = std::fs::read(path).map_err(|e| CoreError::io(path, e))?;
+    let kind = match data.as_slice() {
+        [0x89, b'P', b'N', b'G', ..] => "png",
+        [0xff, 0xd8, 0xff, ..] => "jpeg",
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
+        _ => return Err(invalid()),
+    };
+    let data = base64::engine::general_purpose::STANDARD.encode(data);
+    Ok(format!("data:image/{kind};base64,{data}"))
 }
 
 fn identity(key: &str) -> Result<String> {
@@ -199,5 +237,9 @@ mod tests {
         layer["src"] = json!("data:image/png;base64,AAAA");
         assert!(validate(&json!([layer]).to_string()).is_ok());
         assert!(validate(&json!([layer, layer]).to_string()).is_err());
+        layer["decal"] = json!({"p":[0,-0.1,0.3],"n":[0,-1,0],"up":[0,0,1],"k":0.0005});
+        assert!(validate(&json!([layer]).to_string()).is_ok());
+        layer["decal"]["k"] = json!(0);
+        assert!(validate(&json!([layer]).to_string()).is_err());
     }
 }

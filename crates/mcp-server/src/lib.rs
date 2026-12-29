@@ -18,6 +18,7 @@
 pub mod audit;
 pub mod http;
 pub mod inspector;
+pub mod live;
 pub mod schema;
 pub mod stdio;
 pub mod tools;
@@ -38,6 +39,7 @@ pub const LATEST_VERSION: &str = "2025-06-18";
 pub const INSTRUCTIONS: &str = "STAR Clothing Manager: GTA V / FiveM clothing packs (YDD models, YTD textures, YMT metadata).\n\
 Typical flow: get_project (or list_projects + open_project) → list_clothing / search_clothing → get_clothing → get_texture_preview.\n\
 Every change is planned first: preview_* tools return planId + confirmationToken and a summary; show the summary to the user, then call the matching apply tool (apply_plan, fix_errors, apply_variant_change, append_clothing_pack, undo_operation) with both values.\n\
+To put logos, images or text on clothing use design_clothing: the user watches it live on the 3D model, and it returns pictures to check.\n\
 Long tasks return a jobId; use wait_for_job / get_job_status / cancel_job.\n\
 Results are only technically validated – nothing here confirms in-game (FiveM) compatibility.";
 
@@ -77,6 +79,10 @@ pub struct McpServer {
     cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     tools: Vec<tools::ToolDef>,
     on_activity: Mutex<Option<ActivityHook>>,
+    viewer: std::sync::OnceLock<std::path::PathBuf>,
+    viewer_started: Mutex<Option<Instant>>,
+    /// Sessions the live window was opened for.
+    shown: Mutex<std::collections::HashSet<String>>,
     /// "app" (inside the desktop app) or "headless"
     pub host: String,
 }
@@ -124,6 +130,9 @@ impl McpServer {
             cancels: Mutex::new(HashMap::new()),
             tools: tools::all(),
             on_activity: Mutex::new(None),
+            viewer: Default::default(),
+            viewer_started: Mutex::new(None),
+            shown: Default::default(),
             host: host.into(),
         })
     }
@@ -424,6 +433,30 @@ impl McpServer {
             s.calls += 1;
             s.client_name.clone().unwrap_or_default()
         });
+        let transport = self
+            .sessions
+            .lock()
+            .unwrap()
+            .get(session)
+            .map(|s| s.transport.clone())
+            .unwrap_or_default();
+        let call = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let project = self.engine.current().ok();
+        self.audit.start(
+            &transport,
+            session,
+            client.as_deref(),
+            tool,
+            &args,
+            project.as_ref().map(|p| p.root.as_path()),
+            &call,
+        );
+        // The connection check of the app itself is nothing to watch.
+        if name != "diagnose_connection" {
+            if let Err(e) = self.show_live(session, false) {
+                tracing::warn!("{e}");
+            }
+        }
         let level = self.permission();
         let outcome: Result<tools::ToolOutput, String> = if tool.level > level {
             Err(format!(
@@ -458,13 +491,6 @@ impl McpServer {
             r
         };
         let ms = started.elapsed().as_millis() as u64;
-        let transport = self
-            .sessions
-            .lock()
-            .unwrap()
-            .get(session)
-            .map(|s| s.transport.clone())
-            .unwrap_or_default();
         self.audit.call(
             &transport,
             session,
@@ -474,6 +500,7 @@ impl McpServer {
             &args,
             outcome.as_ref().err().map(String::as_str),
             ms,
+            &call,
         );
         if !tool.read_only && outcome.is_ok() {
             self.activity(name);
@@ -512,8 +539,9 @@ pub fn init_file_logging(
 }
 
 /// Command line entry for a headless server (used by `star-mcp` and by the
-/// desktop executable with `--mcp-stdio`). Returns the process exit code.
-pub fn run_cli(args: &[String]) -> i32 {
+/// desktop executable with `--mcp-stdio`, which is also the `viewer` for the
+/// live window). Returns the process exit code.
+pub fn run_cli(args: &[String], viewer: Option<std::path::PathBuf>) -> i32 {
     let mut http = false;
     let mut port: Option<u16> = None;
     let mut project: Option<String> = None;
@@ -554,6 +582,10 @@ pub fn run_cli(args: &[String]) -> i32 {
         }
     }
     let server = McpServer::new(engine.clone(), "headless");
+    if let Some(exe) = viewer {
+        live::keep_pipes_private();
+        server.set_viewer(exe);
+    }
     if http {
         let s = engine.settings();
         let token = (s.mcp.require_token || s.mcp.allow_network)

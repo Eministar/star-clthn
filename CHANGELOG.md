@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.3.1
+
+**Nicht im Spiel (FiveM) getestet.** Geprüft sind Programm und Dateien am PC. Neue Packs zuerst mit Kopien auf einem Testserver ausprobieren, siehe [Testplan](docs/FIVEM_TESTPLAN.md).
+
+- **Logo und Text direkt auf der Kleidung:** In der Vorschau „Logo oder Text“ wählen, ein Bild aus dem Explorer auf das Modell ziehen oder Text eintippen. Verschieben, drehen und vergrößern geht mit der Maus. Das Ergebnis steht sofort in der echten Textur, auch über Nähte hinweg.
+- **Mit einem Klick speichern:** „Als neue Farbe“ oder „Diese Farbe ersetzen“. Vorher wird gesichert, beides lässt sich rückgängig machen.
+- **Aufgeräumter Ebeneneditor:** Oben stehen nur noch Zurück, Rückgängig, Bild, Text, Malen und Speichern. Alles andere liegt unter „Mehr“ und „Mehr Einstellungen“.
+- **Aufgeräumter Farbdialog:** Er zeigt nur Knöpfe, die gerade etwas bewirken.
+- **KI bei der Arbeit zusehen:** Arbeitet ein Assistent über MCP, öffnet sich ein eigenes Fenster mit jedem Schritt. Gestaltet er Kleidung, siehst du live, wie Bilder und Texte auf das 3D-Modell kommen. Abschaltbar unter „KI-Assistenten“.
+- **Neues MCP-Werkzeug `design_clothing`:** Assistenten setzen Logos, Bilder, Texte und Formen auf das Modell und bekommen Bilder zur Kontrolle zurück. In das Pack kommt das Ergebnis erst nach Plan und Bestätigung.
+- STAR sagt Bescheid, wenn eine Stelle gespiegelt ist oder die Textur an mehreren Stellen genutzt wird.
+- Zeichenabstand für Text, Strg+Z und Strg+Y im Ebeneneditor.
+- Grenzen: nur externe Texturen (YTD), keine eingebetteten. Das Live-Fenster ist unter Windows geprüft, auf dem Mac nicht.
+
 ## v0.3.0
 
 **Nicht im Spiel (FiveM) getestet.** Geprüft sind Programm und Dateien am PC. Neue Packs zuerst mit Kopien auf einem Testserver ausprobieren, siehe [Testplan](docs/FIVEM_TESTPLAN.md).

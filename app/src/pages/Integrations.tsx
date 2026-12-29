@@ -22,6 +22,7 @@ import {
   Folder20Regular,
   Globe24Regular,
   Key24Regular,
+  Eye24Regular,
   PlugConnected24Regular,
   PlugDisconnected24Regular,
   ShieldLock24Regular,
@@ -191,6 +192,9 @@ function Overview({
       <div className="section-title" style={{ marginTop: 0 }}>
         {t("mcp.server")}
       </div>
+      <Card icon={<Eye24Regular />} title={t("mcp.live")} description={t("mcp.liveHint")}>
+        <Switch checked={mcp.liveView} onChange={(_, d) => update({ liveView: d.checked })} aria-label={t("mcp.live")} />
+      </Card>
       <Card icon={<PlugConnected24Regular />} title={t("mcp.http")} description={t("mcp.httpHint")}>
         <Switch checked={mcp.httpEnabled} onChange={(_, d) => update({ httpEnabled: d.checked })} aria-label={t("mcp.http")} />
       </Card>

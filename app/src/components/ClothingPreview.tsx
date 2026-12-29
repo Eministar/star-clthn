@@ -1,6 +1,6 @@
 import { GameTestButton } from "./GameTest";
 import { Button, Field, Slider, Spinner, Tab, TabList } from "@fluentui/react-components";
-import { Edit16Regular, Open20Regular, FullScreenMaximize20Regular, ShoppingBagTag20Regular } from "@fluentui/react-icons";
+import { Edit16Regular, Open20Regular, TextAdd20Regular, FullScreenMaximize20Regular, ShoppingBagTag20Regular } from "@fluentui/react-icons";
 import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { api, errorMessage, ItemDetail, itemName, ThumbnailMode } from "../api";
 import { itemTitle, useI18n } from "../i18n";
@@ -112,6 +112,12 @@ export function ClothingPreview({ detail, information, detached = false, focus =
       </div>
     </div>
     {!detached && (active || editVariants) && <div className="preview-edit-actions">
+      {active && detail.drawables.length > 0 && <Button size="small" appearance="primary" icon={<TextAdd20Regular />}
+        onClick={() => app.navigate("studio", {
+          path: active.file.absPath, returnItem: detail.item.id, returnVariant: active.file.id, returnPage: app.page, design: true,
+        })}>
+        {t("preview.design")}
+      </Button>}
       {active && <Button size="small" appearance="subtle" icon={<Open20Regular />}
         onClick={() => app.navigate("studio", {
           path: active.file.absPath, returnItem: detail.item.id, returnVariant: active.file.id, returnPage: app.page,

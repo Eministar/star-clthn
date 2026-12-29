@@ -157,14 +157,22 @@ export function StudioPage() {
       try {
         const current = await api.studioInfo();
         if (!active) return;
-        if (typeof path !== "string" || current?.path === path) { setInfo(current); return; }
+        if (typeof path !== "string" || current?.path === path) {
+          setInfo(current);
+          const first = current?.textures[0];
+          if (app.pageParams.design && first && Math.max(first.width, first.height) <= 4096) setLayers(true);
+          return;
+        }
         if (current?.dirty && !(await ask(t("studio.discard"), { title: t("studio.unsaved"), kind: "warning" }))) {
           if (active) setInfo(current);
           return;
         }
         if (active) {
           const opened = await api.studioOpen(path);
-          if (active) setInfo(opened);
+          if (!active) return;
+          setInfo(opened);
+          const first = opened.textures[0];
+          if (app.pageParams.design && first && Math.max(first.width, first.height) <= 4096) setLayers(true);
         }
       } catch (e) {
         if (active) app.notify("error", errorMessage(e));
@@ -308,7 +316,7 @@ export function StudioPage() {
   };
 
   const disabled = !!busy;
-  if(layers&&tex&&info)return <Layers key={tex.contentHash} tex={tex} path={info.path} options={opts} close={()=>setLayers(false)} applied={async()=>{setInfo(await api.studioInfo());setLayers(false)}}/>;
+  if(layers&&tex&&info)return <Layers key={tex.contentHash} tex={tex} path={info.path} single={info.textures.length === 1} options={opts} close={()=>app.pageParams.design?app.navigate(app.pageParams.returnPage,{itemId:app.pageParams.returnItem,variantId:app.pageParams.returnVariant}):setLayers(false)} applied={async()=>{setInfo(await api.studioInfo());setLayers(false)}}/>;
   const quality = (
     <div className="card stack" style={{ alignItems: "stretch", margin: "4px 0" }}>
       <span className="muted">{t("studio.qualityHint")}</span>

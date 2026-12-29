@@ -815,3 +815,32 @@ fn annotation_round_trip_rejects_stale_revision() {
     assert_eq!(fx.call("annotate_clothing",args)["isError"],json!(true));
     assert_eq!(fx.ok("get_clothing",json!({"itemId":item}))["annotation"]["tags"],json!(["FIB"]));
 }
+
+#[test]
+fn live_window_hand_over() {
+    use mcp_server::live;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("live");
+    assert!(live::take_request(tmp.path()).is_none());
+    write(&dir.join("abc.request"), br#"{"id":"abc"}"#);
+    assert_eq!(live::take_request(tmp.path()).unwrap()["id"], "abc");
+    assert!(live::take_request(tmp.path()).is_none(), "taken once");
+    live::give_answer(tmp.path(), "abc", &json!({ "notes": [] })).unwrap();
+    assert!(dir.join("abc.answer").exists());
+    assert!(live::give_answer(tmp.path(), "../abc", &json!({})).is_err());
+
+    // Without the desktop app there is no window: a clear answer, and other tools work as before.
+    let fx = fixture(McpPermission::Edit);
+    fx.ok("create_project", json!({ "name": "Live" }));
+    fx.ok("import_clothing", json!({ "paths": [fx.pack], "wait": true }));
+    let items = fx.call("list_clothing", json!({}));
+    let id = items["structuredContent"]["rows"][0]["id"].as_i64().unwrap();
+    let r = fx.call("design_clothing", json!({ "itemId": id, "elements": [{ "kind": "text", "text": "A" }] }));
+    assert_eq!(r["isError"], true);
+    assert!(r.to_string().contains("Live-Fenster"), "{r}");
+    let r = fx.call("design_clothing", json!({ "itemId": id, "elements": [{ "kind": "image", "path": "C:\\Windows\\x.png" }] }));
+    assert_eq!(r["isError"], true);
+    // The log lists finished tools only, the live window also sees them start.
+    assert!(fx.server.audit.tail(50).iter().all(|e| e["event"] != "tool_start"));
+    assert!(fx.server.audit.live(50).iter().any(|e| e["event"] == "tool_start" && e["tool"] == "design_clothing"));
+}

@@ -43,6 +43,13 @@ Läuft der HTTP-Endpunkt in der App, aktualisiert sich die Oberfläche nach jede
 ### App und Headless gleichzeitig
 Beide Prozesse dürfen parallel laufen. Schreibende Vorgänge (Import, Analyse, Korrekturen, Varianten, Packs, Rückgängig) nehmen eine Betriebssystem-Dateisperre pro Projekt bzw. Zielordner (`<Datenordner>\locks`). Ein zweiter Schreibvorgang wird mit einer klaren Meldung abgelehnt, statt gleichzeitig zu schreiben. Lesen ist immer möglich (SQLite im WAL-Modus).
 
+### Live-Fenster
+Beim ersten Werkzeugaufruf einer Sitzung öffnet STAR ein eigenes Fenster mit allen Schritten. Das gilt für stdio aus der Desktop-App und für den HTTP-Endpunkt, nicht für das eigenständige `star-mcp`. Wer es schließt, bekommt es in derselben Sitzung erst wieder, wenn der Assistent gestaltet. Abschalten: „KI-Assistenten → KI bei der Arbeit zusehen“.
+
+`design_clothing` arbeitet in diesem Fenster und öffnet es deshalb immer. Der Assistent sendet die vollständige Liste der Elemente, der Nutzer sieht zu, wie sie auf das Modell kommen. Zurück kommen Bilder der benutzten Seiten und `stagedFile`. Das Pack bleibt unverändert, bis `preview_add_texture_variation` und `apply_variant_change` mit Bestätigungscode gelaufen sind.
+
+Das Fenster ist eine eigene Instanz (`--mcp-view`). Es liest das lokale Protokoll `audit.jsonl` und tauscht Aufträge über `<Datenordner>\mcp\live` aus. `node tests/ai-live.mjs` prüft den ganzen Weg mit einem echten stdio-Client.
+
 ## 3. Client-Konfiguration
 
 `<EXE>` steht für den vollständigen Pfad, z. B. `C:\Program Files\STAR Clothing Manager\star-clothing-app.exe`. Die App zeigt unter **Integrationen → Einrichtung** dieselben Beispiele mit dem echten Pfad.
@@ -168,9 +175,18 @@ Erzeugt mit `cargo run -p mcp-server --example tool_reference`. Die vollständig
 | `list_backups` | Nur Lesen | lesend | Datenbanksicherungen des Projekts. |  |
 | `create_backup` | Bearbeiten | ändernd | Sicherung der Projektdatenbank anlegen. |  |
 | `preview_restore_backup` | Erweiterter Zugriff | lesend | Plan zum Wiederherstellen einer Datenbanksicherung (destruktiv; Ausführung mit apply_plan und Erweitertem Zugriff). | `fileName`* |
-| `list_clothing` | Nur Lesen | lesend | Kleidungsstücke mit Filtern und Seiten (höchstens 200 je Aufruf). | `gender`, `kind`, `limit`, `offset`, `onlyWithIssues`, `resourceId`, `search`, `slot` |
-| `search_clothing` | Nur Lesen | lesend | Volltextsuche über Kleidungsstücke (Name, Nummer, Sammlung, Anzeigename). | `gender`, `kind`, `limit`, `offset`, `onlyWithIssues`, `resourceId`, `search`*, `slot` |
+| `get_game_status` | Nur Lesen | lesend | Lokale Installation und Archivunterstützung prüfen. |  |
+| `render_outfit` | Nur Lesen | lesend | Gemeinsame statische Szene, optional mit lokalem Freemode-Körper. Keine Prop-Anker. | `body`, `hair`, `head`, `picks`*, `skin`, `torso`, `view` |
+| `analyze_clipping` | Nur Lesen | lesend | Prüft 2 bis 16 YDD-Datei-IDs in Originalposition. Geometrische Schnitte sind keine bestätigten Darstellungsfehler. | `gender`, `hair`, `head`, `ids`*, `skin`, `torso` |
+| `list_outfits` | Nur Lesen | lesend | Gespeicherte Kombinationen. Null markiert veränderte Teile. |  |
+| `preview_outfit` | Nur Lesen | lesend | Kombination aus Item- und YTD-Datei-IDs prüfen. | `name`*, `picks`* |
+| `create_outfit` | Bearbeiten | destruktiv | Geprüftes Outfit speichern. | `confirmationToken`*, `planId`*, `timeoutSeconds`, `wait` |
+| `export_resources_zip` | Bearbeiten | ändernd | Vollständig indexierte Clothing-Resources als neues ZIP speichern, ohne Überschreiben. | `outputPath`*, `resources`* |
+| `resource_groups` | Nur Lesen | lesend | Collections und Kategorien mit YDD/YTD-Zahlen, Größe und Problemfällen. | `limit`, `offset`, `resourceId`* |
+| `list_clothing` | Nur Lesen | lesend | Kleidungsstücke mit Filtern und Seiten (höchstens 200 je Aufruf). | `collection`, `gender`, `kind`, `limit`, `offset`, `onlyWithIssues`, `order`, `resourceId`, `search`, `slot` |
+| `search_clothing` | Nur Lesen | lesend | Volltextsuche über Kleidungsstücke (Name, Nummer, Sammlung, Anzeigename). | `collection`, `gender`, `kind`, `limit`, `offset`, `onlyWithIssues`, `order`, `resourceId`, `search`*, `slot` |
 | `get_clothing` | Nur Lesen | lesend | Details eines Kleidungsstücks: Modelle, Physik, Texturvarianten mit Formaten, Probleme, YMT-Varianten. | `itemId`* |
+| `annotate_clothing` | Bearbeiten | ändernd | Projektmetadaten mit aktueller Revision aus get_clothing speichern. | `annotation`*, `itemId`* |
 | `rename_clothing` | Bearbeiten | ändernd | Anzeigenamen eines Kleidungsstücks im Projekt setzen (Dateinamen bleiben gleich). | `itemId`*, `label` |
 | `import_clothing` | Bearbeiten | ändernd | Ordner oder Dateien ins Projekt einlesen und analysieren (die Dateien selbst werden nicht verändert). | `paths`*, `timeoutSeconds`, `wait` |
 | `list_resources` | Nur Lesen | lesend | Importierte Resources (Quellordner) mit Manifest, Dateien, Teilen, Größe. |  |
@@ -182,15 +198,18 @@ Erzeugt mit `cargo run -p mcp-server --example tool_reference`. Die vollständig
 | `validate_ymt` | Nur Lesen | lesend | Prüft, ob die YMT lesbar ist und zu den Dateien im Projekt passt. | `path`* |
 | `list_textures` | Nur Lesen | lesend | Texturen aller YTDs mit Format, Größe, Mipmaps; filterbar nach Problemen. | `format`, `limit`, `minEdge`, `offset`, `problem`, `search` |
 | `get_texture` | Nur Lesen | lesend | Eine Texturdatei (YTD) mit allen enthaltenen Texturen. | `fileId`* |
-| `get_render_capabilities` | Nur Lesen | lesend | Verfügbare Formate, Renderer und Grenzen. | – |
-| `get_model_info` | Nur Lesen | lesend | Drawables, LODs, Geometriegrößen und Materialien eines YDD. | `fileId`, `itemId` |
+| `get_render_capabilities` | Nur Lesen | lesend | Verfügbare Formate, Renderer und Grenzen. |  |
+| `get_model_info` | Nur Lesen | lesend | Drawables, LODs und Materialien eines YDD. | `fileId`, `itemId` |
 | `list_model_materials` | Nur Lesen | lesend | Materialien und Texturverweise pro Drawable. | `fileId`, `itemId` |
 | `list_model_lods` | Nur Lesen | lesend | Verfügbare LOD-Stufen pro Drawable. | `fileId`, `itemId` |
-| `get_model_preview`, `render_clothing` | Nur Lesen | lesend | Gerendertes PNG des ausgewählten YDD-Drawables. | `fileId`, `itemId`, `drawable`, `variantFileId`, `lod`, `view`, `maxEdge` |
-| `render_texture_variation` | Nur Lesen | lesend | PNG des Modells mit einer konkreten YTD-Variante. | `variantFileId`*, `fileId`, `itemId`, `drawable`, `lod`, `view`, `maxEdge` |
-| `get_clothing_thumbnail` | Nur Lesen | lesend | Zwischengespeichertes Vorschau-PNG. | `itemId`*, `variantFileId`, `mode` |
-| `compare_texture_variations` | Nur Lesen | lesend | Zwei YTD-Texturen als PNG zur visuellen Prüfung. | `leftFileId`*, `rightFileId`*, `leftTextureIndex`, `rightTextureIndex`, `mip`, `channel` |
-| `get_texture_preview` | Nur Lesen | lesend | PNG-Vorschau eines YTD-Eintrags. | `fileId`, `maxEdge`, `path`, `textureIndex`, `mip`, `channel` |
+| `get_model_preview` | Nur Lesen | lesend | Gerendertes PNG des ausgewählten YDD-Drawables. | `drawable`, `fileId`, `itemId`, `lod`, `maxEdge`, `variantFileId`, `view` |
+| `render_clothing` | Nur Lesen | lesend | Rendert Kleidung mit Kamera und optionaler YTD-Variante. | `drawable`, `fileId`, `itemId`, `lod`, `maxEdge`, `variantFileId`, `view` |
+| `render_texture_variation` | Nur Lesen | lesend | Rendert ein YDD mit einer konkreten YTD-Variante. | `drawable`, `fileId`, `itemId`, `lod`, `maxEdge`, `variantFileId`*, `view` |
+| `batch_thumbnails` | Bearbeiten | ändernd | PNG für Auswahl vorbereiten oder in vorhandenen Ordner exportieren. Keine Überschreibungen. | `itemIds`*, `mode`, `outputDir`, `projectId`*, `timeoutSeconds`, `variants`, `wait` |
+| `set_cover` | Bearbeiten | ändernd | PNG/JPEG als Titelbild setzen oder mit clear entfernen. | `clear`, `itemId`*, `path`, `projectId`*, `revision`* |
+| `get_clothing_thumbnail` | Nur Lesen | lesend | Liefert ein zwischengespeichertes Vorschau-PNG. | `itemId`*, `mode`, `variantFileId` |
+| `compare_texture_variations` | Nur Lesen | lesend | Gibt zwei YTD-Texturen als PNG zur visuellen Prüfung aus. | `channel`, `leftFileId`*, `leftTextureIndex`, `mip`, `rightFileId`*, `rightTextureIndex` |
+| `get_texture_preview` | Nur Lesen | lesend | PNG-Vorschau einer Textur (als Bild), z. B. um eine Variante anzusehen. | `channel`, `fileId`, `maxEdge`, `mip`, `path`, `textureIndex` |
 | `export_texture` | Bearbeiten | ändernd | Eine Textur als PNG oder DDS speichern (überschreibt nichts). | `fileId`*, `outputPath`*, `textureIndex` |
 | `convert_image_to_ytd` | Bearbeiten | ändernd | Ein Bild in eine YTD umwandeln (Kompression nach Profil, Mipmaps). | `file`*, `maxEdge`, `outputDir`*, `profile`, `timeoutSeconds`, `wait` |
 | `batch_convert_textures` | Bearbeiten | ändernd | Mehrere Bilder in YTDs umwandeln. | `files`*, `maxEdge`, `outputDir`*, `profile`, `timeoutSeconds`, `wait` |
@@ -213,6 +232,12 @@ Erzeugt mit `cargo run -p mcp-server --example tool_reference`. Die vollständig
 | `compare_fix_preview` | Nur Lesen | lesend | Bilder einer Textur vor und nach der geplanten Korrektur plus PSNR. | `actionIndex`, `fileId`, `maxEdge`, `planId`*, `textureIndex` |
 | `fix_errors` | Bearbeiten | destruktiv | Führt einen Korrekturplan aus (Sicherung, erneute Analyse, Rückgängig möglich). Verlustbehaftete Pläne brauchen Erweiterten Zugriff. | `confirmationToken`*, `planId`*, `timeoutSeconds`, `wait` |
 | `optimize_project` | Bearbeiten | destruktiv | Führt einen Plan aus preview_optimization aus. | `confirmationToken`*, `planId`*, `timeoutSeconds`, `wait` |
+| `get_layer_document` | Nur Lesen | lesend | Lokalen Entwurf zur aktuellen YTD lesen. Maximal 128 KiB. | `fileId`*, `index`* |
+| `save_layer_document` | Bearbeiten | destruktiv | JSON-Liste mit Studio-Ebenen speichern. Vorher get_layer_document aufrufen. Schreibt keine YTD. | `document`*, `fileId`*, `index`*, `revision`*, `source`* |
+| `design_clothing` | Bearbeiten | ändernd | Logos, Bilder, Texte und Formen direkt auf das 3D-Modell setzen. Der Nutzer sieht im Live-Fenster zu. Immer die vollständige Liste der Elemente senden, von unten nach oben; bereits gezeigte bleiben stehen. Ohne x und y kommt ein Element vorne auf Brust oder Oberschenkel. Liefert Bilder jeder benutzten Seite und eine vorbereitete YTD (stagedFile). Das Pack ändert sich erst über preview_add_texture_variation oder preview_variant_change. | `elements`*, `itemId`*, `variantFileId` |
+| `get_model_rig` | Nur Lesen | lesend | Gewichte und Knochenzuordnung eines YDD. | `fileId`* |
+| `get_freemode_rig` | Nur Lesen | lesend | Lokale YFT-Hierarchie in Ruhepose mit Knochen-IDs. | `gender`* |
+| `streaming_report` | Bearbeiten | ändernd | Geschätzter Speicher, LODs, Duplikate, 15 größte Einträge. Optional vollständiger JSON-Export. | `outputPath`, `projectId`*, `resourceId`*, `timeoutSeconds`, `wait` |
 | `get_build_report` | Nur Lesen | lesend | Bericht über Projekt, Quellen, Texturformate, Slots und Probleme. |  |
 | `export_build_report` | Bearbeiten | ändernd | Bericht als .html, .json oder .csv speichern. | `outputPath`* |
 | `preview_import` | Nur Lesen | lesend | Listet Kleidungsstücke in Quellordnern (für selektiven Import), Duplikate gegen ein Ziel markiert; filterbar nach Geschlecht/Slot. | `gender`, `limit`, `offset`, `slot`, `sources`*, `target` |
@@ -231,6 +256,9 @@ Erzeugt mit `cargo run -p mcp-server --example tool_reference`. Die vollständig
 | `preview_undo` | Nur Lesen | lesend | Plan zum Rückgängigmachen einer Änderung aus get_change_history. | `backupDir`* |
 | `undo_operation` | Bearbeiten | ändernd | Führt einen Plan aus preview_undo aus. | `confirmationToken`*, `planId`*, `timeoutSeconds`, `wait` |
 | `apply_plan` | Bearbeiten | destruktiv | Führt einen beliebigen bestätigten Plan aus (planId + confirmationToken). Destruktive Pläne brauchen Erweiterten Zugriff. | `confirmationToken`*, `planId`*, `timeoutSeconds`, `wait` |
+| `safe_sync` | Erweiterter Zugriff | lesend | Ohne linkId Verknüpfungen lesen. status prüft die Integrität, probe plant einen Kompatibilitätstest und stage plant den Upload neben die Resource. Änderungen nur nach apply_plan. Aktivierung separat beim Serverstart. | `action`, `linkId` |
+| `preview_fivem` | Erweiterter Zugriff | lesend | Lokalen Einzeltest vorbereiten. inspect liest aktuelle Slots. check und apply benötigen projectId und picks. Foto nur mit zusätzlicher Freigabe im Spiel. | `action`*, `photo`, `picks`, `projectId` |
+| `get_fivem_result` | Erweiterter Zugriff | lesend | Lokalen letzten Test und Wartestatus lesen. Screenshot nur mit passender screenshotId aus report.id. | `screenshotId` |
 
 ## 8. Fehlersuche
 

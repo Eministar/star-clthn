@@ -93,6 +93,33 @@ impl Audit {
         }));
     }
 
+    /// A tool begins. Only for the live window, `tail` leaves it out.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start(
+        &self,
+        transport: &str,
+        session: &str,
+        client: Option<&str>,
+        tool: &crate::tools::ToolDef,
+        args: &Value,
+        project: Option<&std::path::Path>,
+        call: &str,
+    ) {
+        self.write(json!({
+            "ts": chrono::Utc::now().to_rfc3339(),
+            "pid": std::process::id(),
+            "event": "tool_start",
+            "transport": transport,
+            "session": &session[..session.len().min(8)],
+            "client": client,
+            "tool": tool.name,
+            "title": tool.title,
+            "args": shorten(args),
+            "project": project,
+            "call": call,
+        }));
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn call(
         &self,
@@ -104,6 +131,7 @@ impl Audit {
         args: &Value,
         error: Option<&str>,
         ms: u64,
+        call: &str,
     ) {
         self.write(json!({
             "ts": chrono::Utc::now().to_rfc3339(),
@@ -118,26 +146,38 @@ impl Audit {
             "error": error,
             "ms": ms,
             "args": shorten(args),
+            "call": call,
         }));
     }
 
     /// Last `n` entries, newest first.
     pub fn tail(&self, n: usize) -> Vec<Value> {
+        self.recent(n, |v| v["event"] != "tool_start")
+    }
+
+    /// Everything the live window shows, newest first.
+    pub fn live(&self, n: usize) -> Vec<Value> {
+        self.recent(n, |_| true)
+    }
+
+    fn recent(&self, n: usize, keep: fn(&Value) -> bool) -> Vec<Value> {
         let _g = self.lock.lock().unwrap();
         let text = std::fs::read_to_string(&self.path).unwrap_or_default();
         let mut v: Vec<Value> = text
             .lines()
             .rev()
-            .take(n)
             .filter_map(|l| serde_json::from_str(l).ok())
+            .filter(keep)
+            .take(n)
             .collect();
         if v.len() < n {
             if let Ok(old) = std::fs::read_to_string(self.path.with_extension("jsonl.1")) {
                 v.extend(
                     old.lines()
                         .rev()
-                        .take(n - v.len())
-                        .filter_map(|l| serde_json::from_str(l).ok()),
+                        .filter_map(|l| serde_json::from_str(l).ok())
+                        .filter(keep)
+                        .take(n - v.len()),
                 );
             }
         }
