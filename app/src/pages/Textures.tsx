@@ -5,7 +5,7 @@ import { Warning16Regular } from "@fluentui/react-icons";
 import { api, errorMessage, formatBytes, TextureFilter, TextureRow, TextureSort } from "../api";
 import { Key, useI18n } from "../i18n";
 import { useApp } from "../state";
-import { NoProject, PageTitle } from "../components/common";
+import { NoProject, PageTitle, TextureTabs } from "../components/common";
 import { usePagedRows, VirtualList } from "../components/VirtualList";
 import { showNativeMenu } from "../components/contextMenu";
 
@@ -38,7 +38,14 @@ export function TexturesPage() {
   );
   const rows = usePagedRows<TextureRow>((o, l) => api.listTextures(filter, o, l), [filter, app.dataVersion, app.project?.id]);
 
-  if (!app.project) return <div className="page"><NoProject /></div>;
+  if (!app.project)
+    return (
+      <div className="page">
+        <PageTitle>{t("textures.title")}</PageTitle>
+        <TextureTabs page="textures" />
+        <NoProject />
+      </div>
+    );
 
   const isPot = (v: number) => v > 0 && (v & (v - 1)) === 0;
   const warn = { color: tokens.colorPaletteMarigoldForeground1 };
@@ -48,7 +55,8 @@ export function TexturesPage() {
 
   return (
     <div className="page fill">
-      <PageTitle>{t("textures.title")}</PageTitle>
+      <PageTitle hint={t("textures.hint")}>{t("textures.title")}</PageTitle>
+      <TextureTabs page="textures" />
       <div className="toolbar">
         <SearchBox placeholder={t("textures.searchPlaceholder")} value={search} onChange={(_, d) => setSearch(d.value)} style={{ width: 280 }} />
         <Dropdown
@@ -66,13 +74,13 @@ export function TexturesPage() {
           ))}
         </Dropdown>
         <Dropdown
-          value={problem ? problemLabel(problem) : `${t("textures.problem")}: ${t("common.none")}`}
+          value={problem ? problemLabel(problem) : t("textures.showAll")}
           selectedOptions={[problem ?? ""]}
           onOptionSelect={(_, d) => setProblem(d.optionValue || undefined)}
           style={{ minWidth: 170 }}
           aria-label={t("textures.problem")}
         >
-          <Option value="">{t("common.none")}</Option>
+          <Option value="">{t("textures.showAll")}</Option>
           {PROBLEMS.map((p) => (
             <Option key={p} value={p}>
               {problemLabel(p)}
@@ -91,7 +99,7 @@ export function TexturesPage() {
         <span>{t("common.name")}</span>
         <span>{t("textures.size")}</span>
         <span>{t("textures.format")}</span>
-        <span>{t("textures.mips")}</span>
+        <span title={t("textures.mipsHint")}>{t("textures.mips")}</span>
         <span style={{ textAlign: "right" }} title={t("textures.memoryHint")}>{t("textures.memory")}</span>
         <span style={{ textAlign: "right" }} title={t("textures.fileSizeHint")}>{t("textures.fileSize")}</span>
       </div>
@@ -112,7 +120,11 @@ export function TexturesPage() {
               <div
                 className="list-row"
                 style={{ gridTemplateColumns: COLS }}
-                onDoubleClick={() => r.itemId && app.navigate("clothing", { itemId: r.itemId })}
+                role="button"
+                tabIndex={0}
+                title={t("textures.openFile")}
+                onClick={() => app.navigate("studio", { path: r.absPath, returnItem: r.itemId ?? undefined })}
+                onKeyDown={(e) => e.key === "Enter" && app.navigate("studio", { path: r.absPath, returnItem: r.itemId ?? undefined })}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   showNativeMenu([

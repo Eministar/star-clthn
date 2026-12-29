@@ -1495,7 +1495,7 @@ fn t_preview_import(ctx: &CallCtx, a: &Value) -> R {
     let scan = ctx
         .server
         .engine
-        .scan_sources(&sources, target.as_deref())
+        .scan_sources(&sources, target.as_deref(), &Default::default())
         .map_err(err)?;
     let (o, l) = page(a);
     let mut v = serde_json::to_value(&scan).map_err(|e| e.to_string())?;
@@ -1552,6 +1552,7 @@ fn merge_preview(ctx: &CallCtx, a: &Value, new_resource: bool) -> R {
         selection: selection(a),
         options,
         new_resource,
+        genders: Default::default(),
     };
     let plan = ctx
         .server

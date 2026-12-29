@@ -1,7 +1,15 @@
 # Changelog
 
-## Unveröffentlicht
+## v0.3.0
 
+**Nicht im Spiel (FiveM) getestet.** Geprüft sind Programm und Dateien am PC. Neue Packs zuerst mit Kopien auf einem Testserver ausprobieren, siehe [Testplan](docs/FIVEM_TESTPLAN.md).
+
+- **Schlauer Import** unter „Packs bauen“: ZIP, RAR, 7z, TAR, unverschlüsselte RPF, Ordner oder einzelne Dateien auswählen oder ins Fenster ziehen, auch Archive in Archiven. Erkannt werden beliebige Unterordner, alles lose in einem Ordner, Kopien wie „(1)“ und Dateien mit zufälligen Namen, zum Beispiel aus Discord. Dafür liest das Programm den Inhalt der Modelle, Texturen, YMT und Shop-Meta. Ist Mann oder Frau nicht erkennbar, fragt es nach. Passt eine Textur zu mehreren Modellen, meldet es das, statt zu raten.
+- **Neue Nummern sofort sichtbar**: Neben jedem Teil steht ohne weiteren Klick, welche Nummer es im Zielpack bekommt. Packs aus dem Projekt und frühere Ziele stehen zur Auswahl.
+- **Einführung**: Beim ersten Start zeigt das Programm in neun kurzen Schritten, wo was ist. Jederzeit wieder über „Einführung“ in der Seitenleiste.
+- **Übersicht in großen Packs**: Über der Kleidung steht jede Kleidungsart mit ihrer Anzahl. Ein Klick zeigt nur diese Art. Teile heißen überall verständlich, zum Beispiel „Hose 12“ statt nur `lowr_012`.
+- **Showroom** (neu): 3D-Laden, in dem bis zu fünf Teile mit eigenem Logo hängen. Speichert das Bild als PNG in 3840×2160.
+- Aufgeräumte Oberfläche: weniger Einträge in der Seitenleiste, die Startseite zeigt den nächsten sinnvollen Schritt. „3D-Vorschau“ ist jetzt Teil von „Kleidung“, das Marketing Studio heißt „Produktbilder“ und liegt neben dem Showroom.
 - „In FiveM testen“ in Kleidung und Outfit Studio: schickt die aktuelle Auswahl ohne vorheriges Speichern an den FiveM Inspector. Bestätigung im Spiel mit `/starinspect apply`. Im Spiel noch nicht abgenommen.
 - Varianten-Generator „Farben & Logo“: Farbvarianten und Logo aus vorhandenen Varianten, mit Live-Vorschau, als neue Varianten oder als Ersatz. YMT, Shop-Meta, Sicherung und Rückgängig wie bei der Variantenverwaltung. Auch über MCP (`preview_generated_variants`). Im Spiel noch nicht bestätigt.
 - **Marketing Studio** (neue Seite): Produktbilder aus den echten YDD-Modellen und YTD-Texturen. Vorne, vorne und hinten, drei Ansichten oder alle Varianten, gespeicherte Outfits, acht Vorlagen und eigene Vorlagen, Branding-Profile mit Logo, Stapelexport als PNG, WebP oder JPEG bis 4096 px. Bestehende Dateien werden nie überschrieben. Die STAR-Signatur ist standardmäßig aus.

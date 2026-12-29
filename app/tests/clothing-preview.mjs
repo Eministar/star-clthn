@@ -20,6 +20,7 @@ page.on("pageerror", (error) => errors.push(error.message));
 let project;
 try {
   await page.waitForFunction(() => !!document.querySelector(".shell"));
+  if (await page.locator(".tour").isVisible()) await page.locator(".tour button").first().click();
   if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.emulateMedia({ colorScheme: "dark" });
   assert.equal(await invoke("project_info"), null, "Run this test in a fresh app instance.");
   await page.evaluate(() => {
@@ -48,7 +49,7 @@ try {
   const heaviest = (await invoke("list_textures", { filter: { sort: "memoryDesc" }, offset: 0, limit: 1 })).rows[0];
   await page.waitForFunction((name) => document.querySelector(".list-row .mono")?.title === name, heaviest.fileName);
   if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.screenshot({ path: join(process.env.STAR_PREVIEW_SCREENSHOTS, "texture-list.png") });
-  await btn(/^(3D Preview|3D-Vorschau)$/).click();
+  await btn(/^(Clothing|Kleidung)$/).click();
   const tiles = page.locator(".gallery-open");
   await tiles.first().waitFor();
   await page.locator(".gallery-picture img").first().waitFor();
@@ -87,7 +88,7 @@ try {
   assert.notDeepEqual(await canvas.screenshot({ animations: "disabled" }), front, "Variant switch must redraw the material.");
   if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.screenshot({ path: join(process.env.STAR_PREVIEW_SCREENSHOTS, "model.png") });
   await page.setViewportSize({ width: 980, height: 680 });
-  await btn(/^(Back to selection|Zur Auswahl)$/).waitFor();
+  await page.locator(".clothing-back").waitFor();
   assert.equal(await tiles.first().isVisible(), false);
   assert.equal(await page.evaluate(() => !!document.fullscreenElement), false);
   if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.screenshot({ path: join(process.env.STAR_PREVIEW_SCREENSHOTS, "model-narrow.png") });
@@ -129,11 +130,30 @@ try {
   await detached.locator(".detached-preview .model-canvas canvas").waitFor();
   assert.equal(context.pages().filter((tab) => tab.url().includes("#clothing-preview/")).length, 1);
   await page.locator(".preview-edit-actions").getByRole("button", { name: "Texture Studio", exact: true }).click();
-  await page.getByRole("heading", { name: "Texture Studio", exact: true }).waitFor();
-  await btn(/^(Open preview|Vorschau öffnen)$/).click();
+  await btn(/^(View clothing item|Kleidungsstück ansehen)$/).click();
   await page.waitForFunction(() => document.querySelectorAll(".preview-variant")[1]?.getAttribute("aria-pressed") === "true");
+  // Showroom: the same item twice shows two colours; turning one around redraws the room.
+  await btn("Showroom").first().click();
+  await page.locator(".showroom-stage canvas").waitFor();
+  await page.getByRole("searchbox").fill(candidate.slotCode + "_" + String(candidate.drawable).padStart(3, "0"));
+  await page.waitForFunction(() => document.querySelectorAll(".gallery-open").length === 1);
+  const stage = page.locator(".showroom-stage");
+  const emptyRoom = await stage.screenshot();
+  await tiles.first().click();
+  await tiles.first().click();
+  const slots = page.locator(".showroom-slot");
+  await slots.nth(1).waitFor();
+  await page.waitForFunction(() => !document.querySelector(".showroom-slot [role=progressbar]"));
+  assert.deepEqual(await slots.locator("select").evaluateAll((all) => all.map((s) => s.value)), ["0", "1"]);
+  await delay(500);
+  const filled = await stage.screenshot();
+  assert.notDeepEqual(filled, emptyRoom, "Items must appear in the showroom.");
+  if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.screenshot({ path: join(process.env.STAR_PREVIEW_SCREENSHOTS, "showroom.png") });
+  await slots.first().getByRole("button", { name: /^(Front|Vorne)$/ }).click();
+  await delay(200);
+  assert.notDeepEqual(await stage.screenshot(), filled, "Turning an item must redraw the showroom.");
   assert.deepEqual(errors, []);
-  console.log("WebView2 gallery, YDD camera and variant switches, texture controls, viewer teardown and detached preview passed.");
+  console.log("WebView2 gallery, YDD camera and variant switches, texture controls, viewer teardown, detached preview and showroom passed.");
 } finally {
   if (project) {
     await invoke("close_project").catch(() => {});

@@ -7,6 +7,7 @@ const page = browser.contexts()[0].pages()[0];
 page.setDefaultTimeout(8000);
 try {
   await page.waitForSelector(".shell");
+  if (await page.locator(".tour").isVisible()) await page.locator(".tour button").first().click();
   await page.emulateMedia({ colorScheme: "dark" });
   await page.setViewportSize({ width: 1060, height: 820 });
   await page.getByRole("button", { name: /^(Einstellungen|Settings)$/ }).click();

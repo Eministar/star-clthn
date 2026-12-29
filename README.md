@@ -34,9 +34,19 @@ cargo run --release -p clothing-core --example bench_import -- 10000 10
 cargo run --release -p clothing-core --example bench_import -- 10000 10 8 --preview
 ```
 
+## Showroom
+
+**Showroom** stellt bis zu fünf Teile in einen fertig beleuchteten 3D-Laden und speichert davon ein PNG in 3840 × 2160. An der Wand steht der Projektname oder ein eigenes Logo (am besten PNG oder SVG mit durchsichtigem Hintergrund). Blender ist dafür nicht nötig.
+
+Der Raum entsteht in `app/showroom/build_room.py`; das Skript schreibt `showroom.blend` sowie Modell und berechnetes Licht nach `app/src/assets`:
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python app/showroom/build_room.py
+```
+
 ## Kleidungsvorschau
 
-Ein Klick auf ein Teil in **Kleidung** öffnet die Vorschau im Detailbereich. **3D-Vorschau** in der Navigation startet in der Galerie. Unter dem Modell oder der Textur lässt sich die YTD-Variante wechseln. Mit **Alt+Enter** öffnet sich die aktuelle Vorschau im Vollbild. Mit **0** wird die fokussierte Ansicht zurückgesetzt. In der Texturansicht zoomen **+/−** oder **Strg+Mausrad**, die Pfeiltasten und Ziehen verschieben das Bild.
+Ein Klick auf ein Teil in **Kleidung** öffnet die Vorschau im Detailbereich. Die Seite startet als Galerie; über das Auswahlfeld in der Filterzeile lässt sie sich auf eine Liste umstellen (die Wahl bleibt gespeichert). Unter dem Modell oder der Textur lässt sich die YTD-Variante wechseln. Mit **Alt+Enter** öffnet sich die aktuelle Vorschau im Vollbild. Mit **0** wird die fokussierte Ansicht zurückgesetzt. In der Texturansicht zoomen **+/−** oder **Strg+Mausrad**, die Pfeiltasten und Ziehen verschieben das Bild.
 
 Die Dateiformate, Rendering-Grenzen und reproduzierbaren Tests sind in [docs/LIMITATIONS.md](docs/LIMITATIONS.md#kleidungsvorschau) beschrieben.
 

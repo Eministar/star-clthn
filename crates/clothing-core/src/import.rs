@@ -84,6 +84,13 @@ fn discover(
 ) -> Result<Vec<DiscoveredSource>> {
     let mut by_root: BTreeMap<PathBuf, DiscoveredSource> = BTreeMap::new();
     let mut scanned = 0u64;
+    let existing_root_of = |p: &Path| {
+        existing_roots
+            .iter()
+            .filter(|r| p.starts_with(r))
+            .max_by_key(|r| r.as_os_str().len())
+            .cloned()
+    };
     for input in inputs {
         let input = std::path::absolute(input).map_err(|e| CoreError::io(input, e))?;
         let meta = std::fs::metadata(&input).map_err(|e| CoreError::io(&input, e))?;
@@ -92,11 +99,7 @@ fn discover(
                 continue;
             }
             // Attach to an already imported resource containing the file, else its folder.
-            let root = existing_roots
-                .iter()
-                .filter(|r| input.starts_with(r))
-                .max_by_key(|r| r.as_os_str().len())
-                .cloned()
+            let root = existing_root_of(&input)
                 .unwrap_or_else(|| input.parent().unwrap_or(&input).to_path_buf());
             let entry = by_root
                 .entry(root.clone())
@@ -149,12 +152,15 @@ fn discover(
                     full_scan: true,
                 });
         }
+        // A folder inside an imported resource (e.g. its stream/) belongs to that resource.
+        let loose_root = existing_root_of(&input).unwrap_or_else(|| input.clone());
         for f in files {
             let root = roots
                 .iter()
                 .find(|(r, _)| f.starts_with(r))
                 .map(|(r, _)| r.clone())
-                .unwrap_or_else(|| input.clone());
+                .unwrap_or_else(|| loose_root.clone());
+            let full_scan = root.starts_with(&input);
             let entry = by_root
                 .entry(root.clone())
                 .or_insert_with(|| DiscoveredSource {
@@ -164,7 +170,7 @@ fn discover(
                     files: Vec::new(),
                     // A plain folder that contains resources is only a container;
                     // its own loose files are still fully scanned.
-                    full_scan: true,
+                    full_scan,
                 });
             entry.files.push(f);
         }
@@ -593,6 +599,7 @@ pub fn import_paths(
         ctx.progress("group", i as u64, touched.len() as u64);
         regroup_source(&mut conn, *sid)?;
     }
+    remove_orphaned_items(&mut conn)?;
     report.items =
         conn.query_row("SELECT COUNT(*) FROM items", [], |r| r.get::<_, i64>(0))? as usize;
     report.duration_ms = started.elapsed().as_millis();
@@ -601,6 +608,51 @@ pub fn import_paths(
     let _ = project.touch();
     tracing::info!(?report, "import finished");
     Ok(report)
+}
+
+/// Files belong to one source. When an overlapping import moved them to another one, the
+/// previous source keeps items without files: hand over their labels, then drop them.
+fn remove_orphaned_items(conn: &mut Connection) -> Result<()> {
+    const ORPHANED: &str = "NOT EXISTS (SELECT 1 FROM files f WHERE f.item_id = o.id)";
+    let tx = conn.transaction()?;
+    let sources: Vec<i64> = {
+        let mut st = tx.prepare(&format!(
+            "SELECT DISTINCT o.source_id FROM items o WHERE {ORPHANED}"
+        ))?;
+        let r = st.query_map([], |r| r.get(0))?;
+        r.collect::<Result<_, _>>()?
+    };
+    if sources.is_empty() {
+        return Ok(());
+    }
+    let labelled: Vec<i64> = {
+        let mut st = tx.prepare(&format!(
+            "SELECT o.id FROM items o WHERE o.label IS NOT NULL AND {ORPHANED}"
+        ))?;
+        let r = st.query_map([], |r| r.get(0))?;
+        r.collect::<Result<_, _>>()?
+    };
+    for id in labelled {
+        tx.execute(
+            "UPDATE items SET label = o.label FROM items o
+             WHERE o.id = ?1 AND items.id <> o.id AND items.label IS NULL
+               AND items.ped = o.ped AND items.kind = o.kind AND items.slot_index = o.slot_index
+               AND items.collection = o.collection AND items.drawable = o.drawable",
+            [id],
+        )?;
+    }
+    tx.execute(
+        &format!("DELETE FROM items WHERE id IN (SELECT o.id FROM items o WHERE {ORPHANED})"),
+        [],
+    )?;
+    for id in sources {
+        tx.execute(
+            "DELETE FROM sources WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM files WHERE source_id = ?1)",
+            [id],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 /// Remove an imported source (only the index entry; files on disk are untouched).

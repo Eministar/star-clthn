@@ -315,3 +315,37 @@ fn export_complete_resources_without_overwrite_or_stale_assets() {
     assert!(export(&project,&ids,&next).is_err());
     assert!(!next.exists());
 }
+
+/// Importing a pack and a folder inside it (in either order) must not list items twice.
+#[test]
+fn overlapping_folders_do_not_duplicate_items() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = tmp.path().join("pack");
+    let stream = pack.join("stream");
+    let p = "mp_m_freemode_01_coll";
+    write(&stream.join(format!("{p}^jbib_000_u.ydd")), &ydd());
+    write(
+        &stream.join(format!("{p}^jbib_diff_000_a_uni.ytd")),
+        &ytd(512, 512, TextureFormat::Dxt5, 10),
+    );
+    let ctx = JobCtx::detached();
+    for (name, first, second) in [
+        ("inner-first", &stream, &pack),
+        ("outer-first", &pack, &stream),
+    ] {
+        let proj = Project::create(&tmp.path().join("projects"), name).unwrap();
+        import::import_paths(&proj, std::slice::from_ref(first), 2, &ctx).unwrap();
+        let conn = proj.conn().unwrap();
+        conn.execute("UPDATE items SET label = 'Weste'", [])
+            .unwrap();
+        let r = import::import_paths(&proj, std::slice::from_ref(second), 2, &ctx).unwrap();
+        assert_eq!(r.items, 1, "{name}");
+        let items = catalog::list_items(&conn, &ItemFilter::default(), 0, 10).unwrap();
+        assert_eq!(items.rows[0].label.as_deref(), Some("Weste"), "{name}");
+        assert_eq!(items.rows[0].texture_count, 1, "{name}");
+        let sources: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sources", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(sources, 1, "{name}");
+    }
+}

@@ -1,17 +1,17 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, AppInfo, errorMessage, JobInfo, ProjectInfo, Settings } from "./api";
+import { ApiError, api, AppInfo, errorMessage, JobInfo, ProjectInfo, Settings } from "./api";
 
 export type PageId =
   | "home"
   | "projects"
   | "clothing"
+  | "showroom"
   | "textures"
   | "studio"
   | "outfits"
   | "marketing"
-  | "preview"
   | "validation"
   | "builder"
   | "integrations"
@@ -40,6 +40,17 @@ interface AppState {
   notify: Notify;
   importPaths: (paths: string[]) => Promise<void>;
   pickAndImport: (folders: boolean) => Promise<void>;
+  /** Open a clothing pack in its own project: reuses the project that already contains it. */
+  openPack: (paths: string[]) => Promise<void>;
+  pickPack: () => Promise<void>;
+}
+
+/** Project name for a pack: its folder name (never just "stream"). */
+function packName(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  if (/\.(ydd|ytd|yld|ymt|meta)$/i.test(path)) parts.pop();
+  if (parts.length > 1 && parts[parts.length - 1].toLowerCase() === "stream") parts.pop();
+  return parts[parts.length - 1] ?? "Pack";
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -194,6 +205,48 @@ export function AppStateProvider({
     [importPaths],
   );
 
+  const openPack = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return;
+      try {
+        const name = packName(paths[0]);
+        const wanted = paths[0].toLowerCase();
+        let opened: ProjectInfo | null = null;
+        const recent = await api.recentProjects();
+        for (const r of recent.filter((x) => x.exists && (x.name === name || x.name.startsWith(name + " (")))) {
+          const p = await api.openProject(r.path).catch(() => null);
+          if (p && (await api.listSources()).some((s) => {
+            const root = s.rootPath.toLowerCase();
+            return root === wanted || root.startsWith(wanted + "\\") || wanted.startsWith(root + "\\");
+          })) {
+            opened = p;
+            break;
+          }
+        }
+        for (let n = 1; !opened; n++) {
+          try {
+            opened = await api.createProject(n === 1 ? name : `${name} (${n})`, settings?.projectsDir ?? undefined);
+          } catch (e) {
+            if ((e as ApiError)?.code !== "already_exists" || n >= 50) throw e;
+          }
+        }
+        setProject(opened);
+        setDataVersion((v) => v + 1);
+        navigate("clothing");
+        await api.startImport(paths);
+      } catch (e) {
+        notify("error", errorMessage(e));
+        refreshProject();
+      }
+    },
+    [navigate, notify, refreshProject, settings?.projectsDir],
+  );
+
+  const pickPack = useCallback(async () => {
+    const sel = await open({ directory: true, multiple: false });
+    if (typeof sel === "string") await openPack([sel]);
+  }, [openPack]);
+
   const value: AppState = {
     appInfo,
     settings,
@@ -212,6 +265,8 @@ export function AppStateProvider({
     notify,
     importPaths,
     pickAndImport,
+    openPack,
+    pickPack,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -72,6 +72,7 @@ fn plan_pack(
             selection,
             options,
             new_resource,
+            genders: Default::default(),
         },
         target,
     )
@@ -577,6 +578,7 @@ fn new_resource_from_scratch() {
             selection: None,
             options: no_dedup(),
             new_resource: true,
+            genders: Default::default(),
         },
         &dest,
     );
@@ -646,7 +648,7 @@ fn overflow_into_new_collection() {
 #[test]
 fn selection_with_letters_and_mapping() {
     let fx = fixture();
-    let scan = merge::scan_sources(std::slice::from_ref(&fx.source), Some(&fx.target)).unwrap();
+    let scan = merge::scan_sources(std::slice::from_ref(&fx.source), Some(&fx.target), &Default::default()).unwrap();
     assert_eq!(scan.items.len(), 4);
     assert!(scan
         .items

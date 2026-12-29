@@ -72,6 +72,9 @@ pub enum ItemMode {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlannedItem {
+    /// [`SourceEntry::key`] (empty when only textures are added).
+    #[serde(default)]
+    pub key: String,
     pub gender: Gender,
     pub kind: SlotKind,
     pub slot_code: String,
@@ -176,6 +179,9 @@ pub enum MergeRequest {
         /// Create the target resource (it must not exist or be empty).
         #[serde(default)]
         new_resource: bool,
+        /// Male or female for models that do not tell, by model path.
+        #[serde(default)]
+        genders: BTreeMap<String, Gender>,
     },
     /// Append texture files (.ytd) to one existing drawable / prop.
     #[serde(rename_all = "camelCase")]
@@ -308,7 +314,7 @@ pub(crate) fn parse_ymt_name(file_name: &str) -> Option<(Gender, String, String)
     None
 }
 
-fn walk_files(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn walk_files(root: &Path) -> Vec<PathBuf> {
     walkdir::WalkDir::new(root)
         .follow_links(false)
         .into_iter()
@@ -523,6 +529,8 @@ pub struct SourceEntry {
     /// Stable identifier: `gender|collection|kind|slot|drawable`.
     pub key: String,
     pub gender: Gender,
+    /// Nothing tells whether the item is male or female; the user has to.
+    pub needs_gender: bool,
     pub kind: SlotKind,
     pub slot_code: String,
     pub slot_index: u8,
@@ -538,6 +546,8 @@ pub struct SourceEntry {
     pub problem: Option<String>,
     #[serde(skip)]
     names: Vec<(PathBuf, ClothingName)>,
+    #[serde(skip)]
+    meta: Option<(u8, bool)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -547,113 +557,72 @@ pub struct SourceScan {
     pub warnings: Vec<String>,
 }
 
-/// List the clothing items of `sources`. With `target`, models identical to
-/// one already in the target are marked as duplicates (size, then content hash).
-pub fn scan_sources(sources: &[PathBuf], target: Option<&Path>) -> Result<SourceScan> {
-    let mut warnings = Vec::new();
-    let mut groups: BTreeMap<String, SourceEntry> = BTreeMap::new();
+/// List the clothing items of `sources` (folders or single files). With `target`, models
+/// identical to one already in the target are marked as duplicates (size, then content hash).
+/// `genders` answers what [`crate::recognize`] could not find out, by model path.
+pub fn scan_sources(
+    sources: &[PathBuf],
+    target: Option<&Path>,
+    genders: &BTreeMap<String, Gender>,
+) -> Result<SourceScan> {
     for source in sources {
-        if !source.is_dir() {
+        if !source.exists() {
             return Err(CoreError::Invalid(format!(
-                "Quellordner nicht gefunden: {}",
+                "Quelle nicht gefunden: {}",
                 source.display()
             )));
         }
-        for p in walk_files(source) {
-            let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            let ext = p
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if !["ydd", "ytd", "yld"].contains(&ext.as_str()) {
-                continue;
-            }
-            let rel = p
-                .strip_prefix(source)
-                .unwrap_or(&p)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let ctx = naming::ped_context_from_path(
-                rel.rsplit_once('/')
-                    .map(|(d, _)| d)
-                    .unwrap_or("")
-                    .split('/'),
-            );
-            let n = match naming::parse_file_name(name, ctx.as_deref()) {
-                Ok(n) => n,
-                Err(e) => {
-                    warnings.push(format!("{name}: übersprungen ({e})"));
-                    continue;
-                }
-            };
-            let Some(g) = n.gender else {
-                warnings.push(format!("{name}: übersprungen (Geschlecht nicht erkennbar)"));
-                continue;
-            };
-            let coll = n
-                .collection
-                .clone()
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            let kind = if n.slot.kind == SlotKind::Component {
-                "c"
-            } else {
-                "p"
-            };
-            let key = format!(
-                "{}|{coll}|{kind}|{}|{:03}",
-                g.as_str(),
-                n.slot.code(),
-                n.drawable
-            );
-            let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
-            let e = groups.entry(key.clone()).or_insert_with(|| SourceEntry {
-                key,
-                gender: g,
-                kind: n.slot.kind,
-                slot_code: n.slot.code().to_string(),
-                slot_index: n.slot.index,
-                collection: coll.clone(),
-                drawable: n.drawable,
-                model: String::new(),
-                model_size: 0,
-                physics: Vec::new(),
-                textures: Vec::new(),
-                duplicate_of: None,
-                problem: None,
-                names: Vec::new(),
-            });
-            match &n.role {
-                AssetRole::Drawable { .. } => {
-                    if !e.model.is_empty() {
-                        e.problem = Some("mehrere Modelle mit gleicher Nummer".into());
-                    }
-                    e.model = p.display().to_string();
-                    e.model_size = size;
-                }
-                AssetRole::Physics { .. } => e.physics.push(p.display().to_string()),
-                AssetRole::Texture { letter, race } => {
-                    if e.textures.iter().any(|t| t.letter == *letter) {
-                        e.problem = Some(format!(
-                            "Textur {letter} doppelt (verschiedene Rassen-Varianten)"
-                        ));
-                    }
-                    e.textures.push(SourceTexture {
-                        letter: *letter,
-                        race: race.clone(),
-                        file: p.display().to_string(),
-                        size,
-                    });
-                }
-            }
-            e.names.push((p.clone(), n));
-        }
     }
-    let mut items: Vec<SourceEntry> = groups.into_values().collect();
-    for e in &mut items {
+    let (found, warnings) = crate::recognize::recognize(sources, genders);
+    let mut keys: HashMap<String, usize> = HashMap::new();
+    let mut items = Vec::new();
+    for f in found {
+        let n = f.files[0].1.clone();
+        let coll = n.collection.clone().unwrap_or_default().to_ascii_lowercase();
+        let mut key = format!(
+            "{}|{coll}|{}|{}|{:03}",
+            f.gender.map(Gender::as_str).unwrap_or("?"),
+            if n.slot.kind == SlotKind::Component { "c" } else { "p" },
+            n.slot.code(),
+            n.drawable
+        );
+        let same = keys.entry(key.clone()).or_default();
+        *same += 1;
+        if *same > 1 {
+            key.push_str(&format!("#{same}"));
+        }
+        let mut e = SourceEntry {
+            key,
+            needs_gender: f.gender.is_none(),
+            gender: f.gender.unwrap_or(Gender::Male),
+            kind: n.slot.kind,
+            slot_code: n.slot.code().to_string(),
+            slot_index: n.slot.index,
+            collection: coll,
+            drawable: n.drawable,
+            model: String::new(),
+            model_size: 0,
+            physics: Vec::new(),
+            textures: Vec::new(),
+            duplicate_of: None,
+            problem: f.problem,
+            names: f.files,
+            meta: f.meta,
+        };
+        for (p, n) in &e.names {
+            let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            let file = p.display().to_string();
+            match &n.role {
+                AssetRole::Drawable { .. } => (e.model, e.model_size) = (file, size),
+                AssetRole::Physics { .. } => e.physics.push(file),
+                AssetRole::Texture { letter, race } => e.textures.push(SourceTexture {
+                    letter: *letter,
+                    race: race.clone(),
+                    file,
+                    size,
+                }),
+            }
+        }
         e.textures.sort_by_key(|t| t.letter);
         if e.problem.is_none() {
             if e.model.is_empty() {
@@ -662,13 +631,35 @@ pub fn scan_sources(sources: &[PathBuf], target: Option<&Path>) -> Result<Source
                 e.problem = Some("keine Texturen (.ytd)".into());
             } else if e.textures.len() > naming::MAX_TEXTURES_PER_DRAWABLE {
                 e.problem = Some(format!("{} Texturen (maximal 26)", e.textures.len()));
+            } else if e.needs_gender {
+                e.problem = Some("Mann oder Frau?".into());
             }
         }
+        items.push(e);
     }
+    items.sort_by(|a, b| a.key.cmp(&b.key));
     if let Some(t) = target.filter(|t| t.is_dir()) {
         mark_duplicates(&mut items, t);
     }
     Ok(SourceScan { items, warnings })
+}
+
+/// Clothing packs in or around `path`: a resource, a folder inside it, or a folder of several.
+pub fn find_packs(path: &Path) -> Vec<String> {
+    let mut packs: Vec<PathBuf> = walk_files(path)
+        .iter()
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).and_then(parse_ymt_name).is_some())
+        .map(|p| {
+            p.ancestors()
+                .skip(1)
+                .find(|d| manifest_path(d).is_some())
+                .unwrap_or(path)
+                .to_path_buf()
+        })
+        .collect();
+    packs.sort();
+    packs.dedup();
+    packs.iter().map(|p| p.display().to_string()).collect()
 }
 
 fn mark_duplicates(items: &mut [SourceEntry], target: &Path) {
@@ -919,6 +910,7 @@ fn plan_pack(
     selection: Option<&[Selection]>,
     options: &PackOptions,
     new_resource: bool,
+    genders: &BTreeMap<String, Gender>,
 ) -> Result<PlanCtx> {
     for s in sources {
         let (sa, ta) = (
@@ -981,7 +973,7 @@ fn plan_pack(
     if !cx.errors.is_empty() {
         return Ok(cx);
     }
-    let scan = scan_sources(sources, (!new_resource).then_some(target))?;
+    let scan = scan_sources(sources, (!new_resource).then_some(target), genders)?;
     cx.warnings.extend(scan.warnings);
     let all_files: Vec<PathBuf> = sources.iter().flat_map(|s| walk_files(s)).collect();
     let meta = source_meta(&all_files);
@@ -1081,7 +1073,8 @@ fn plan_pack(
                         e.slot_index,
                         e.drawable as usize,
                     ))
-                    .copied();
+                    .copied()
+                    .or(e.meta);
                 let t = &cx.targets[ti];
                 let mask = src
                     .map(|s| s.0)
@@ -1206,6 +1199,7 @@ fn plan_pack(
             ));
         }
         cx.items.push(PlannedItem {
+            key: e.key.clone(),
             gender: e.gender,
             kind: e.kind,
             slot_code: slot.code().to_string(),
@@ -1460,6 +1454,7 @@ fn plan_textures(
     t.shop
         .extend(shopmeta::items_for(kind, slot_index, drawable, first, n));
     cx.items.push(PlannedItem {
+        key: String::new(),
         gender,
         kind,
         slot_code: slot.code().to_string(),
@@ -1572,7 +1567,7 @@ fn finish(
             }
             if !cx.new_resource {
                 cx.warnings.push(format!(
-                    "Neue Sammlung(en) {}: eine Sammlung ist voll. Bestehende Nummern bleiben unverändert; die neuen Teile beginnen in der neuen Sammlung bei 000.",
+                    "Neue Sammlung(en) {}: Das Pack hat für diese Teile keine passende Sammlung mit freiem Platz. Bestehende Nummern bleiben unverändert; die neuen Teile beginnen in der neuen Sammlung bei 000.",
                     new_collections.join(", ")
                 ));
             }
@@ -1634,6 +1629,7 @@ fn plan_internal(req: &MergeRequest, target: &Path) -> Result<(MergePlan, Materi
             selection,
             options,
             new_resource,
+            genders,
         } => {
             if sources.is_empty() {
                 return Err(CoreError::Invalid("Kein Quellordner gewählt".into()));
@@ -1647,7 +1643,7 @@ fn plan_internal(req: &MergeRequest, target: &Path) -> Result<(MergePlan, Materi
                     )));
                 }
             }
-            let cx = plan_pack(&src, target, selection.as_deref(), options, *new_resource)?;
+            let cx = plan_pack(&src, target, selection.as_deref(), options, *new_resource, genders)?;
             finish(cx, req.clone(), sources.join("; "), options.shop_meta)
         }
         MergeRequest::Textures {
@@ -1682,6 +1678,7 @@ pub fn plan_merge(source: &Path, target: &Path) -> Result<MergePlan> {
             selection: None,
             options: PackOptions::default(),
             new_resource: false,
+            genders: BTreeMap::new(),
         },
         target,
     )

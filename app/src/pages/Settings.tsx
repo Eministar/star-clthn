@@ -3,6 +3,7 @@ import { CommunityCard } from "../components/Community";
 import { Button, Dropdown, Input, Option, SpinButton, Switch } from "@fluentui/react-components";
 import {
   Color24Regular,
+  ImageMultiple24Regular,
   DocumentFolder24Regular,
   Flash24Regular,
   History24Regular,
@@ -13,7 +14,7 @@ import {
 } from "@fluentui/react-icons";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, Settings } from "../api";
+import { api, errorMessage, Settings } from "../api";
 import { Key, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { Card, PageTitle } from "../components/common";
@@ -28,6 +29,7 @@ export function SettingsPage() {
   const [indexing,working]=useState(false);
   useEffect(()=>{invoke<{available:boolean;count:number|null}>("legacy_status").then(setIndex).catch(()=>setIndex(undefined))},[s?.gtaDir]);
   const [draftDir, setDraftDir] = useState(s?.projectsDir ?? "");
+  const [clearing, setClearing] = useState(false);
   useEffect(() => setDraftDir(s?.projectsDir ?? ""), [s?.projectsDir]);
   if (!s) return null;
 
@@ -149,6 +151,35 @@ export function SettingsPage() {
           style={{ width: 100 }}
           aria-label={t("settings.workers")}
         />
+      </Card>
+
+      <Card icon={<ImageMultiple24Regular />} title={t("preview.cache")} description={t("preview.cacheHint")}>
+        <Button
+          disabled={clearing}
+          onClick={async () => {
+            setClearing(true);
+            try {
+              await api.regenerateThumbnails();
+            } catch (e) {
+              app.notify("error", errorMessage(e));
+            } finally {
+              setClearing(false);
+            }
+          }}
+        >
+          {t("preview.regenerate")}
+        </Button>
+        <Dropdown
+          value={`${s.thumbnailCacheMib} MB`}
+          selectedOptions={[String(s.thumbnailCacheMib)]}
+          onOptionSelect={(_, d) => update({ thumbnailCacheMib: Number(d.optionValue) })}
+          style={{ minWidth: 120 }}
+          aria-label={t("preview.cache")}
+        >
+          {[0, 32, 64, 128, 256, 512].map((v) => (
+            <Option key={v} value={String(v)}>{`${v} MB`}</Option>
+          ))}
+        </Dropdown>
       </Card>
 
       <div className="section-title">{t("settings.analysis")}</div>

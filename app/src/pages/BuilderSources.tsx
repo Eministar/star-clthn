@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Badge, Button, Checkbox, Dropdown, Input, Option, ToggleButton } from "@fluentui/react-components";
 import { Search20Regular } from "@fluentui/react-icons";
 import { formatBytes, Selection, SourceEntry } from "../api";
-import { useI18n } from "../i18n";
+import { itemTitle, slotName, useI18n } from "../i18n";
 import { VirtualList } from "../components/VirtualList";
 
 const pad = (n: number) => String(n).padStart(3, "0");
@@ -38,11 +38,16 @@ export function SourceItems({
   selection,
   onChange,
   disabled,
+  numbers,
+  answer,
 }: {
   items: SourceEntry[];
   selection: SourceSelection;
   onChange: (s: SourceSelection) => void;
   disabled: boolean;
+  /** New number per item key, as soon as it is known. */
+  numbers: Map<string, number>;
+  answer: (items: SourceEntry[], gender: "male" | "female") => void;
 }) {
   const { t } = useI18n();
   const [gender, setGender] = useState<"" | "male" | "female">("");
@@ -55,9 +60,9 @@ export function SourceItems({
       (e) =>
         (!gender || e.gender === gender) &&
         (!hideDup || !e.duplicateOf) &&
-        (!q || `${e.slotCode}_${pad(e.drawable)} ${e.collection} ${e.slotCode}`.toLowerCase().includes(q)),
+        (!q || `${e.slotCode}_${pad(e.drawable)} ${e.collection} ${slotName(t, e.slotCode)}`.toLowerCase().includes(q)),
     );
-  }, [items, gender, query, hideDup]);
+  }, [items, gender, query, hideDup, t]);
 
   const counts = useMemo(() => {
     let n = 0;
@@ -132,12 +137,19 @@ export function SourceItems({
           {t("builder.selectNone")}
         </Button>
       </div>
+      {items.some((e) => e.needsGender) && (
+        <div role="alert" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "0 12px" }}>
+          <b>{t("builder.askGender", { n: items.filter((e) => e.needsGender).length })}</b>
+          <Button size="small" disabled={disabled} onClick={() => answer(items.filter((e) => e.needsGender), "male")}>{t("builder.allMale")}</Button>
+          <Button size="small" disabled={disabled} onClick={() => answer(items.filter((e) => e.needsGender), "female")}>{t("builder.allFemale")}</Button>
+        </div>
+      )}
       {counts.bad > 0 && <div className="muted" style={{ padding: "0 12px" }}>{t("builder.srcProblems", { n: counts.bad })}</div>}
       <div style={{ height: Math.min(420, Math.max(80, visible.length * 40)), display: "flex", flexDirection: "column" }}>
         <VirtualList
           count={visible.length}
           get={(i) => visible[i]}
-          version={selection.size}
+          version={selection.size + numbers.size}
           render={(e) => {
             if (!e) return null;
             const letters = selection.get(e.key);
@@ -150,10 +162,16 @@ export function SourceItems({
                   onChange={(_, d) => toggleItem(e, !!d.checked)}
                   aria-label={`${e.slotCode}_${pad(e.drawable)}`}
                 />
-                <b className="mono" style={{ width: 90 }}>{`${e.slotCode}_${pad(e.drawable)}`}</b>
-                <Badge appearance="tint" shape="rounded">
+                <span className="item-title" style={{ width: 150, flexShrink: 0 }}>
+                  <b className="truncate">{itemTitle(t, e)}</b>
+                  <span className="mono">{`${e.slotCode}_${pad(e.drawable)}`}</span>
+                </span>
+                <span className="new-number">{on && numbers.has(e.key) && <>→ <b>{pad(numbers.get(e.key)!)}</b></>}</span>
+                {e.needsGender ? (["male", "female"] as const).map((g) => (
+                  <Button key={g} size="small" disabled={disabled} onClick={() => answer([e], g)}>{genderLabel(g)}</Button>
+                )) : <Badge appearance="tint" shape="rounded">
                   {genderLabel(e.gender)}
-                </Badge>
+                </Badge>}
                 <span className="muted truncate" style={{ width: 140 }} title={e.collection}>
                   {e.collection || "—"}
                 </span>
@@ -181,7 +199,7 @@ export function SourceItems({
                     {t("builder.duplicate")}
                   </Badge>
                 )}
-                {e.problem && (
+                {e.problem && !e.needsGender && (
                   <Badge color="danger" appearance="tint" title={e.problem}>
                     {e.problem}
                   </Badge>

@@ -18,7 +18,7 @@ const VIEWS = {
 } as const;
 type View = keyof typeof VIEWS;
 
-function createMesh(source: PreviewGeometry["meshes"][number], skeleton?: THREE.Skeleton) {
+export function createMesh(source: PreviewGeometry["meshes"][number], skeleton?: THREE.Skeleton) {
   const geo = new THREE.BufferGeometry();
   const data = new THREE.InterleavedBuffer(new Float32Array(decode(source.vertices)), 12);
   for (const [name, size, offset] of [["position", 3, 0], ["normal", 3, 3], ["uv", 2, 6], ["tangent", 4, 8]] as const) {
@@ -219,7 +219,7 @@ export function createViewer(host: HTMLDivElement, lost: () => void, transparent
   };
 }
 
-export function applyMaterials(runtime: ReturnType<typeof createViewer>, maps: PreviewMaterials | undefined,
+export function applyMaterials(runtime: { group: THREE.Group; refresh: () => void }, maps: PreviewMaterials | undefined,
   textured: boolean, normalEnabled: boolean, specularEnabled: boolean, failure: () => void, children = runtime.group.children, manager?: THREE.LoadingManager) {
   const textures = new Map<string, THREE.Texture>();
   const loader = new THREE.TextureLoader(manager);

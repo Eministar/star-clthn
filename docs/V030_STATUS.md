@@ -1,6 +1,6 @@
 # Abnahme 0.3.0 · codex/v030
 
-Der stabile Kanal bleibt bei 0.2.9. RC1 enthält den ersten Stand von Outfits, Suche, Organisation und Ebenen. RC2 ergänzt gewichtete Freemode-Posen, Gruppen und Masken, Schnellansicht, Streaming-Bericht, Inspector, Versionswahl und [Safe Sync](SAFE_SYNC.md). Keine Produktionsfreigabe.
+v0.3.0 ist die stabile Version. Schreibfunktionen sind im Spiel noch nicht bestätigt, deshalb zuerst mit Kopien testen. RC1 enthält den ersten Stand von Outfits, Suche, Organisation und Ebenen. RC2 ergänzt gewichtete Freemode-Posen, Gruppen und Masken, Schnellansicht, Streaming-Bericht, Inspector, Versionswahl und [Safe Sync](SAFE_SYNC.md). Keine Produktionsfreigabe.
 
 | Bereich | Bereits vorhanden | Offene Abnahme |
 |---|---|---|

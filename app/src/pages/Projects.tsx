@@ -11,8 +11,6 @@ import {
   Input,
 } from "@fluentui/react-components";
 import {
-  Add24Regular,
-  ArrowImport24Regular,
   ArrowSync20Regular,
   Copy24Regular,
   Database24Regular,
@@ -22,21 +20,17 @@ import {
   Rename24Regular,
   Save24Regular,
 } from "@fluentui/react-icons";
-import { ask, open } from "@tauri-apps/plugin-dialog";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { api, BackupInfo, errorMessage, formatBytes, SourceRow } from "../api";
 import { formatDate, useI18n } from "../i18n";
 import { useApp } from "../state";
-import { Card, PageTitle } from "../components/common";
-import { IssueSummary, OpenProjectButton, RecentProjects } from "./Home";
+import { Card, ImportMenu, NoProject, PageTitle } from "../components/common";
 import { ServerUpdate } from "../components/ServerUpdate";
 import { SyncPanel } from "../components/SyncPanel";
 
 export function ProjectsPage() {
   const { t, lang } = useI18n();
   const app = useApp();
-  const [createOpen, setCreateOpen] = useState<boolean>(!!app.pageParams.create);
-  // The page may already be open when "New project" is chosen in the menu bar.
-  useEffect(() => { if (app.pageParams.create) setCreateOpen(true); }, [app.pageParams]);
   const [renameOpen, setRenameOpen] = useState(false);
   const [sources, setSources] = useState<SourceRow[]>([]);
   const [backups, setBackups] = useState<BackupInfo[]>([]);
@@ -59,32 +53,14 @@ export function ProjectsPage() {
 
   return (
     <div className="page">
-      <PageTitle
-        actions={<>
-          <ServerUpdate />
-          <OpenProjectButton />
-          <Button appearance={p ? "secondary" : "primary"} icon={<Add24Regular />} onClick={() => setCreateOpen(true)}>
-            {t("home.newProject")}
-          </Button>
-        </>}
-      >
-        {t("projects.title")}
-      </PageTitle>
+      <PageTitle hint={t("projects.hint")} actions={<ServerUpdate />}>{t("projects.title")}</PageTitle>
 
-      {!p && <RecentProjects />}
+      {!p && <NoProject />}
 
       {p && (
         <>
-          <Card icon={<Database24Regular />} title={p.name} description={<span className="selectable">{p.path}</span>}>
-            <IssueSummary issues={p.issues} />
-            <Button appearance="primary" onClick={() => app.navigate("clothing")}>
-              {lang === "de" ? "Kleidung anzeigen" : "View clothing"}
-            </Button>
-          </Card>
+          <Card icon={<Database24Regular />} title={p.name} description={<span className="selectable">{p.path}</span>} />
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "12px 0" }}>
-            <Button icon={<ArrowImport24Regular />} onClick={() => app.pickAndImport(true)}>
-              {t("home.importFolder")}
-            </Button>
             <Button icon={<FolderOpen24Regular />} onClick={() => guard(() => api.openFolder(p.path))}>
               {t("common.showInExplorer")}
             </Button>
@@ -116,35 +92,10 @@ export function ProjectsPage() {
             </Button>
           </div>
 
-          <RecentProjects />
-          <div className="section-title">{t("projects.info")}</div>
-          <div className="card stack">
-            <div className="kv selectable">
-              <span>{t("projects.items")}</span>
-              <span>{p.items.toLocaleString()}</span>
-              <span>{t("projects.drawables")}</span>
-              <span>{p.drawableFiles.toLocaleString()}</span>
-              <span>{t("projects.textures")}</span>
-              <span>{p.textureFiles.toLocaleString()}</span>
-              <span>{t("projects.files")}</span>
-              <span>{p.files.toLocaleString()}</span>
-              <span>{t("projects.size")}</span>
-              <span>{formatBytes(p.indexedBytes)}</span>
-              <span>{t("projects.db")}</span>
-              <span>{formatBytes(p.databaseBytes)}</span>
-              <span>{t("projects.created")}</span>
-              <span>{formatDate(lang, p.createdAt)}</span>
-              <span>{t("projects.lastImport")}</span>
-              <span>{formatDate(lang, p.lastImport)}</span>
-              <span>{t("projects.lastValidation")}</span>
-              <span>{formatDate(lang, p.lastValidation)}</span>
-            </div>
-            <div className="card-desc" style={{ marginTop: 8 }}>
-              {t("projects.autosave")}
-            </div>
+          <div className="section-title section-row">
+            {t("projects.resources")}
+            <ImportMenu />
           </div>
-
-          <div className="section-title">{t("projects.resources")}</div>
           {sources.length === 0 && <div className="muted">{t("projects.noResources")}</div>}
           {sources.map((s) => (
             <Card
@@ -232,80 +183,40 @@ export function ProjectsPage() {
               </Button>
             </Card>
           ))}
+
+          <details style={{ marginTop: 24 }}>
+            <summary className="muted">{t("projects.info")}</summary>
+          <div className="card stack">
+            <div className="kv selectable">
+              <span>{t("projects.items")}</span>
+              <span>{p.items.toLocaleString()}</span>
+              <span>{t("projects.drawables")}</span>
+              <span>{p.drawableFiles.toLocaleString()}</span>
+              <span>{t("projects.textures")}</span>
+              <span>{p.textureFiles.toLocaleString()}</span>
+              <span>{t("projects.files")}</span>
+              <span>{p.files.toLocaleString()}</span>
+              <span>{t("projects.size")}</span>
+              <span>{formatBytes(p.indexedBytes)}</span>
+              <span>{t("projects.db")}</span>
+              <span>{formatBytes(p.databaseBytes)}</span>
+              <span>{t("projects.created")}</span>
+              <span>{formatDate(lang, p.createdAt)}</span>
+              <span>{t("projects.lastImport")}</span>
+              <span>{formatDate(lang, p.lastImport)}</span>
+              <span>{t("projects.lastValidation")}</span>
+              <span>{formatDate(lang, p.lastValidation)}</span>
+            </div>
+            <div className="card-desc" style={{ marginTop: 8 }}>
+              {t("projects.autosave")}
+            </div>
+          </div>
+          </details>
         </>
       )}
 
-      <CreateDialog open={createOpen} onClose={() => setCreateOpen(false)} />
       {p && <RenameDialog open={renameOpen} current={p.name} onClose={() => setRenameOpen(false)} />}
     </div>
-  );
-}
-
-function CreateDialog({ open: isOpen, onClose }: { open: boolean; onClose: () => void }) {
-  const { t } = useI18n();
-  const app = useApp();
-  const [name, setName] = useState("");
-  const [parent, setParent] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (isOpen) setParent(app.settings?.projectsDir ?? app.appInfo?.defaultProjectsDir ?? "");
-  }, [isOpen]);
-
-  const submit = async () => {
-    setBusy(true);
-    try {
-      app.setProject(await api.createProject(name.trim(), parent || undefined));
-      app.bumpData();
-      onClose();
-      setName("");
-      app.navigate("clothing");
-    } catch (e) {
-      app.notify("error", errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog open={isOpen} onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name.trim()) submit();
-          }}
-        >
-          <DialogBody>
-            <DialogTitle>{t("projects.create")}</DialogTitle>
-            <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <Field label={t("projects.nameLabel")} required>
-                <Input value={name} onChange={(_, d) => setName(d.value)} autoFocus />
-              </Field>
-              <Field label={t("projects.location")}>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <Input value={parent} onChange={(_, d) => setParent(d.value)} style={{ flex: 1 }} />
-                  <Button
-                    onClick={async () => {
-                      const sel = await open({ directory: true, defaultPath: parent || undefined });
-                      if (typeof sel === "string") setParent(sel);
-                    }}
-                  >
-                    {t("projects.choose")}
-                  </Button>
-                </div>
-              </Field>
-            </DialogContent>
-            <DialogActions>
-              <Button appearance="primary" type="submit" disabled={!name.trim() || busy}>
-                {t("common.create")}
-              </Button>
-              <Button onClick={onClose}>{t("common.cancel")}</Button>
-            </DialogActions>
-          </DialogBody>
-        </form>
-      </DialogSurface>
-    </Dialog>
   );
 }
 

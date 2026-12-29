@@ -44,6 +44,7 @@ fn main() {
             selection: None,
             options: Default::default(),
             new_resource: true,
+            genders: Default::default(),
         };
         let p = merge::plan_request(&req, Path::new(&a[2])).expect("plan");
         (

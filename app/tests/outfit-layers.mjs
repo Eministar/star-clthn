@@ -22,6 +22,7 @@ page.on("pageerror", (error) => errors.push(error.message));
 let project;
 try {
   await page.waitForFunction(() => !!document.querySelector(".shell"));
+  if (await page.locator(".tour").isVisible()) await page.locator(".tour button").first().click();
   if (process.env.STAR_PREVIEW_SCREENSHOTS) await page.emulateMedia({ colorScheme: "dark" });
   assert.equal(await invoke("project_info"), null, "Run this test in a fresh app instance.");
   project = await invoke("create_project", { parent: dir, name: "Preview Test" });
@@ -42,7 +43,7 @@ try {
     );
   const initial = await snapshot();
   await page.reload();
-  await btn(/^(3D Preview|3D-Vorschau)$/).click();
+  await btn(/^(Kleidung|Clothing)$/).click();
   const tiles = page.locator(".gallery-open");
   await tiles.nth(1).waitFor();
   await tiles.nth(0).click({ modifiers: ["Control"] });
@@ -51,7 +52,7 @@ try {
   await btn("PNG").click();
   await btn(/^(Alle Varianten exportieren|Export all variants)/).waitFor();
   await page.keyboard.press("Escape");
-  await btn("Outfit Studio").click();
+  await page.locator('.nav-item[data-page="outfits"]').click();
   const [resource] = await invoke("list_sources");
   if (resource.manifestKind !== "none") {
     const zip = { project: project.id, sources: [resource.id], path: join(dir, "test.zip") };
@@ -188,8 +189,8 @@ try {
     console.log("Legacy",status.count,await report.innerText());
     if(process.env.STAR_PREVIEW_SCREENSHOTS)await page.screenshot({path:join(process.env.STAR_PREVIEW_SCREENSHOTS,"freemode.png")});
   }
-  await btn(/^(3D Preview|3D-Vorschau)$/).click();
-  await btn("Resource Explorer").click();
+  await btn(/^(Kleidung|Clothing)$/).click();
+  await btn(/^(Packs & Ordner|Packs & folders)$/).click();
   await page.locator("summary").filter({ hasText: resource.resourceName }).first().click();
   await btn("Streaming").click();
   await page.getByTestId("streaming-results").waitFor();
@@ -218,7 +219,7 @@ try {
   });
   assert.equal(found.total, 1);
   assert.equal(found.rows[0].slotCode, "feet");
-  await btn(/Rendering (und Materialien|and materials)/).click();
+  await btn(/^(Weitere Anzeigeoptionen|More display options)$/).click();
   await page.getByText(/Materialtest ·|Material test ·/).click();
   const hideMaterial = page.getByText(/^(Material ausblenden|Hide material)$/);
   await hideMaterial.click();

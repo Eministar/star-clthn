@@ -628,8 +628,19 @@ async fn scan_sources(
     s: State<'_, AppState>,
     sources: Vec<String>,
     target: Option<String>,
+    genders: std::collections::BTreeMap<String, clothing_core::gta_formats::naming::Gender>,
 ) -> Res<Value> {
-    json(s.engine.scan_sources(&sources, target.as_deref()))
+    json(s.engine.scan_sources(&sources, target.as_deref(), &genders))
+}
+
+#[tauri::command]
+async fn expand_sources(s: State<'_, AppState>, paths: Vec<String>) -> Res<Value> {
+    json(s.engine.expand_sources(&paths))
+}
+
+#[tauri::command]
+async fn find_packs(path: std::path::PathBuf) -> Res<Vec<String>> {
+    Ok(clothing_core::merge::find_packs(&path))
 }
 
 #[tauri::command]
@@ -1117,6 +1128,8 @@ pub fn run() {
             plan_merge,
             plan_request,
             scan_sources,
+            expand_sources,
+            find_packs,
             export_mapping,
             pack_info,
             plan_add_textures,

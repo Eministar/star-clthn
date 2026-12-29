@@ -22,18 +22,23 @@ const settled = async () => {
 };
 try {
   await page.waitForSelector(".shell");
+  if (await page.locator(".tour").isVisible()) await page.locator(".tour button").first().click();
   await page.setViewportSize({ width: 1400, height: 900 });
   await invoke("create_project", { parent: dir, name: "Marketing" });
   await invoke("start_import", { paths: [pack] });
   for (let i = 0; (await invoke("list_jobs")).some((j) => j.status === "running"); i++) { assert(i < 100); await delay(200); }
   await page.reload();
-  // Only the native folder dialog is replaced.
-  await page.route(/ipc\.localhost\/plugin.*dialog.*open/, (route) => route.request().method() === "OPTIONS" ? route.continue() : route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify(out),
-    headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Tauri-Response", "Tauri-Response": "ok" },
-  }));
+  // Only the native file dialogs are replaced; they answer with the export folder.
+  await page.exposeFunction("dialogAnswer", () => out);
+  await page.evaluate(() => {
+    const send = window.fetch;
+    window.fetch = async (url, init) => /ipc\.localhost\/plugin.*dialog.*(open|save)/.test(String(url))
+      ? new Response(JSON.stringify(await window.dialogAnswer()), { headers: { "Content-Type": "application/json", "Tauri-Response": "ok" } })
+      : send(url, init);
+  });
 
-  await nav("Marketing Studio");
+  await nav("Showroom");
+  await page.getByRole("tab", { name: /^(Produktbilder|Product pictures)$/ }).click();
   await page.getByRole("button", { name: /^(Alle Treffer|All results)$/ }).click();
   await settled();
   await shot("marketing-dark");
@@ -73,7 +78,8 @@ try {
   const project = (await invoke("project_info")).id;
   await invoke("write_outfit", { project, id: null, revision: 0, name: "Kellner", picks });
   await nav(/^(Startseite|Home)$/);
-  await nav("Marketing Studio");
+  await nav("Showroom");
+  await page.getByRole("tab", { name: /^(Produktbilder|Product pictures)$/ }).click();
   await page.locator(".outfit-choice", { hasText: "jbib" }).click();
   await page.getByRole("button", { name: /^(Alle Varianten|All variants)$/ }).click();
   await page.getByRole("checkbox", { name: /^STAR/ }).check();
@@ -100,7 +106,7 @@ try {
   assert((await readdir(out)).filter((f) => f.endsWith(".webp")).length < 8);
 
   await nav(/^(Kleidung|Clothing)$/);
-  await page.getByText("jbib_000").first().click();
+  await page.locator(".gallery-open").first().click();
   await page.getByRole("tab", { name: /^(Textur|Texture)$/ }).click();
   await page.getByRole("button", { name: /Texture Studio/ }).last().click();
   await page.getByRole("button", { name: /^(Ebenen|Layers|Mit Ebenen|Edit layers)/ }).first().click();

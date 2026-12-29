@@ -25,8 +25,9 @@ try {
 
   await page.reload();
   await page.waitForSelector(".shell");
+  if (await page.locator(".tour").isVisible()) await page.locator(".tour button").first().click();
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.locator(".nav").getByRole("button", { name: /^(Projekte|Projects)$/ }).click();
+  await page.locator(".nav").getByRole("button", { name: /^(Projekt verwalten|Manage project)/ }).click();
   await page.getByRole("button", { name: /^(Sicher auf Server aktualisieren|Update server safely)$/ }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox").nth(0).fill(build);

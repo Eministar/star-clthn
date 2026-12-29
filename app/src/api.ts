@@ -394,6 +394,8 @@ export interface MergeTarget {
 }
 
 export interface MergeItem {
+  /** SourceEntry.key ("" when only textures are added) */
+  key: string;
   gender: "male" | "female";
   kind: string;
   slotCode: string;
@@ -429,6 +431,8 @@ export interface Selection {
 
 export interface SourceEntry {
   key: string;
+  /** Nothing tells whether it is male or female: ask. */
+  needsGender: boolean;
   gender: "male" | "female";
   kind: "component" | "prop";
   slotCode: string;
@@ -461,8 +465,11 @@ export interface PlanSummary {
   duplicates: number;
 }
 
+/** Answers for models with `needsGender`, by model path. */
+export type Genders = Record<string, "male" | "female">;
+
 export type MergeRequest =
-  | { type: "pack"; sources: string[]; selection: Selection[] | null; options: PackOptions; newResource: boolean }
+  | { type: "pack"; sources: string[]; selection: Selection[] | null; options: PackOptions; newResource: boolean; genders: Genders }
   | { type: "textures"; gender: string; kind: string; slotIndex: number; drawable: number; files: string[] };
 
 export interface MergePlan {
@@ -700,8 +707,11 @@ export const api = {
     invoke<{ source: number; label: string; path: string }[]>("stage_generated", { files, recipe }),
   stageTextures: (files: string[], options: EncodeOptions) => invoke<string[]>("stage_textures", { files, options }),
   planRequest: (request: MergeRequest, target: string) => invoke<MergePlan>("plan_request", { request, target }),
-  scanSources: (sources: string[], target: string | null) =>
-    invoke<{ items: SourceEntry[]; warnings: string[] }>("scan_sources", { sources, target }),
+  scanSources: (sources: string[], target: string | null, genders: Genders) =>
+    invoke<{ items: SourceEntry[]; warnings: string[] }>("scan_sources", { sources, target, genders }),
+  /** Unpacks archives; returns what scanSources and planRequest need. */
+  expandSources: (paths: string[]) => invoke<{ sources: string[]; warnings: string[] }>("expand_sources", { paths }),
+  findPacks: (path: string) => invoke<string[]>("find_packs", { path }),
   exportMapping: (plan: MergePlan, path: string) => invoke<number>("export_mapping", { plan, path }),
   packInfo: (target: string) => invoke<{ targets: MergeTarget[]; errors: string[] }>("pack_info", { target }),
   planAddTextures: (
