@@ -58,6 +58,8 @@ pub struct McpSettings {
     /// Folders the assistant may read from / write to besides the projects
     /// folder and the source folders of the open project.
     pub allowed_folders: Vec<String>,
+    /// Open a window that shows what the assistant does.
+    pub live_view: bool,
 }
 
 impl Default for McpSettings {
@@ -70,6 +72,7 @@ impl Default for McpSettings {
             token: String::new(),
             permission: McpPermission::Read,
             allowed_folders: Vec::new(),
+            live_view: true,
         }
     }
 }

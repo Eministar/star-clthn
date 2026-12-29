@@ -14,6 +14,7 @@ export function errorMessage(e: unknown): string {
 
 export interface AppInfo {
   quickPath?: string | null;
+  mcpView?: boolean;
   version: string;
   dataDir: string;
   logsDir: string;
@@ -47,6 +48,7 @@ export interface McpSettings {
   token: string;
   permission: McpPermission;
   allowedFolders: string[];
+  liveView: boolean;
 }
 
 export interface McpSession {
@@ -106,6 +108,20 @@ export interface McpAuditEntry {
   ms?: number;
   args?: unknown;
   detail?: string;
+  /** Links the start of a tool with its end. */
+  call?: string;
+  title?: string;
+  project?: string | null;
+}
+
+export interface LiveElement {
+  kind: "image" | "text" | "rect" | "ellipse";
+  path?: string; text?: string; color?: string; font?: string;
+  view?: "front" | "back" | "left" | "right";
+  x?: number; y?: number; width?: number; angle?: number; opacity?: number;
+}
+export interface LiveRequest {
+  id: string; project: string; itemId: number; modelId: number; variantId: number; file: string; elements: LiveElement[];
 }
 
 export interface McpClientConfig {
@@ -698,6 +714,9 @@ export const api = {
   studioRemove: (index: number) => invoke<void>("studio_remove", { index }),
   studioUndo: () => invoke<boolean>("studio_undo"),
   studioExport: (index: number, path: string) => invoke<void>("studio_export", { index, path }),
+  /** A design as a staged .ytd, to be added as a new colour. */
+  stageDesign: (name: string, png: number[], options: EncodeOptions) => invoke<string>("stage_design", { name, png, options }),
+  readImage: (path: string) => invoke<string>("read_image", { path }),
   studioSave: (path: string | null) =>
     invoke<{ path: string; bytes: number; backup: string | null }>("studio_save", { path }),
   startConvert: (files: string[], outDir: string, options: EncodeOptions) =>
@@ -741,6 +760,8 @@ export const api = {
   startUndoChange: (backupDir: string) => invoke<number>("start_undo_change", { backupDir }),
   mcpStatus: () => invoke<McpStatus>("mcp_status"),
   mcpTools: () => invoke<McpTool[]>("mcp_tools"),
+  mcpLive: (seen: number) => invoke<{ size: number; steps: McpAuditEntry[] | null; request: LiveRequest | null }>("mcp_live", { seen }),
+  mcpLiveAnswer: (id: string, answer: unknown) => invoke<void>("mcp_live_answer", { id, answer }),
   mcpAudit: (lines: number) => invoke<McpAuditEntry[]>("mcp_audit", { lines }),
   mcpGenerateToken: () => invoke<string>("mcp_generate_token"),
   mcpClientConfigs: () => invoke<McpClientConfig[]>("mcp_client_configs"),

@@ -14,6 +14,16 @@ In der 3D-Vorschau eine Variante wählen, Texture Studio öffnen und den Ebenene
 
 Text, Rechteck, Ellipse und PNG-, JPEG- oder WebP-Bilder hinzufügen. Die gewählte Ebene durch Ziehen verschieben. Sperre, Sichtbarkeit, Reihenfolge, Größe, Drehung, Spiegelung, Deckkraft und Mischmodus je Ebene einstellen. PNG exportiert die aktuelle Ansicht ohne Hilfsraster. „Ebenen speichern“ legt den Entwurf lokal in WebView2 ab. „Öffnen“ benötigt denselben Pfad, Texturennamen, Inhalt und dieselben Maße. Nach dem Überschreiben der Basis ist der Entwurf nur mit dem wiederhergestellten Original erreichbar. Deshalb das Original aufbewahren.
 
+### Direkt auf dem Modell
+
+Der kurze Weg ist „Logo oder Text“ in der Kleidungsvorschau. Neue Bilder, Texte und Formen liegen dann auf der Oberfläche statt flach in der Textur. Gespeichert werden Mittelpunkt, Richtung und Größe im Modellraum. `app/src/components/decal.ts` berechnet daraus für jedes Pixel der Textur die Stelle im Bild, Dreieck für Dreieck. Damit stimmen Nähte sowie gedrehte und gespiegelte Bereiche. Abgewandte Flächen und das Innenfutter bleiben frei.
+
+„Auf dem Modell platzieren“ schaltet je Ebene zwischen Oberfläche und flacher Textur um. Teilen sich zwei Stellen dieselben Pixel, erscheint das Element an beiden. STAR zeigt dazu einen Hinweis. Verhindern lässt es sich nur mit geänderten UVs im Modell. Malebenen liegen weiterhin in der Textur, der Pinsel trifft am Modell aber die richtige Stelle.
+
+„Speichern“ legt das Design als neue Farbe an oder ersetzt die geöffnete. Beides läuft über denselben Plan wie „Farben bearbeiten“, mit Sicherung und Rückgängig. Gehört das Teil zu keiner Collection oder enthält die YTD mehrere Texturen, steht dort „Ins Studio übernehmen“. Formen, Entwürfe, PNG und die 2D-Textur liegen unter „Mehr“.
+
+`node tests/decal.mjs` prüft die Berechnung ohne App, `node tests/design-on-model.mjs` den ganzen Weg in einer isolierten Debug-Instanz.
+
 ## Skelett in der Freemode-Vorschau
 
 „Skelett“ zeigt die Knochen der lokalen YFT in der Grundpose als türkisfarbene Linien. Die Zahl daneben gibt die Anzahl geladener Knochen an. Bei der getesteten Steam-Legacy-Installation sind es jeweils 128. STAR liest die Hierarchie und berechnet die Positionen aus den lokalen Drehungen, Verschiebungen und Skalierungen. Die Linien dienen der Orientierung. Bei vorhandenen Gewichten steuert das Rig die Kleidung mit prozeduralen Posen und einer Zeitleiste. Die Schnittprüfung bleibt statisch.

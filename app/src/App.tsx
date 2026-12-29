@@ -1,3 +1,4 @@
+import { AiLive } from "./pages/AiLive";
 import { lazy, ReactElement, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog, DialogSurface, DialogTitle, Spinner,
@@ -192,7 +193,7 @@ function Themed({ toasterId, lastJob }: { toasterId: string; lastJob: JobInfo | 
   return (
     <I18nContext.Provider value={{ t, lang }}>
       <FluentProvider theme={theme} customStyleHooks_unstable={isMac ? macStyleHooks : undefined} style={{ background: "transparent", height: "100%" }}>
-        {app.appInfo?.quickPath ? <QuickPreview path={app.appInfo.quickPath}/> : preview ? <DetachedClothingPreview key={hash} projectId={preview[1]} itemId={Number(preview[2])} /> : <Shell />}
+        {app.appInfo?.mcpView ? <AiLive /> : app.appInfo?.quickPath ? <QuickPreview path={app.appInfo.quickPath}/> : preview ? <DetachedClothingPreview key={hash} projectId={preview[1]} itemId={Number(preview[2])} /> : <Shell />}
         <Toaster toasterId={toasterId} position={isMac ? "top-end" : "bottom-end"} />
       </FluentProvider>
     </I18nContext.Provider>
@@ -223,10 +224,16 @@ function Shell() {
     const un = getCurrentWebview().onDragDropEvent((ev) => {
       const p = ev.payload;
       if (app.openingPath) { setDragging(false); return; }
-      if (p.type === "enter" || p.type === "over") setDragging(true);
+      const image = "paths" in p && p.paths.length === 1 && /\.(png|jpe?g|webp)$/i.test(p.paths[0]);
+      if (p.type === "enter") setDragging(!(image && document.querySelector(".layer-editor")));
+      else if (p.type === "over") return;
       else if (p.type === "leave") setDragging(false);
       else if (p.type === "drop") {
         setDragging(false);
+        // The layer editor places a dropped image; it cancels the event when it is open.
+        if (image && !window.dispatchEvent(new CustomEvent("star-drop-image", { cancelable: true, detail: {
+          path: p.paths[0], x: p.position.x / devicePixelRatio, y: p.position.y / devicePixelRatio,
+        } }))) return;
         // The builder takes everything; elsewhere only it can read these archives.
         if (app.page === "builder" || p.paths.some((x) => /\.(rar|7z|rpf|tar|tgz|gz)$/i.test(x))) {
           app.navigate("builder", { add: p.paths });

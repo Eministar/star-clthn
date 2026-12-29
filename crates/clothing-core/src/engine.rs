@@ -483,6 +483,29 @@ impl Engine {
         crate::texstudio::generate::generate(files, recipe, &self.staging_dir())
     }
 
+    /// Turns a finished design into a `.ytd` in the staging folder, ready to
+    /// be added as a new colour. Nothing in the pack changes.
+    pub fn stage_design(
+        &self,
+        name: &str,
+        png: &[u8],
+        opts: &texture_tools::EncodeOptions,
+    ) -> Result<String> {
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        {
+            return Err(CoreError::Invalid(format!("Texture name: {name}")));
+        }
+        let dir = self.staging_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| CoreError::io(&dir, e))?;
+        let file = dir.join(format!("{name}.png"));
+        crate::fsutil::write_atomic(&file, png)?;
+        let mut staged = self.stage_textures(&[file.to_string_lossy().into_owned()], opts)?;
+        Ok(staged.remove(0))
+    }
+
     /// Convert images into `.ytd` files in a private staging folder (for the
     /// Resource Builder). `.ytd` inputs are passed through unchanged.
     pub fn stage_textures(

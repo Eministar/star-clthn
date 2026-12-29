@@ -226,29 +226,25 @@ try {
   await page.getByText("Original", { exact: true }).click();
   await btn(/^(Alle zurücksetzen|Reset all)$/).click();
   await page.keyboard.press("Escape");
-  await page.locator(".preview-edit-actions button").first().click();
+  await page.locator(".preview-edit-actions button").filter({ hasText: "Texture Studio" }).click();
   await btn(/^(Layer editor|Ebeneneditor)$/).click();
   await page.locator(".model-canvas canvas").waitFor();
-  await btn("+ Text").click();
-  await btn("+ ●").click();
+  await btn("Text").click();
+  await btn(/^(Mehr|More)$/).click();
+  await page.getByRole("menuitem", { name: /^(Kreis einfügen|Insert circle)$/ }).click();
   await (await import("./test-paint.mjs")).testPaint(page);
-  await btn(/^(Save layers|Ebenen speichern)$/).click();
+  await btn(/^(Mehr|More)$/).click();
+  await page.getByRole("menuitem", { name: /^(Entwurf speichern|Save draft)$/ }).click();
   await btn("← Studio").click();
   await btn(/^(Layer editor|Ebeneneditor)$/).click();
-  await page
-    .locator(".page")
-    .getByRole("button", { name: /^(Open|Öffnen)$/ })
-    .click();
-  await btn("ellipse 2").waitFor();
-  await btn("text 1").waitFor();
+  await btn(/^(Mehr|More)$/).click();
+  await page.getByRole("menuitem", { name: /^(Entwurf öffnen|Open draft)$/ }).click();
+  await btn(/^(Kreis|Circle) 2$/).waitFor();
+  await btn("Text 1").waitFor();
   const before = await invoke("studio_info");
   assert(before.path.includes("^feet_diff_000_"));
   const t = before.textures[0];
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll("button")].some(
-      (b) => /Apply to Studio|Ins Studio/.test(b.innerText) && !b.disabled,
-    ),
-  );
+  await page.locator(".layer-editor[data-ready=true]").waitFor();
   const apply = () =>
     page.evaluate(async (t) => {
       const canvas = document.querySelector("canvas[width='" + t.width + "'][height='" + t.height + "']");
