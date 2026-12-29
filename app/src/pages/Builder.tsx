@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Badge, Button, Dropdown, Field, Input, Option, Radio, RadioGroup, Spinner, Switch, Tab, TabList } from "@fluentui/react-components";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Badge, Button, Dropdown, Field, Input, Option, Spinner, Switch, Tab, TabList } from "@fluentui/react-components";
 import {
   Add20Regular,
   ArrowDownload20Regular,
@@ -7,8 +7,10 @@ import {
   ArrowRight20Regular,
   ArrowUndo20Regular,
   Beaker20Regular,
+  BoxMultiple20Regular,
   Folder20Regular,
   FolderOpen20Regular,
+  FolderZip20Regular,
   Image20Regular,
   Merge20Regular,
 } from "@fluentui/react-icons";
@@ -20,6 +22,7 @@ import { save, api,
   EncodeOptions,
   errorMessage,
   formatBytes,
+  Genders,
   MergeHistoryEntry,
   MergeItem,
   MergePlan,
@@ -29,7 +32,7 @@ import { save, api,
 } from "../api";
 import { EncodeOptionsEditor } from "./Studio";
 import { defaultSelection, SourceItems, SourceSelection, toRequestSelection } from "./BuilderSources";
-import { useI18n } from "../i18n";
+import { slotName, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { Card, PageTitle, SeverityIcon } from "../components/common";
 
@@ -69,10 +72,16 @@ function slotChoices(t: MergeTarget | undefined): SlotChoice[] {
 export function BuilderPage() {
   const { t, lang } = useI18n();
   const app = useApp();
-  const [mode, setMode] = useState<Mode>("pack");
+  const [mode, setMode] = useState<Mode>(app.pageParams.mode === "textures" ? "textures" : "pack");
+  /** What the user picked; `sources` is the same with all archives unpacked. */
+  const [picked, setPicked] = useState<string[]>([]);
   const [sources, setSources] = useState<string[]>([]);
+  const [unpacking, setUnpacking] = useState(false);
+  const [unpackWarnings, setUnpackWarnings] = useState<string[]>([]);
+  const [genders, setGenders] = useState<Genders>({});
+  const [packs, setPacks] = useState<string[]>([]);
   const [existingTarget, setExistingTarget] = useState("");
-  const [targetMode, setTargetMode] = useState<TargetMode>("existing");
+  const [targetMode, setTargetMode] = useState<TargetMode>(app.pageParams.mode === "new" ? "new" : "existing");
   const [newParent, setNewParent] = useState("");
   const [newName, setNewName] = useState("");
   const [scan, setScan] = useState<SourceEntry[] | null>(null);
@@ -104,6 +113,56 @@ export function BuilderPage() {
     loadHistory();
   }, []);
 
+  // packs to choose from: those in the open project and those already added to
+  useEffect(() => {
+    let live = true;
+    Promise.all([
+      app.project ? api.listSources().then((all) => Promise.all(all.map((s) => api.findPacks(s.rootPath)))) : [],
+      api.mergeHistory().then((all) => Promise.all(all.map((h) => api.findPacks(h.target)))),
+    ])
+      .then(([own, used]) => {
+        if (!live) return;
+        setPacks((p) => [...new Set([...own.flat(), ...used.flat(), ...p])]);
+        if (own.flat().length === 1) setExistingTarget((x) => x || own.flat()[0]);
+      })
+      .catch((e) => live && app.notify("error", errorMessage(e)));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.project?.id]);
+
+  const pick = (paths: string[]) => {
+    setPlan(null);
+    setPicked((s) => [...s, ...paths.filter((p) => !s.includes(p))]);
+  };
+  // files dropped onto the window
+  useEffect(() => {
+    if (Array.isArray(app.pageParams.add)) {
+      setMode("pack");
+      pick(app.pageParams.add);
+    }
+  }, [app.pageParams]);
+
+  useEffect(() => {
+    let live = true;
+    if (picked.length === 0) {
+      setSources([]);
+      setUnpackWarnings([]);
+      return;
+    }
+    setUnpacking(true);
+    api
+      .expandSources(picked)
+      .then((r) => live && (setSources(r.sources), setUnpackWarnings(r.warnings)))
+      .catch((e) => live && app.notify("error", errorMessage(e)))
+      .finally(() => live && setUnpacking(false));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked]);
+
   // list source items whenever sources or target change (pack mode)
   useEffect(() => {
     if (mode !== "pack" || sources.length === 0) {
@@ -113,7 +172,7 @@ export function BuilderPage() {
     let live = true;
     setScanning(true);
     api
-      .scanSources(sources, isNew ? null : existingTarget || null)
+      .scanSources(sources, isNew ? null : existingTarget || null, genders)
       .then((r) => {
         if (!live) return;
         setScan(r.items);
@@ -126,7 +185,7 @@ export function BuilderPage() {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, sources, existingTarget, isNew]);
+  }, [mode, sources, existingTarget, isNew, genders]);
 
   const refreshInfo = async (dir: string) => {
     try {
@@ -151,7 +210,14 @@ export function BuilderPage() {
         // the new pack exists now: continue with it as an existing target
         setExistingTarget(target);
         setTargetMode("existing");
+        setPacks((p) => [...new Set([target, ...p])]);
       } else setSources((s) => [...s]); // rescan: duplicates changed
+      // show the new clothing if the pack is part of the open project
+      if (app.project)
+        api.listSources().then((all) => {
+          const own = all.filter((s) => target.toLowerCase().startsWith(s.rootPath.toLowerCase())).map((s) => s.rootPath);
+          if (own.length) return app.importPaths(own);
+        }).catch((e) => app.notify("error", errorMessage(e)));
     }
     loadHistory();
     if (target) refreshInfo(target);
@@ -174,10 +240,28 @@ export function BuilderPage() {
 
   const addSource = async () => {
     const sel = await open({ directory: true, multiple: true });
-    const list = Array.isArray(sel) ? sel : typeof sel === "string" ? [sel] : [];
-    if (list.length) {
-      setSources((s) => [...s, ...list.filter((p) => !s.includes(p))]);
+    if (Array.isArray(sel)) pick(sel);
+  };
+  const addFiles = async () => {
+    const sel = await open({
+      multiple: true,
+      filters: [{ name: t("builder.fileTypes"), extensions: ["zip", "rar", "7z", "rpf", "tar", "gz", "tgz", "ydd", "ytd", "yld", "ymt", "meta"] }],
+    });
+    if (Array.isArray(sel)) pick(sel);
+  };
+
+  /** Any folder in or above a pack will do. */
+  const pickTarget = async () => {
+    const sel = await open({ directory: true, defaultPath: existingTarget || undefined });
+    if (typeof sel !== "string") return;
+    try {
+      const found = await api.findPacks(sel);
+      setPacks((p) => [...new Set([...found, ...p])]);
+      setExistingTarget(found.length > 1 ? "" : (found[0] ?? sel));
       setPlan(null);
+      if (found.length > 1) app.notify("info", t("builder.severalPacks", { n: found.length }));
+    } catch (e) {
+      app.notify("error", errorMessage(e));
     }
   };
 
@@ -202,26 +286,24 @@ export function BuilderPage() {
 
   const changed = () => setPlan(null);
 
+  const previewRun = useRef(0);
   const preview = async () => {
+    const run = ++previewRun.current;
+    const show = (p: MergePlan) => run === previewRun.current && setPlan(p);
     setBusy(true);
     try {
       if (mode === "pack") {
         const sel = scan ? toRequestSelection(scan, selection) : null;
-        setPlan(
-          await api.planRequest(
-            { type: "pack", sources, selection: sel, options, newResource: isNew },
-            target,
-          ),
-        );
+        show(await api.planRequest({ type: "pack", sources, selection: sel, options, newResource: isNew, genders }, target));
       } else if (slot && gender) {
         // images are compressed into .ytd files in a private staging folder first
         const files = hasImages ? await api.stageTextures(texFiles, texOpts) : texFiles;
-        setPlan(await api.planAddTextures(target, gender, slot.kind, slot.index, drawableNum, files));
+        show(await api.planAddTextures(target, gender, slot.kind, slot.index, drawableNum, files));
       }
     } catch (e) {
-      app.notify("error", errorMessage(e));
+      if (run === previewRun.current) app.notify("error", errorMessage(e));
     } finally {
-      setBusy(false);
+      if (run === previewRun.current) setBusy(false);
     }
   };
 
@@ -237,7 +319,7 @@ export function BuilderPage() {
             modified: plan.summary.filesModified,
           })
         : t("builder.texConfirm", { files, target: plan.target });
-    const ok = await ask(msg, { title: mode === "pack" ? t("builder.merge") : t("builder.texAdd"), kind: "warning" });
+    const ok = await ask(msg, { title: mode === "pack" ? t(isNew ? "builder.createNew" : "builder.merge") : t("builder.texAdd"), kind: "warning" });
     if (!ok) return;
     try {
       setJobId(await api.startMerge(plan));
@@ -296,53 +378,49 @@ export function BuilderPage() {
   };
 
   const running = job?.status === "running";
+  const reading = unpacking || scanning;
   const canPreview =
-    !!target && !busy && !running && (mode === "pack" ? sources.length > 0 && !scanning && (!scan || selection.size > 0) : drawableValid && texFiles.length > 0 && !!gender);
+    !!target && !running && (mode === "pack" ? sources.length > 0 && !reading && !!scan && selection.size > 0 : drawableValid && texFiles.length > 0 && !!gender);
   const genderLabel = (g: string) => (g === "male" ? t("builder.male") : t("builder.female"));
 
-  return (
-    <div className="page">
-      <PageTitle>{t("nav.builder")}</PageTitle>
-      <TabList
-        selectedValue={mode}
-        onTabSelect={(_, d) => {
-          setMode(d.value as Mode);
-          setPlan(null);
-        }}
-        style={{ marginBottom: 12, marginLeft: -12 }}
-      >
-        <Tab value="pack" icon={<Merge20Regular />} disabled={running}>
-          {t("builder.tabPack")}
-        </Tab>
-        <Tab value="textures" icon={<Image20Regular />} disabled={running}>
-          {t("builder.tabTextures")}
-        </Tab>
-      </TabList>
-      <p className="muted" style={{ margin: "0 0 12px", maxWidth: 760 }}>
-        {mode === "pack" ? t("builder.mergeIntro") : t("builder.texIntro")}
-      </p>
+  // Appending needs no preview button: the new numbers follow every change.
+  useEffect(() => {
+    previewRun.current++;
+    setBusy(false);
+    if (mode !== "pack" || !canPreview) return;
+    const h = setTimeout(preview, 400);
+    return () => clearTimeout(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, canPreview, scan, selection, options, target]);
+  const numbers = useMemo(() => new Map(mode === "pack" ? plan?.items.map((i) => [i.key, i.newDrawable]) : []), [plan, mode]);
 
-      {mode === "pack" && (
-        <RadioGroup
-          layout="horizontal"
-          value={targetMode}
-          onChange={(_, d) => {
-            setTargetMode(d.value as TargetMode);
-            setPlan(null);
-          }}
-          disabled={running}
-          style={{ marginBottom: 8 }}
-        >
-          <Radio value="existing" label={t("builder.targetExisting")} />
-          <Radio value="new" label={t("builder.targetNew")} />
-        </RadioGroup>
-      )}
+  const missing =
+    mode === "pack"
+      ? !picked.length
+        ? "builder.needSource"
+        : scan && !reading && selection.size === 0
+          ? "builder.needItems"
+          : !target
+            ? isNew
+              ? "builder.needName"
+              : "builder.needTarget"
+            : null
+      : !target
+        ? "builder.needTarget"
+        : !drawableValid || !gender
+          ? "builder.needItem"
+          : !texFiles.length
+            ? "builder.needFiles"
+            : null;
+  const targetStep = (
+    <>
+      <h2 className="section-title">{t(mode === "textures" ? "builder.step1Target" : "builder.step2Target")}</h2>
       {isNew ? (
         <div className="card" style={{ flexWrap: "wrap" }}>
           <Folder20Regular />
           <div className="card-text" style={{ flex: "1 1 220px" }}>
             <span>{t("builder.newPack")}</span>
-            <span className="card-desc">{target || t("builder.newPackHint")}</span>
+            <span className="card-desc wrap">{target || t("builder.newPackHint")}</span>
           </div>
           <Field label={t("builder.newName")} orientation="horizontal">
             <Input
@@ -367,24 +445,73 @@ export function BuilderPage() {
             {t("builder.testkit")}
           </Button>
         )}
-        <Button icon={<FolderOpen20Regular />} onClick={() => pickFolder(setExistingTarget, existingTarget)} disabled={running}>
-          {t("builder.choose")}
+        {packs.length > 0 && (
+          <Dropdown
+            aria-label={t("builder.target")}
+            placeholder={t("builder.pickTarget")}
+            value={target ? fileName(target) : ""}
+            selectedOptions={[target]}
+            onOptionSelect={(_, d) => {
+              setExistingTarget(d.optionValue ?? "");
+              setPlan(null);
+            }}
+            disabled={running}
+          >
+            {packs.map((p) => (
+              <Option key={p} value={p} text={fileName(p)}>
+                <span title={p}>{fileName(p)}<br /><small className="muted">{p}</small></span>
+              </Option>
+            ))}
+          </Dropdown>
+        )}
+        <Button icon={<FolderOpen20Regular />} onClick={pickTarget} disabled={running}>
+          {t(packs.length ? "builder.otherPack" : "builder.choose")}
         </Button>
       </Card>
       )}
+    </>
+  );
 
+  return (
+    <div className="page">
+      <PageTitle hint={t(mode === "textures" ? "builder.texIntro" : isNew ? "builder.newIntro" : "builder.mergeIntro")}>{t("nav.builder")}</PageTitle>
+      <TabList
+        selectedValue={mode === "textures" ? "textures" : targetMode}
+        onTabSelect={(_, d) => {
+          setMode(d.value === "textures" ? "textures" : "pack");
+          if (d.value !== "textures") setTargetMode(d.value as TargetMode);
+          setPlan(null);
+        }}
+        style={{ marginBottom: 12, marginLeft: -12 }}
+      >
+        <Tab value="existing" icon={<Merge20Regular />} disabled={running}>
+          {t("builder.tabPack")}
+        </Tab>
+        <Tab value="new" icon={<BoxMultiple20Regular />} disabled={running}>
+          {t("builder.tabNew")}
+        </Tab>
+        <Tab value="textures" icon={<Image20Regular />} disabled={running}>
+          {t("builder.tabTextures")}
+        </Tab>
+      </TabList>
+
+      {mode === "textures" && targetStep}
       {mode === "pack" && (
         <>
+          <h2 className="section-title">{t("builder.step1Sources")}</h2>
           <Card
-            icon={<Folder20Regular />}
-            title={t("builder.sources", { n: sources.length })}
-            description={sources.length ? "" : t("builder.sourceHint")}
+            icon={<FolderZip20Regular />}
+            title={t("builder.sourceTitle")}
+            description={t("builder.sourceHint")}
           >
-            <Button icon={<Add20Regular />} onClick={addSource} disabled={running}>
+            <Button appearance={picked.length ? "secondary" : "primary"} icon={<FolderZip20Regular />} onClick={addFiles} disabled={running}>
+              {t("builder.addFiles")}
+            </Button>
+            <Button icon={<FolderOpen20Regular />} onClick={addSource} disabled={running}>
               {t("builder.addSource")}
             </Button>
           </Card>
-          {sources.map((s) => (
+          {picked.map((s) => (
             <div key={s} className="card" style={{ padding: "4px 12px", minHeight: 0 }}>
               <span className="mono truncate" style={{ flex: 1 }} title={s}>
                 {s}
@@ -396,19 +523,24 @@ export function BuilderPage() {
                 title={t("builder.removeSource")}
                 disabled={running}
                 onClick={() => {
-                  setSources((l) => l.filter((x) => x !== s));
+                  setPicked((l) => l.filter((x) => x !== s));
                   setPlan(null);
                 }}
               />
             </div>
           ))}
-          {scanning && <Spinner size="small" label={t("builder.scanning")} style={{ margin: 8 }} />}
-          {scanWarnings.length > 0 && !scanning && (
-            <p className="muted" title={scanWarnings.join("\n")}>
-              {t("builder.scanWarnings", { n: scanWarnings.length })}
-            </p>
+          {reading && <Spinner size="small" label={t(unpacking ? "builder.unpacking" : "builder.scanning")} style={{ margin: 8 }} />}
+          {unpackWarnings.map((w) => (
+            <Card key={w} icon={<SeverityIcon severity={2} />} title={w} />
+          ))}
+          {scanWarnings.length > 0 && !reading && (
+            <details className="card stack">
+              <summary>{t("builder.scanWarnings", { n: scanWarnings.length })}</summary>
+              {scanWarnings.map((w, i) => <div key={i} className="muted wrap">{w}</div>)}
+            </details>
           )}
-          {scan && !scanning && (
+          {scan && !reading && scan.length === 0 && <Card icon={<SeverityIcon severity={2} />} title={t("builder.nothingFound")} />}
+          {scan && !reading && scan.length > 0 && (
             <SourceItems
               items={scan}
               selection={selection}
@@ -417,8 +549,14 @@ export function BuilderPage() {
                 setPlan(null);
               }}
               disabled={running}
+              numbers={numbers}
+              answer={(items, gender) => {
+                setGenders((g) => ({ ...g, ...Object.fromEntries(items.map((e) => [e.model, gender])) }));
+                setPlan(null);
+              }}
             />
           )}
+          {targetStep}
           <Button appearance="transparent" onClick={() => setAdvanced((a) => !a)} style={{ alignSelf: "flex-start" }}>
             {advanced ? t("builder.hideAdvanced") : t("builder.showAdvanced")}
           </Button>
@@ -468,6 +606,7 @@ export function BuilderPage() {
           {infoErrors.map((e, i) => (
             <Card key={"ie" + i} icon={<SeverityIcon severity={1} />} title={e} />
           ))}
+          <h2 className="section-title">{t("builder.step2Item")}</h2>
           {collections.length > 0 && (
             <div className="card" style={{ flexWrap: "wrap" }}>
               <div className="card-text" style={{ flex: "1 1 200px" }}>
@@ -495,7 +634,7 @@ export function BuilderPage() {
               </Dropdown>
               <Dropdown
                 aria-label={t("builder.slot")}
-                value={slot?.code ?? ""}
+                value={slot ? slotName(t, slot.code) : ""}
                 selectedOptions={[slotKey]}
                 onOptionSelect={(_, d) => {
                   setSlotKey(d.optionValue ?? "");
@@ -505,8 +644,8 @@ export function BuilderPage() {
                 style={{ minWidth: 120 }}
               >
                 {slots.map((s) => (
-                  <Option key={s.key} value={s.key} text={s.code}>
-                    {`${s.code} (${s.count})`}
+                  <Option key={s.key} value={s.key} text={slotName(t, s.code)}>
+                    {`${slotName(t, s.code)} · ${s.code} (${s.count})`}
                   </Option>
                 ))}
               </Dropdown>
@@ -553,24 +692,28 @@ export function BuilderPage() {
         </>
       )}
 
-      <div style={{ display: "flex", gap: 8, margin: "12px 0" }}>
-        <Button appearance={plan ? "secondary" : "primary"} disabled={!canPreview} onClick={preview}>
-          {busy ? <Spinner size="tiny" /> : t("builder.preview")}
-        </Button>
+      {(mode === "pack" || target) && <h2 className="section-title">{t("builder.step3")}</h2>}
+      <div style={{ display: mode === "pack" || target ? "flex" : "none", gap: 8, margin: "0 0 12px", alignItems: "center", flexWrap: "wrap" }}>
+        {mode === "pack" ? busy && <Spinner size="tiny" label={t("builder.planning")} /> : (
+          <Button appearance={plan ? "secondary" : "primary"} disabled={!canPreview || busy} onClick={preview}>
+            {busy ? <Spinner size="tiny" /> : t("builder.preview")}
+          </Button>
+        )}
         {plan && (
           <Button
             appearance="primary"
             icon={mode === "pack" ? <Merge20Regular /> : <Add20Regular />}
-            disabled={plan.errors.length > 0 || plan.items.length === 0 || running}
+            disabled={plan.errors.length > 0 || plan.items.length === 0 || running || busy || reading}
             onClick={execute}
           >
             {running
               ? t("builder.running", { done: job?.done ?? 0, total: job?.total ?? 0 })
               : mode === "pack"
-                ? t("builder.merge")
+                ? t(isNew ? "builder.createNew" : "builder.mergeN", { n: plan.items.length })
                 : t("builder.texAdd")}
           </Button>
         )}
+        {!busy && !running && !plan && (mode === "textures" || missing) && <span className="muted">{t(missing ?? "builder.previewHint")}</span>}
       </div>
 
       {plan && (
@@ -584,7 +727,18 @@ export function BuilderPage() {
 
           {mode === "pack" && (
             <>
-              <h2 className="section-title">{t("builder.summary")}</h2>
+              {numberRanges(plan.items).map((r) => (
+                <div key={r.key} className="card number-range">
+                  <b>{slotName(t, r.item.slotCode)}</b>
+                  <Badge appearance="tint" shape="rounded">{genderLabel(r.item.gender)}</Badge>
+                  <span className="muted">{t("builder.nItems", { n: r.numbers.length })}</span>
+                  <ArrowRight20Regular />
+                  <b>{t("builder.numbers", { list: r.text })}</b>
+                  <span className="muted mono truncate" title={r.item.targetCollection}>{r.item.targetCollection}</span>
+                </div>
+              ))}
+              <details>
+              <summary className="section-title">{t("builder.summary")}</summary>
               <div className="card stack" style={{ alignItems: "flex-start" }}>
                 <span>
                   {t("builder.sumLine", {
@@ -637,14 +791,16 @@ export function BuilderPage() {
                   description={<span className="mono">{fileName(tg.ymtPath)}</span>}
                 />
               ))}
+              {plan.items.map((it, i) => (
+                <PlanItem key={i} it={it} genderLabel={genderLabel} />
+              ))}
+              </details>
             </>
           )}
 
-          <h2 className="section-title">
-            {mode === "pack" ? t("builder.items", { n: plan.items.length }) : t("builder.texPreview")}
-          </h2>
+          {mode === "textures" && <h2 className="section-title">{t("builder.texPreview")}</h2>}
           {plan.items.length === 0 && <p className="muted">{t("builder.nothing")}</p>}
-          {plan.items.map((it, i) => (
+          {mode === "textures" && plan.items.map((it, i) => (
             <PlanItem key={i} it={it} genderLabel={genderLabel} />
           ))}
         </>
@@ -673,9 +829,29 @@ export function BuilderPage() {
   );
 }
 
+/** "124–126, 130" per clothing type, gender and collection. */
+function numberRanges(items: MergeItem[]) {
+  const groups = new Map<string, { key: string; item: MergeItem; numbers: number[] }>();
+  for (const item of items) {
+    const key = [item.gender, item.slotCode, item.targetCollection].join("|");
+    const g = groups.get(key) ?? { key, item, numbers: [] };
+    g.numbers.push(item.newDrawable);
+    groups.set(key, g);
+  }
+  return [...groups.values()].map((g) => {
+    const runs: [number, number][] = [];
+    for (const n of g.numbers.sort((a, b) => a - b)) {
+      const last = runs[runs.length - 1];
+      if (last && last[1] === n - 1) last[1] = n;
+      else runs.push([n, n]);
+    }
+    return { ...g, text: runs.map(([a, b]) => (a === b ? pad(a) : `${pad(a)}–${pad(b)}`)).join(", ") };
+  });
+}
+
 function PlanItem({ it, genderLabel }: { it: MergeItem; genderLabel: (g: string) => string }) {
   const { t } = useI18n();
-  const name = (n: number) => `${it.slotCode}_${pad(n)}`;
+  const name = (n: number) => `${slotName(t, it.slotCode)} ${pad(n)}`;
   return (
     <div className="card stack">
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

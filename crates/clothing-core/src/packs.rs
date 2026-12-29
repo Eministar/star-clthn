@@ -54,7 +54,7 @@ fn archive_source(path: &Path) -> Option<(PathBuf, PathBuf)> {
 fn asset(p: &Path) -> bool {
     matches!(ext(p).as_str(), "ydd" | "ytd" | "yld")
 }
-fn safe_path(s: &str) -> Result<PathBuf> {
+pub(crate) fn safe_path(s: &str) -> Result<PathBuf> {
     let s = s.replace('\\', "/");
     if s.len() > 512
         || s.split('/').any(|p| {
@@ -79,7 +79,14 @@ fn safe_path(s: &str) -> Result<PathBuf> {
     }
     Ok(s.into())
 }
-fn unpack(path: &Path, scope: &Path, root: &Path, ctx: &JobCtx) -> Result<Vec<PathBuf>> {
+/// `wanted` picks the entries by name; everything else in the ZIP is ignored.
+pub(crate) fn unpack(
+    path: &Path,
+    scope: &Path,
+    root: &Path,
+    wanted: &dyn Fn(&Path) -> bool,
+    ctx: &JobCtx,
+) -> Result<Vec<PathBuf>> {
     let file = fs::File::open(path).map_err(|e| CoreError::io(path, e))?;
     let mut zip = zip::ZipArchive::new(file).map_err(bad)?;
     let total = zip.len();
@@ -96,7 +103,7 @@ fn unpack(path: &Path, scope: &Path, root: &Path, ctx: &JobCtx) -> Result<Vec<Pa
         }
         let entry = zip.by_index(i).map_err(bad)?;
         let name = entry.name().map_err(bad)?;
-        if entry.is_dir() || !asset(Path::new(name.as_ref())) {
+        if entry.is_dir() || !wanted(Path::new(name.as_ref())) {
             continue;
         }
         let relative = safe_path(&name)?;
@@ -111,7 +118,7 @@ fn unpack(path: &Path, scope: &Path, root: &Path, ctx: &JobCtx) -> Result<Vec<Pa
             return Err(bad("ZIP contains an unsafe, encrypted or duplicate path"));
         }
         let size = entry.size();
-        if size > 128 << 20 {
+        if size > 128 << 20 && asset(&relative) {
             return Err(bad("ZIP entry exceeds 128 MiB"));
         }
         budget = budget
@@ -159,7 +166,7 @@ pub(crate) fn inputs(
             .prefix(&format!("{}-", name.chars().take(40).collect::<String>()))
             .tempdir_in(&base)
             .map_err(|e| CoreError::io(&base, e))?;
-        result.extend(unpack(&archive, &scope, dir.path(), ctx)?);
+        result.extend(unpack(&archive, &scope, dir.path(), &asset, ctx)?);
         dirs.push(dir);
     }
     Ok((result, dirs))
@@ -207,7 +214,7 @@ pub fn quick(engine: &Engine, path: &Path) -> Result<Value> {
     let ctx = JobCtx::detached();
     let root = &engine.paths().data_dir;
     let files = if let Some((archive, scope)) = archive_source(path) {
-        unpack(&archive, &scope, &root.join("files"), &ctx)?
+        unpack(&archive, &scope, &root.join("files"), &asset, &ctx)?
     } else {
         loose(path)?
     };

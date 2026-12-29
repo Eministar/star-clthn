@@ -13,17 +13,17 @@ import {
 import {
   BoxMultiple24Regular,
   ClothesHanger24Regular,
-  Cube24Regular,
   Folder24Regular,
   Home24Regular,
   ImageMultiple24Regular,
-  Megaphone24Regular,
   Navigation24Regular,
   PanelLeft20Regular,
-  PaintBrush24Regular,
   PeopleCommunity24Regular,
-  PlugConnected24Regular,
+  Person24Regular,
+  QuestionCircle24Regular,
+  Bot24Regular,
   Settings24Regular,
+  ShoppingBagTag24Regular,
   ShieldError24Regular,
 } from "@fluentui/react-icons";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -43,6 +43,7 @@ import { ServerUpdate } from "./components/ServerUpdate";
 import { useSyncNotifications } from "./components/SyncPanel";
 import { HomePage, useBrowseProject } from "./pages/Home";
 import { ProjectsPage } from "./pages/Projects";
+import { Tour, tourPending } from "./components/Tour";
 import { Commands } from "./components/Commands";
 import { OutfitPage } from "./pages/Outfits";
 import { ClothingPage } from "./pages/Clothing";
@@ -58,19 +59,18 @@ import { variantResultText } from "./pages/Variants";
 import { JobInfo } from "./api";
 
 const MarketingPage = lazy(() => import("./pages/Marketing").then((m) => ({ default: m.MarketingPage })));
+const ShowroomPage = lazy(() => import("./pages/Showroom"));
 
 const NAV: { id: PageId; key: Key; icon: ReactElement; footer?: boolean }[] = [
   { id: "home", key: "nav.home", icon: <Home24Regular /> },
-  { id: "projects", key: "nav.projects", icon: <Folder24Regular /> },
   { id: "clothing", key: "nav.clothing", icon: <ClothesHanger24Regular /> },
+  { id: "outfits", key: "nav.outfits", icon: <Person24Regular /> },
+  { id: "showroom", key: "nav.showroom", icon: <ShoppingBagTag24Regular /> },
   { id: "textures", key: "nav.textures", icon: <ImageMultiple24Regular /> },
-  { id: "studio", key: "nav.studio", icon: <PaintBrush24Regular /> },
-  { id: "outfits", key: "nav.outfits", icon: <ClothesHanger24Regular /> },
-  { id: "marketing", key: "nav.marketing", icon: <Megaphone24Regular /> },
-  { id: "preview", key: "nav.preview", icon: <Cube24Regular /> },
   { id: "validation", key: "nav.validation", icon: <ShieldError24Regular /> },
   { id: "builder", key: "nav.builder", icon: <BoxMultiple24Regular /> },
-  { id: "integrations", key: "nav.integrations", icon: <PlugConnected24Regular /> },
+  { id: "projects", key: "nav.projects", icon: <Folder24Regular />, footer: true },
+  { id: "integrations", key: "nav.integrations", icon: <Bot24Regular />, footer: true },
   { id: "settings", key: "nav.settings", icon: <Settings24Regular />, footer: true },
 ];
 
@@ -216,6 +216,7 @@ function Shell() {
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
   useMenuBar(() => setCollapsed((c) => !c));
   const [dragging, setDragging] = useState(false);
+  const [tour, setTour] = useState(tourPending);
 
   // Native drag & drop of files/folders onto the window → import.
   useEffect(() => {
@@ -226,22 +227,20 @@ function Shell() {
       else if (p.type === "leave") setDragging(false);
       else if (p.type === "drop") {
         setDragging(false);
-        if (p.paths.length===1 && (!app.project || /\.(zip|ytd|ydd|yld)$/i.test(p.paths[0]))) {
-          void launchPreview(p.paths[0]).catch(e=>app.notify("error",String(e)));
-          return;
-        }
-        if (!app.project) {
-          app.notify("warning", t("common.noProject"), t("common.noProjectHint"));
-          return;
-        }
-        app.importPaths(p.paths);
+        // The builder takes everything; elsewhere only it can read these archives.
+        if (app.page === "builder" || p.paths.some((x) => /\.(rar|7z|rpf|tar|tgz|gz)$/i.test(x))) {
+          app.navigate("builder", { add: p.paths });
+        } else if (p.paths.length === 1 && /\.(zip|ytd|ydd|yld)$/i.test(p.paths[0])) {
+          void launchPreview(p.paths[0]).catch((e) => app.notify("error", String(e)));
+        } else if (app.project) app.importPaths(p.paths);
+        else app.openPack(p.paths);
       }
     });
     return () => {
       un.then((f) => f());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [app.project, app.importPaths, app.openingPath]);
+  }, [app.project, app.page, app.navigate, app.importPaths, app.openPack, app.openingPath]);
 
   useEffect(() => {
     const onResize = () => {
@@ -251,16 +250,25 @@ function Shell() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  const errors = app.project ? app.project.issues[0] + app.project.issues[1] : 0;
   const renderItem = (n: (typeof NAV)[number]) => {
+    const selected = app.page === n.id || (n.id === "textures" && app.page === "studio") || (n.id === "showroom" && app.page === "marketing");
+    const badge = n.id === "validation" && errors > 0;
     const btn = (
       <button
         key={n.id}
-        className={"nav-item" + (app.page === n.id ? " selected" : "")}
+        className={"nav-item" + (selected ? " selected" : "")}
+        data-page={n.id}
         onClick={() => app.navigate(n.id)}
-        aria-current={app.page === n.id ? "page" : undefined}
+        aria-current={selected ? "page" : undefined}
       >
         {n.icon}
         {!collapsed && <span>{t(n.key)}</span>}
+        {badge && (
+          <span className="nav-badge" title={t("nav.errors", { n: errors })}>
+            {collapsed ? "" : errors.toLocaleString()}
+          </span>
+        )}
       </button>
     );
     return collapsed ? (
@@ -272,14 +280,15 @@ function Shell() {
     );
   };
 
-  return (
+  return (<>
     <div
-      className={"shell" + (dragging && app.project ? " dropzone-active" : "")}
+      inert={tour}
+      className={"shell" + (dragging ? " dropzone-active" : "")}
       data-drop-hint={t("home.dropHint")}
     >
-      <Commands pages={NAV} />
+      <Commands pages={[...NAV, { id: "studio", key: "nav.studio" }, { id: "marketing", key: "nav.marketing" }]} />
       <ServerUpdate recovery />
-      {!(isMac && collapsed) && <nav className="nav" style={{ width: isMac ? 220 : collapsed ? 48 : 280 }} aria-label="Navigation">
+      {!(isMac && collapsed) && <nav className="nav" style={{ width: isMac ? 220 : collapsed ? 48 : 250 }} aria-label="Navigation">
         {isMac ? (
           <div className="mac-titlebar" data-tauri-drag-region />
         ) : (
@@ -291,17 +300,21 @@ function Shell() {
         )}
         {NAV.filter((n) => !n.footer).map(renderItem)}
         <div className="nav-spacer" />
-        {app.project && <button className="nav-item active-project"
-          title={app.project.path} aria-label={t("home.current") + ": " + app.project.name}
+        {app.project && <button className={"nav-item active-project" + (app.page === "projects" ? " selected" : "")}
+          title={app.project.path} aria-label={t("nav.projects") + ": " + app.project.name}
           onClick={() => app.navigate("projects")}>
           <Folder24Regular />
-          {!collapsed && <span><small>{t("home.current")}</small><strong>{app.project.name}</strong></span>}
+          {!collapsed && <span><small>{t("nav.projects")}</small><strong>{app.project.name}</strong></span>}
         </button>}
+        <button className="nav-item nav-tour" onClick={() => setTour(true)} title={t("tour.open")} aria-label={t("tour.open")}>
+          <QuestionCircle24Regular />
+          {!collapsed && <span>{t("tour.open")}</span>}
+        </button>
         <button className="nav-item" onClick={discord} title="Discord" aria-label="STAR Community · Discord">
           <PeopleCommunity24Regular />
           {!collapsed && <span>Discord</span>}
         </button>
-        {NAV.filter((n) => n.footer).map(renderItem)}
+        {NAV.filter((n) => n.footer && !(n.id === "projects" && app.project)).map(renderItem)}
       </nav>}
       <main className="content">
         {isMac && (
@@ -330,7 +343,8 @@ function Shell() {
         </Dialog>}
       </main>
     </div>
-  );
+    {tour && <Tour onClose={() => setTour(false)} />}
+  </>);
 }
 
 /** Native menu bar (macOS only). */
@@ -340,7 +354,7 @@ function useMenuBar(toggleSidebar: () => void) {
   const openProject = useBrowseProject();
   const actions = {
     navigate: (page: PageId) => app.navigate(page),
-    newProject: () => app.navigate("projects", { create: true }),
+    newProject: () => app.navigate("home", { create: true }),
     openProject: () => void openProject(),
     toggleSidebar,
   };
@@ -366,6 +380,8 @@ function PageView({ page }: { page: PageId }) {
       return <ProjectsPage key="projects" />;
     case "clothing":
       return <ClothingPage key="clothing" />;
+    case "showroom":
+      return <Suspense><ShowroomPage key="showroom" /></Suspense>;
     case "textures":
       return <TexturesPage key="textures" />;
     case "validation":
@@ -377,8 +393,6 @@ function PageView({ page }: { page: PageId }) {
     case "outfits": return <OutfitPage />;
     case "marketing":
       return <Suspense fallback={<Spinner />}><MarketingPage /></Suspense>;
-    case "preview":
-      return <ClothingPage key="preview" previews />;
     case "builder":
       return <BuilderPage />;
     case "integrations":

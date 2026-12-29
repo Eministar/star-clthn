@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, Spinner } from "@fluentui/react-components";
-import { ChevronRight20Regular, CheckmarkCircle24Regular, Play24Regular, Sparkle24Regular, DocumentArrowDown24Regular } from "@fluentui/react-icons";
+import { ChevronRight20Regular, CheckmarkCircle24Regular, ArrowSync24Regular, DocumentArrowDown24Regular } from "@fluentui/react-icons";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { save, api, errorMessage, IssueGroup, IssueRow } from "../api";
 import { formatDate, issueHint, issueTitle, Key, useI18n } from "../i18n";
@@ -14,7 +14,7 @@ export function ValidationPage() {
   const [groups, setGroups] = useState<IssueGroup[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const running = app.jobs.some((j) => j.status === "running" && (j.kind === "validate" || j.kind === "import" || j.kind === "fix"));
-  const [optimize, setOptimize] = useState(0);
+  const [severity, setSeverity] = useState<number | null>(null);
 
   useEffect(() => {
     if (!app.project) return;
@@ -51,36 +51,40 @@ export function ValidationPage() {
             <Button icon={<DocumentArrowDown24Regular />} disabled={!p.lastValidation} onClick={exportReport}>
               {t("report.export")}
             </Button>
-            <Button icon={<Sparkle24Regular />} disabled={running || !app.project?.lastValidation} onClick={() => setOptimize((n) => n + 1)}>
-              {t("fix.optimizeAll")}
+            <Button appearance={p.lastValidation ? "secondary" : "primary"} icon={running ? <Spinner size="tiny" /> : <ArrowSync24Regular />} disabled={running} onClick={run}>
+              {running ? t("validation.running") : t(p.lastValidation ? "validation.rerun" : "validation.run")}
             </Button>
-            <Button appearance="primary" icon={running ? <Spinner size="tiny" /> : <Play24Regular />} disabled={running} onClick={run}>
-              {running ? t("validation.running") : t("validation.run")}
-            </Button>
+          </>
+        }
+        hint={
+          <>
+            {t("validation.hint")} {p.lastValidation ? t("validation.last", { date: formatDate(lang, p.lastValidation) }) : t("validation.never")}
           </>
         }
       >
         {t("validation.title")}
       </PageTitle>
-      <div className="muted" style={{ marginTop: -12, marginBottom: 16, fontSize: 12 }}>
-        {p.lastValidation ? t("validation.last", { date: formatDate(lang, p.lastValidation) }) : t("validation.never")}
-        {" · "}
-        {t("validation.fixAllSoon")}
-      </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 4, marginBottom: 16 }}>
+      {p.lastValidation && <FixPanel busy={running} />}
+
+      {!!groups?.length && <div className="section-title">{t("validation.found")}</div>}
+      <div className="sev-filters">
         {p.issues.map((n, sev) => (
-          <div key={sev} className="card" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
+          <button
+            key={sev}
+            className="card sev-filter clickable"
+            aria-pressed={severity === sev}
+            title={t(`validation.severityHint.${sev}` as Key)}
+            onClick={() => setSeverity(severity === sev ? null : sev)}
+          >
             <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }} className="muted">
               <SeverityIcon severity={sev} />
               {t(`validation.severity.${sev}` as Key)}
             </span>
             <span style={{ fontSize: 20, fontWeight: 600 }}>{n.toLocaleString()}</span>
-          </div>
+          </button>
         ))}
       </div>
-
-      {p.lastValidation && <FixPanel busy={running} optimizeSignal={optimize} />}
 
       {groups === null ? (
         <Spinner size="small" />
@@ -92,18 +96,25 @@ export function ValidationPage() {
           </div>
         )
       ) : (
-        groups.map((g) => {
+        groups.filter((g) => severity === null || g.severity === severity).map((g) => {
           const key = `${g.severity}:${g.code}`;
           const isOpen = open === key;
           return (
             <div key={key} style={{ marginBottom: 4 }}>
-              <div className="card clickable" onClick={() => setOpen(isOpen ? null : key)} aria-expanded={isOpen} role="button">
+              <div
+                className="card clickable"
+                onClick={() => setOpen(isOpen ? null : key)}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setOpen(isOpen ? null : key))}
+                aria-expanded={isOpen}
+                role="button"
+                tabIndex={0}
+              >
                 <SeverityIcon severity={g.severity} />
                 <div className="card-text">
                   <span>{issueTitle(lang, g.code)}</span>
-                  <span className="card-desc">{t(`validation.severity.${g.severity}` as Key)}</span>
+                  <span className="card-desc">{issueHint(lang, g.code, t(`validation.severity.${g.severity}` as Key))}</span>
                 </div>
-                <span className="muted">{g.count.toLocaleString()}</span>
+                <span className="muted">{t("validation.times", { n: g.count.toLocaleString() })}</span>
                 <ChevronRight20Regular style={{ transform: isOpen ? "rotate(90deg)" : undefined, transition: "transform 120ms" }} />
               </div>
               {isOpen && <IssueList severity={g.severity} code={g.code} total={g.count} />}
@@ -166,7 +177,7 @@ function IssueList({ severity, code, total }: { severity: number; code: string; 
       ))}
       {rows.length < total && (
         <Button appearance="subtle" disabled={loading} onClick={() => load(rows.length)} style={{ marginTop: 4 }}>
-          {loading ? <Spinner size="tiny" /> : `+ ${Math.min(PAGE, total - rows.length)}`}
+          {loading ? <Spinner size="tiny" /> : t("validation.more", { n: Math.min(PAGE, total - rows.length) })}
         </Button>
       )}
     </div>

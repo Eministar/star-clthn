@@ -17,6 +17,7 @@ const errors = [];
 page.on("pageerror", e => errors.push(e.message));
 try {
   await page.waitForSelector(".shell");
+  if (await page.locator(".tour").isVisible()) await page.locator(".tour button").first().click();
   assert.equal(await call("project_info"), null);
   const stream = join(root, "pack", "stream");
   await mkdir(stream, {recursive:true});
@@ -31,7 +32,7 @@ try {
   }
   assert.equal((await call("project_info")).items,240);
   await page.reload();
-  await page.getByRole("button",{name:/^3D[- ](Vorschau|Preview)$/}).click();
+  await page.getByRole("button",{name:/^(Kleidung|Clothing)$/}).click();
   for (const [width,mode] of [[1350,"back"],[1350,"wide"],[920,"escape"]]) {
     await page.setViewportSize({width,height:780});
     await grid.locator(".gallery-open").first().waitFor();
@@ -80,6 +81,7 @@ try {
   await page.waitForFunction(()=>document.querySelector("nav").clientWidth < 60);
   await page.setViewportSize({width:990,height:820});
   await page.getByRole("button",{name:/^(Kleidung|Clothing)$/}).click();
+  await page.locator('select:has(option[value="compact"])').selectOption("compact");
   await page.locator(".list-row[role=button]").first().click();
   await back.waitFor();
   for (const width of [990, 960, 1250, 1440]) {
@@ -92,7 +94,7 @@ try {
   }
   console.log("No horizontal overflow in compact mode");
   await page.setViewportSize({width:995,height:810});
-  const studio = page.getByRole("button",{name:"Outfit Studio",exact:true});
+  const studio = page.locator('.nav-item[data-page="outfits"]');
   if (await studio.count()) {
     await studio.click();
     await page.locator(".outfit-choice").first().click();

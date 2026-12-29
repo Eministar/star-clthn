@@ -1,115 +1,211 @@
 import { useEffect, useState } from "react";
-import { Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, tokens } from "@fluentui/react-components";
+import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, tokens } from "@fluentui/react-components";
 import {
   Add24Regular,
-  ArrowImport24Regular,
+  BoxMultiple24Regular,
+  CheckmarkCircle24Regular,
+  ClothesHanger24Regular,
+  ShoppingBagTag24Regular,
+  Color24Regular,
   Dismiss20Regular,
-  Folder24Regular,
   FolderOpen24Regular,
   History24Regular,
+  ImageEdit24Regular,
+  Merge24Regular,
+  ShieldError24Regular,
 } from "@fluentui/react-icons";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, errorMessage, formatBytes, RecentProject } from "../api";
+import { api, errorMessage, ProjectInfo, RecentProject } from "../api";
 import { formatDate, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { QuickButtons } from "../components/QuickPreview";
-import { Card, PageTitle } from "../components/common";
+import { Card, ImportMenu, PageTitle } from "../components/common";
 import { CommunityCard } from "../components/Community";
 
 export function HomePage() {
   const { t } = useI18n();
   const app = useApp();
+  const [createOpen, setCreateOpen] = useState(!!app.pageParams.create);
+  // The page may already be open when "New project" is chosen in the menu bar.
+  useEffect(() => { if (app.pageParams.create) setCreateOpen(true); }, [app.pageParams]);
   const p = app.project;
   return (
     <div className="page">
-      <PageTitle>{t("home.welcome")}</PageTitle>
-      <QuickButtons />
-      <p className="muted page-subtitle">
-        {t("home.subtitle")}
-      </p>
+      <PageTitle hint={p ? undefined : t("home.subtitle")}>{p ? p.name : t("home.welcome")}</PageTitle>
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {p ? (
-          <Menu>
-            <MenuTrigger disableButtonEnhancement>
-              <Button appearance="primary" icon={<ArrowImport24Regular />}>
-                {t("home.import")}
-              </Button>
-            </MenuTrigger>
-            <MenuPopover>
-              <MenuList>
-                <MenuItem onClick={() => app.pickAndImport(true)}>{t("home.importFolder")}</MenuItem>
-                <MenuItem onClick={() => app.pickAndImport(false)}>{t("home.importFiles")}</MenuItem>
-              </MenuList>
-            </MenuPopover>
-          </Menu>
-        ) : (
-          <Button appearance="primary" icon={<Add24Regular />} onClick={() => app.navigate("projects", { create: true })}>
-            {t("home.newProject")}
+      {p ? (
+        <div className="next-step"><NextStep p={p} /></div>
+      ) : (
+        <div className="start-hero">
+          <h2>{t("home.heroTitle")}</h2>
+          <p className="muted">{t("home.heroText")}</p>
+          <Button size="large" appearance="primary" icon={<FolderOpen24Regular />} onClick={() => app.pickPack()}>
+            {t("home.openPack")}
           </Button>
+          <p className="muted">{t("home.heroSafe")}</p>
+        </div>
+      )}
+
+      <div className="section-title">{t("home.tasks")}</div>
+      <div className="tiles">
+        {p && p.items > 0 && (
+          <Card
+            icon={<ClothesHanger24Regular />}
+            title={t("home.taskBrowse")}
+            description={t("home.taskBrowseHint", { n: p.items.toLocaleString() })}
+            onClick={() => app.navigate("clothing")}
+          />
         )}
+        {p && p.items > 0 && (
+          <Card
+            icon={<ShoppingBagTag24Regular />}
+            title={t("home.taskShowroom")}
+            description={t("home.taskShowroomHint")}
+            onClick={() => app.navigate("showroom")}
+          />
+        )}
+        <Card
+          icon={<Color24Regular />}
+          title={t("home.taskVariants")}
+          description={t("home.taskVariantsHint")}
+          onClick={() => app.navigate("builder", { mode: "textures" })}
+        />
+        <Card
+          icon={<Merge24Regular />}
+          title={t("home.taskMerge")}
+          description={t("home.taskMergeHint")}
+          onClick={() => app.navigate("builder", { mode: "existing" })}
+        />
+        <Card
+          icon={<BoxMultiple24Regular />}
+          title={t("home.taskNew")}
+          description={t("home.taskNewHint")}
+          onClick={() => app.navigate("builder", { mode: "new" })}
+        />
+        <Card
+          icon={<ImageEdit24Regular />}
+          title={t("home.taskTexture")}
+          description={t("home.taskTextureHint")}
+          onClick={() => app.navigate("studio")}
+        />
+      </div>
+
+      <RecentProjects />
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
         {p && (
-          <Button icon={<Add24Regular />} onClick={() => app.navigate("projects", { create: true })}>
-            {t("home.newProject")}
+          <Button icon={<FolderOpen24Regular />} onClick={() => app.pickPack()}>
+            {t("home.openOtherPack")}
           </Button>
         )}
         <OpenProjectButton />
+        <Button appearance="subtle" icon={<Add24Regular />} onClick={() => setCreateOpen(true)}>
+          {t("home.newProject")}
+        </Button>
       </div>
 
-      {p && (
-        <>
-          <div className="section-title">{t("home.current")}</div>
-          <Card
-            icon={<Folder24Regular />}
-            title={p.name}
-            description={`${p.items.toLocaleString()} ${t("projects.items")} · ${p.files.toLocaleString()} ${t(
-              "projects.files",
-            )} · ${formatBytes(p.indexedBytes)}`}
-            onClick={() => app.navigate("clothing")}
-          >
-            <Button appearance="primary">{t("nav.clothing")}</Button>
-            <IssueSummary issues={p.issues} />
-          </Card>
-        </>
-      )}
-
-      <RecentProjects />
-
-      <div className="section-title">{t("home.workflow")}</div>
-      <ol className="muted" style={{ margin: 0, paddingLeft: 20, lineHeight: "24px" }}>
-        <li>{t("home.step1")}</li>
-        <li>{t("home.step2")}</li>
-        <li>{t("home.step3")}</li>
-        <li>{t("home.step4")}</li>
-        <li>{t("home.step5")}</li>
-      </ol>
+      <div className="section-title">{t("home.quickLook")}</div>
+      <QuickButtons />
 
       <div className="section-title">Community</div>
       <CommunityCard />
+      <CreateDialog open={createOpen} onClose={() => setCreateOpen(false)} />
     </div>
   );
 }
 
-export function IssueSummary({ issues }: { issues: number[] }) {
+/** The single most useful next action for the open project. */
+function NextStep({ p }: { p: ProjectInfo }) {
   const { t } = useI18n();
-  const colors = [
-    tokens.colorPaletteRedBackground3,
-    tokens.colorPaletteRedForeground3,
-    tokens.colorPaletteMarigoldBackground3,
-    tokens.colorBrandBackground,
-    tokens.colorNeutralForeground3,
-  ];
+  const app = useApp();
+  const importing = app.jobs.some((j) => j.status === "running" && j.kind === "import");
+  if (importing) return <Card icon={<ClothesHanger24Regular />} title={t("home.nextImporting")} description={t("home.nextImportingHint")} />;
+  if (p.items === 0)
+    return (
+      <Card icon={<FolderOpen24Regular />} title={t("home.nextImport")} description={t("home.dropHint")}>
+        <ImportMenu primary />
+      </Card>
+    );
+  const errors = p.issues[0] + p.issues[1];
+  const tips = p.issues[2] + p.issues[3];
+  if (!p.lastValidation || errors + tips > 0)
+    return (
+      <Card
+        icon={<ShieldError24Regular />}
+        title={!p.lastValidation ? t("home.nextCheck") : errors > 0 ? t("home.nextErrors", { n: errors.toLocaleString() }) : t("home.nextTips", { n: tips.toLocaleString() })}
+        description={t(!p.lastValidation ? "home.nextCheckHint" : errors > 0 ? "home.nextErrorsHint" : "home.nextTipsHint")}
+      >
+        <Button appearance="primary" onClick={() => app.navigate("validation")}>
+          {t("home.nextShow")}
+        </Button>
+      </Card>
+    );
+  return <Card icon={<CheckmarkCircle24Regular />} title={t("home.nextOk")} description={t("home.nextOkHint")} />;
+}
+
+function CreateDialog({ open: isOpen, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useI18n();
+  const app = useApp();
+  const [name, setName] = useState("");
+  const [parent, setParent] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) setParent(app.settings?.projectsDir ?? app.appInfo?.defaultProjectsDir ?? "");
+  }, [isOpen]);
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      app.setProject(await api.createProject(name.trim(), parent || undefined));
+      app.bumpData();
+      onClose();
+      setName("");
+    } catch (e) {
+      app.notify("error", errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div style={{ display: "flex", gap: 12, fontSize: 12 }}>
-      {issues.slice(0, 4).map((n, i) =>
-        n > 0 ? (
-          <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 4 }} title={t(`validation.severity.${i}` as any)}>
-            <span className="sev-dot" style={{ background: colors[i] }} />
-            {n.toLocaleString()}
-          </span>
-        ) : null,
-      )}
-    </div>
+    <Dialog open={isOpen} onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim()) submit();
+          }}
+        >
+          <DialogBody>
+            <DialogTitle>{t("projects.create")}</DialogTitle>
+            <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <Field label={t("projects.nameLabel")} required>
+                <Input value={name} onChange={(_, d) => setName(d.value)} autoFocus />
+              </Field>
+              <Field label={t("projects.location")} hint={t("projects.locationHint")}>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <Input value={parent} onChange={(_, d) => setParent(d.value)} style={{ flex: 1 }} />
+                  <Button
+                    onClick={async () => {
+                      const sel = await open({ directory: true, defaultPath: parent || undefined });
+                      if (typeof sel === "string") setParent(sel);
+                    }}
+                  >
+                    {t("projects.choose")}
+                  </Button>
+                </div>
+              </Field>
+            </DialogContent>
+            <DialogActions>
+              <Button appearance="primary" type="submit" disabled={!name.trim() || busy}>
+                {t("common.create")}
+              </Button>
+              <Button onClick={onClose}>{t("common.cancel")}</Button>
+            </DialogActions>
+          </DialogBody>
+        </form>
+      </DialogSurface>
+    </Dialog>
   );
 }
 

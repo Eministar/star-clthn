@@ -1,6 +1,6 @@
 # Entwicklungsplan
 
-Stand 23.12.2026, Basis v0.3.0-rc.2. Begriffe: **implementiert** = Code und Oberfläche vorhanden, **getestet** = automatisiert geprüft, **bestätigt** = in FiveM mit echtem Client gesehen. Bestätigt ist bisher keine Schreibfunktion.
+Stand 29.12.2026, Basis v0.3.0. Begriffe: **implementiert** = Code und Oberfläche vorhanden, **getestet** = automatisiert geprüft, **bestätigt** = in FiveM mit echtem Client gesehen. Bestätigt ist bisher keine Schreibfunktion.
 
 ## Vergleich
 

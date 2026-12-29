@@ -1103,9 +1103,16 @@ impl Engine {
         &self,
         sources: &[String],
         target: Option<&str>,
+        genders: &std::collections::BTreeMap<String, gta_formats::naming::Gender>,
     ) -> Result<merge::SourceScan> {
         let src: Vec<PathBuf> = sources.iter().map(PathBuf::from).collect();
-        merge::scan_sources(&src, target.map(Path::new))
+        merge::scan_sources(&src, target.map(Path::new), genders)
+    }
+
+    /// Folders to search for clothing: archives in `paths` are unpacked into the staging area.
+    pub fn expand_sources(&self, paths: &[String]) -> Result<crate::expand::Expanded> {
+        let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+        crate::expand::expand(&paths, &self.staging_dir())
     }
 
     /// Write the ID mapping of a plan as `.json` or `.csv` (by extension).

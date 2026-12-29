@@ -1,3 +1,4 @@
+import { ShowroomTabs } from "../components/common";
 import { Button, Checkbox, Field, Input, ProgressBar, Select, Slider, Spinner } from "@fluentui/react-components";
 import { Checkmark20Regular, ChevronLeft20Regular, ChevronRight20Regular, Dismiss16Regular, Image20Regular } from "@fluentui/react-icons";
 import { invoke } from "@tauri-apps/api/core";
@@ -237,7 +238,7 @@ function Studio() {
 
   return <div className="page stack outfit-page">
     <header className="outfit-actions">
-      <h1 className="page-title">Marketing Studio</h1>
+      <ShowroomTabs page="marketing" />
       {progress ? <>
         <ProgressBar className="marketing-progress" value={progress.done} max={progress.total} aria-label="Export" />
         <span role="status">{progress.done} / {progress.total}</span>

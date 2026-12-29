@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as pickFile } from "@tauri-apps/plugin-dialog";
 import { YmtCompare } from "../components/YmtCompare";
 import {Resources,type Path} from "../components/Resources";
+import { Categories } from "../components/Categories";
 import {Organization} from "../components/Organization";
 import { MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -27,7 +28,7 @@ import {
 import { ArrowLeft20Regular, Filter20Regular, PanelLeft20Regular, Settings20Regular, Cube20Regular, FolderOpen20Regular, Image20Regular } from "@fluentui/react-icons";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, errorMessage, FileRow, formatBytes, IssueRow, ItemDetail, ItemFilter, ItemRow, itemName, ThumbnailMode } from "../api";
-import { issueHint, issueTitle, useI18n } from "../i18n";
+import { issueHint, issueTitle, itemTitle, slotName, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { NoProject, PageTitle, SeverityIcon } from "../components/common";
 import { usePagedRows, VirtualList } from "../components/VirtualList";
@@ -37,13 +38,11 @@ import { ClothingPreview } from "../components/ClothingPreview";
 import { ClothingGallery } from "../components/ClothingGallery";
 import { usePreviewRequest } from "../components/previewRequests";
 
-const COMPONENT_SLOTS = ["head", "berd", "hair", "uppr", "lowr", "hand", "feet", "teef", "accs", "task", "decl", "jbib"];
-const PROP_SLOTS = ["p_head", "p_eyes", "p_ears", "p_mouth", "p_lhand", "p_rhand", "p_lwrist", "p_rwrist", "p_hip", "p_lfoot", "p_rfoot", "ph_lhand", "ph_rhand"];
 const COLS = "var(--clothing-columns)";
 /** "mp_f_neroclothing_6" → "neroclothing_6" (the ped is shown separately). */
 const shortCollection = (c: string | null) => (c ? c.replace(/^mp_[mf]_/i, "") : "–");
 
-function useDebounced<T>(v: T, ms: number): T {
+export function useDebounced<T>(v: T, ms: number): T {
   const [d, setD] = useState(v);
   useEffect(() => {
     const h = setTimeout(() => setD(v), ms);
@@ -52,7 +51,9 @@ function useDebounced<T>(v: T, ms: number): T {
   return d;
 }
 
-export function ClothingPage({ previews = false }: { previews?: boolean }) {
+const LAYOUT_KEY = "clothing.layout";
+
+export function ClothingPage() {
   const { t, lang } = useI18n();
   const de = lang === "de";
   const [size, setSize] = useState(() => Math.max(128, Math.min(300, Number(localStorage.getItem("gallerySize")) || 148)));
@@ -66,7 +67,7 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
   const [withIssues, setWithIssues] = useState(false);
   const [selected, setSelected] = useState<number | null>(app.pageParams.itemId ?? null);
   const [focus, setFocus] = useState(0);
-  const [layout, setLayout] = useState(previews ? "gallery" : "compact");
+  const [layout, setLayout] = useState(() => localStorage.getItem(LAYOUT_KEY) ?? "gallery");
   const [widePreview, setWidePreview] = useState(false);
   const closePreview = () => {
     setSelected(null);
@@ -86,7 +87,6 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
     return () => document.removeEventListener("keydown", escape);
   }, [selected, layout]);
   const [thumbMode, setThumbMode] = useState<ThumbnailMode>("auto");
-  const [clearing, setClearing] = useState(false);
   const q = useDebounced(search, 200);
 
   const [path,setPath]=useState<Path>();
@@ -106,7 +106,6 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
   if (!app.project) return <div className="page"><NoProject /></div>;
 
   const genderLabel = (g: string | null) => (g === "male" ? t("common.male") : g === "female" ? t("common.female") : t("common.unknown"));
-  const slots = kind === "prop" ? PROP_SLOTS : kind === "component" ? COMPONENT_SLOTS : [...COMPONENT_SLOTS, ...PROP_SLOTS];
   const open = (id: number) => { setSelected(id); setFocus((n) => n + 1); };
   const project = app.project.id;
   const toggle = (id: number) => choose(list => list.includes(id) ? list.filter(x => x !== id) : list.length < 500 ? [...list, id] : list);
@@ -148,17 +147,10 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
       ]);
     } catch (e) { app.notify("error", errorMessage(e)); }
   };
-  const regenerate = async () => {
-    setClearing(true);
-    try {
-      await api.regenerateThumbnails();
-    } catch (e) { app.notify("error", errorMessage(e)); }
-    finally { setClearing(false); }
-  };
 
   return (
     <div className="page fill clothing-page">
-      <PageTitle>{t(previews ? "nav.preview" : "clothing.title")}</PageTitle>
+      <PageTitle hint={t("clothing.hint")}>{t("clothing.title")}</PageTitle>
       <div className="toolbar clothing-toolbar">
         <Resources pick={pick}/>
         <YmtCompare />
@@ -179,7 +171,7 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
           </Popover><Button onClick={()=>choose([])}>× {batch.length}</Button></>}
         <Popover positioning="below-start">
           <PopoverTrigger disableButtonEnhancement>
-            <Button icon={<Filter20Regular />} appearance={gender || kind || slot || withIssues ? "primary" : "secondary"}>{t("textures.problem")}</Button>
+            <Button icon={<Filter20Regular />} appearance={gender || order || withIssues ? "primary" : "secondary"}>{t("clothing.filter")}</Button>
           </PopoverTrigger>
           <PopoverSurface className="clothing-popover">
             <Dropdown
@@ -195,42 +187,17 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
               <Option value="female">{t("common.female")}</Option>
               <Option value="unknown">{t("common.unknown")}</Option>
             </Dropdown>
-            <Dropdown
-              value={kind === "component" ? t("common.component") : kind === "prop" ? t("common.prop") : `${t("clothing.type")} · ${t("common.all")}`}
-              selectedOptions={[kind ?? ""]}
-              onOptionSelect={(_, d) => {
-                setKind(d.optionValue || undefined);
-                setSlot(undefined);
-              }}
-              style={{ minWidth: 130 }}
-              aria-label={t("clothing.type")}
-            >
-              <Option value="">{t("common.all")}</Option>
-              <Option value="component">{t("common.component")}</Option>
-              <Option value="prop">{t("common.prop")}</Option>
-            </Dropdown>
-            <Dropdown
-              value={slot ?? `${t("clothing.slot")}: ${t("common.all")}`}
-              selectedOptions={[slot ?? ""]}
-              onOptionSelect={(_, d) => setSlot(d.optionValue || undefined)}
-              style={{ minWidth: 130 }}
-              aria-label={t("clothing.slot")}
-            >
-              <Option value="">{t("common.all")}</Option>
-              {slots.map((s) => (
-                <Option key={s} value={s}>
-                  {s}
-                </Option>
-              ))}
-            </Dropdown>
-            <Select aria-label="Sort" value={order} onChange={(_,d)=>sort(d.value)}>
-             <option value="">{t("clothing.slot")}</option><option value="name">{t("clothing.label")}</option>
+            <Select aria-label={t("clothing.sort")} title={t("clothing.sort")} value={order} onChange={(_,d)=>sort(d.value)}>
+             <option value="">{t("clothing.type")}</option><option value="name">{t("clothing.label")}</option>
              <option value="textures">{t("clothing.textures")} ↓</option><option value="index">ID ↑</option>
             </Select>
             <Switch label={t("clothing.onlyIssues")} checked={withIssues} onChange={(_, d) => setWithIssues(d.checked)} />
           </PopoverSurface>
         </Popover>
-        <Select value={layout} aria-label={t("preview.listMode")} onChange={(e) => setLayout(e.target.value)}>
+        <Select value={layout} aria-label={t("preview.listMode")} title={t("preview.listMode")} onChange={(e) => {
+          setLayout(e.target.value);
+          localStorage.setItem(LAYOUT_KEY, e.target.value);
+        }}>
           <option value="compact">{t("preview.compact")}</option>
           <option value="detail">{t("preview.detail")}</option>
           <option value="gallery">{t("preview.gallery")}</option>
@@ -244,35 +211,28 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
               <input type="range" min={128} max={300} step={4} value={size} onChange={e => {setSize(+e.target.value);localStorage.setItem("gallerySize",e.target.value)}} />
             </Field>
             <Field label={t("preview.thumbMode")}><Select aria-label={t("preview.thumbMode")} value={thumbMode} onChange={(e) => setThumbMode(e.target.value as ThumbnailMode)}>
-              <option value="auto">{t("preview.auto")}</option>
-              <option value="model">{t("preview.model")}</option>
-              <option value="texture">{t("preview.texture")}</option>
+              <option value="auto">{t("preview.thumbAuto")}</option>
+              <option value="model">{t("preview.thumbModel")}</option>
+              <option value="texture">{t("preview.thumbTexture")}</option>
             </Select></Field>
-            <div className="preview-cache-limit">
-              <span>{t("preview.cache")}</span>
-              <Select aria-label={t("preview.cache")} value={app.settings?.thumbnailCacheMib ?? 128} disabled={!app.settings}
-                onChange={(e) => app.settings && void app.setSettings({ ...app.settings, thumbnailCacheMib: Number(e.target.value) })}>
-                {[0, 32, 64, 128, 256, 512].map((mib) => <option key={mib} value={mib}>{mib}</option>)}
-              </Select>
-            </div>
-            <Button size="small" disabled={clearing} onClick={() => void regenerate()}>{t("preview.regenerate")}</Button>
           </PopoverSurface>
         </Popover>}
         <span className="muted clothing-result-count">
           {rows.total !== null && t("common.results", { n: rows.total.toLocaleString() })}
         </span>
       </div>
+      <Categories path={path} gender={gender} slot={slot} pick={(code) => { setKind(undefined); setSlot(code); }} />
       {path&&<div style={{display:"flex",gap:4,alignItems:"center",flexWrap:"wrap"}}>
         <Button size="small" appearance="subtle" onClick={()=>pick()}>{app.project.name}</Button> ›
         <Button size="small" onClick={()=>pick({source:path.source})}>{path.source.resourceName}</Button>
         {path.collection!==undefined&&<>› <Button size="small" onClick={()=>pick({source:path.source,collection:path.collection})}>{path.collection||"–"}</Button></>}
-        {[gender,kind,slot].filter(Boolean).map((text,i)=><span key={i}>› {text}</span>)}
+        {[gender&&genderLabel(gender),slot&&slotName(t,slot)].filter(Boolean).map((text,i)=><span key={i}>› {text}</span>)}
         <Button size="small" onClick={()=>pick()}>×</Button></div>}
-      <div className={"split clothing-split" + (selected !== null ? " has-preview" : "") + (widePreview ? " wide-preview" : "") + (previews ? " preview-page-split" : "") + (layout === "gallery" ? " gallery-split" : "")}>
+      <div className={"split clothing-split" + (selected !== null ? " has-preview" : "") + (widePreview ? " wide-preview" : "") + (layout === "gallery" ? " gallery-split preview-page-split" : "")}>
         <div className="master">
           {layout !== "gallery" && <div className="list-header" style={{ gridTemplateColumns: COLS }}>
             <span />
-            <span>{t("clothing.slot")}</span>
+            <span>{t("clothing.item")}</span>
             <span>{t("clothing.label")}</span>
             <span>{t("clothing.collection")}</span>
             <span>{t("clothing.gender")}</span>
@@ -301,7 +261,7 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
               count={rows.total}
               get={rows.get}
               version={rows.version}
-              rowHeight={layout === "detail" ? 57 : 40}
+              rowHeight={layout === "detail" ? 64 : 40}
               render={(r) =>
                 r ? (
                   <div
@@ -325,7 +285,10 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
                         <Cube20Regular />
                       )}
                     </span>
-                    <span className="mono truncate" title={[itemName(r), r.collection, genderLabel(r.gender)].filter(Boolean).join(" · ")}>{itemName(r)}</span>
+                    <span className="item-title" title={[itemName(r), r.collection, genderLabel(r.gender)].filter(Boolean).join(" · ")}>
+                      <span className="truncate">{itemTitle(t, r)}</span>
+                      <span className="mono">{itemName(r)}</span>
+                    </span>
                     <span className={r.label ? "truncate" : "truncate empty-label"} data-collection={shortCollection(r.collection)} title={r.label ?? r.collection ?? undefined}>
                       {r.label ?? <span className="tertiary">–</span>}
                     </span>
@@ -346,7 +309,7 @@ export function ClothingPage({ previews = false }: { previews?: boolean }) {
             />
           )}
         </div>
-        {(selected !== null || !previews) && <div className="detail">
+        {(selected !== null || layout !== "gallery") && <div className="detail">
           {selected === null ? <div className="empty">{t("clothing.select")}</div> : <>
             <div className="clothing-preview-navigation">
               <Button className="clothing-back" appearance="subtle" size="small" icon={<ArrowLeft20Regular />}
@@ -377,8 +340,9 @@ function ItemPanel({ id, focus }: { id: number; focus: number }) {
   if (result?.error) return <div role="alert">{result.error}</div>;
   if (!detail) return <Spinner size="small" label={t("preview.modelLoading")} />;
   return <>
-    <h2 className="clothing-name">{itemName(detail.item)}{detail.item.variant && <span className="muted">_{detail.item.variant}</span>}
-      <Badge appearance="tint" shape="rounded">{detail.item.kind === "prop" ? t("common.prop") : t("common.component")}</Badge>
+    <h2 className="clothing-name">{itemTitle(t, detail.item)}
+      <span className="mono muted">{itemName(detail.item)}{detail.item.variant && `_${detail.item.variant}`}</span>
+      {detail.item.gender && <Badge appearance="tint" shape="rounded">{t(detail.item.gender === "male" ? "common.male" : "common.female")}</Badge>}
     </h2>
     <Organization key={app.project?.id+":"+detail.item.id+":"+app.dataVersion} ids={[detail.item.id]}/>
     <Button disabled={!detail.item.gender || detail.drawables.length!==1} onClick={()=>app.navigate("outfits",{itemId:detail.item.id})}>+ {t("nav.outfits")}</Button>
@@ -386,7 +350,7 @@ function ItemPanel({ id, focus }: { id: number; focus: number }) {
       initialVariant={app.pageParams.itemId === id ? app.pageParams.variantId : undefined}
       information={<ItemInformation d={detail} />}
       editVariants={detail.item.collection ? () => setVariantsOpen(true) : undefined} />
-    {variantsOpen && <VariantEditor itemId={id} name={itemName(detail.item)} open onClose={() => setVariantsOpen(false)} />}
+    {variantsOpen && <VariantEditor itemId={id} name={itemTitle(t, detail.item)} open onClose={() => setVariantsOpen(false)} />}
   </>;
 }
 

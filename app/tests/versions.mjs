@@ -10,6 +10,7 @@ const page=browser.contexts()[0].pages()[0];
 const call=(cmd,args={})=>page.evaluate(([cmd,args])=>window.__TAURI_INTERNALS__.invoke(cmd,args),[cmd,args]);
 try{
  await page.waitForSelector(".shell");
+ if (await page.locator(".tour").isVisible()) await page.locator(".tour button").first().click();
  const state=await call("update_status");
  assert(state.catalog && !state.prefs.candidates);
  const versions=await call("update_versions");

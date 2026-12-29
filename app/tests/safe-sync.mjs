@@ -12,6 +12,7 @@ const root=await mkdtemp(join(tmpdir(),"star-sync-app-"));
 const local=join(root,"local"),remote=join(root,"remote");
 try {
  await page.waitForSelector(".shell");
+ if (await page.locator(".tour").isVisible()) await page.locator(".tour button").first().click();
  assert.equal(await call("project_info"),null);
  if(process.env.STAR_OLD_PROJECT){
    const path=join(root,"migration");
@@ -33,7 +34,7 @@ try {
  await call("create_project",{parent:root,name:"Safe Sync QA"});
  const {id}=await call("sync_add_link",{name:"Smoke",local,remote});
  await page.reload();
- await page.getByRole("button",{name:/^(Projekte|Projects)$/}).first().click({timeout:8000});
+ await page.getByRole("button",{name:/^(Projekt verwalten|Manage project)/}).first().click({timeout:8000});
  await page.getByRole("button",{name:"Safe Sync",exact:true}).click({timeout:8000});
  await page.getByText(/2 neu|2 new/).first().waitFor({timeout:8000});
  const plan=await call("safe_plan",{id,resolve:[],probe:true});

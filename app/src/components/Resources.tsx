@@ -14,7 +14,7 @@ import { api, errorMessage, SourceRow, formatBytes } from "../api";
 import { useI18n } from "../i18n";
 import { useApp } from "../state";
 
-type Group = {
+export type Group = {
   collection: string;
   gender: string;
   kind: string;
@@ -146,7 +146,7 @@ export function Resources({ pick }: { pick: (path?: Path) => void }) {
   return (
     <Popover open={open} onOpenChange={(_, d) => toggle(d.open)} positioning="below-start">
       <PopoverTrigger disableButtonEnhancement>
-        <Button>Resource Explorer</Button>
+        <Button>{de ? "Packs & Ordner" : "Packs & folders"}</Button>
       </PopoverTrigger>
       <PopoverSurface style={{ maxHeight: "65vh", overflow: "auto", width: "min(540px,85vw)" }}>
         <Button size="small" onClick={() => select()}>

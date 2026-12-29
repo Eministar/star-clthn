@@ -9,8 +9,7 @@ import { useApp } from "../state";
 const SHOWN = 150;
 
 /** Automatic fixes: choose level → preview → confirm → execute (backup + undo). */
-/** `optimizeSignal` > 0: one-click optimisation – plan safe changes only (still needs confirmation). */
-export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSignal: number }) {
+export function FixPanel({ busy }: { busy: boolean }) {
   const { t, lang } = useI18n();
   const app = useApp();
   const [level, setLevel] = useState<FixLevel>("safe");
@@ -38,14 +37,6 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
     }
   };
 
-  useEffect(() => {
-    if (optimizeSignal > 0) {
-      setLevel("safe");
-      makePlan("safe");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [optimizeSignal]);
-
   const execute = async () => {
     if (!plan) return;
     try {
@@ -70,8 +61,8 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
   return (
     <div className="card stack" style={{ alignItems: "stretch", marginBottom: 16 }}>
       <b>{t("fix.title")}</b>
+      <span className="muted">{t("fix.intro")}</span>
       <RadioGroup
-        layout="horizontal"
         value={level}
         onChange={(_, d) => {
           setLevel(d.value as FixLevel);
@@ -79,15 +70,21 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
         }}
         disabled={busy || planning}
       >
-        <Radio value="safe" label={t("fix.safe")} />
-        <Radio value="standard" label={t("fix.standard")} />
-        <Radio value="maximum" label={t("fix.maximum")} />
+        {(["safe", "standard", "maximum"] as const).map((l) => (
+          <Radio
+            key={l}
+            value={l}
+            label={
+              <>
+                {t(`fix.${l}`)}
+                <div className="muted" style={{ fontSize: 12 }}>{t(`fix.${l}Desc`)}</div>
+              </>
+            }
+          />
+        ))}
       </RadioGroup>
-      <div className="muted" style={{ fontSize: 12 }}>
-        {t(level === "safe" ? "fix.safeDesc" : level === "standard" ? "fix.standardDesc" : "fix.maximumDesc")}
-      </div>
       <div style={{ display: "flex", gap: 8 }}>
-        <Button icon={planning ? <Spinner size="tiny" /> : <Wrench20Regular />} disabled={busy || planning} onClick={() => makePlan(level)}>
+        <Button appearance={plan?.actions.length ? "secondary" : "primary"} icon={planning ? <Spinner size="tiny" /> : <Wrench20Regular />} disabled={busy || planning} onClick={() => makePlan(level)}>
           {t("fix.preview")}
         </Button>
       </div>
@@ -95,7 +92,7 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
       {plan && (
         <div className="stack" style={{ alignItems: "stretch" }}>
           {plan.actions.length === 0 ? (
-            <div className="muted">{t("fix.nothing")}</div>
+            <div className="muted">{t(level === "maximum" ? "fix.nothingMax" : "fix.nothing")}</div>
           ) : (
             <>
               <div>
@@ -157,7 +154,7 @@ export function FixPanel({ busy, optimizeSignal }: { busy: boolean; optimizeSign
               ))}
             </details>
           )}
-          <div className="muted" style={{ fontSize: 12 }}>{t("fix.notIngame")}</div>
+          {plan.actions.length > 0 && <div className="muted" style={{ fontSize: 12 }}>{t("fix.notIngame")}</div>}
         </div>
       )}
 

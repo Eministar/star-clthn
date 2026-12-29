@@ -3,7 +3,7 @@ import { ClothesHanger24Regular } from "@fluentui/react-icons";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, ItemRow, itemName, ThumbnailMode } from "../api";
-import { useI18n } from "../i18n";
+import { itemTitle, useI18n } from "../i18n";
 import { useApp } from "../state";
 import { useVisible } from "./ClothingPreview";
 import { usePreviewRequest } from "./previewRequests";
@@ -37,14 +37,14 @@ function Tile({ item, props, index, remember }: { item: ItemRow; props: GalleryP
       onClick={e => e.ctrlKey ? props.toggle(item.id) : props.select(item.id)} onDoubleClick={() => props.open(item.id)}
       onContextMenu={(e) => props.contextMenu(e, item.id)}
       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); props.open(item.id); } }}
-      title={[result?.error, item.label || itemName(item), ...item.tags].filter(Boolean).join(" · ")}>
+      title={[result?.error, item.label || itemTitle(t, item), ...item.tags].filter(Boolean).join(" · ")}>
       <span className="gallery-picture checkerboard" style={{height: props.size - 37, position: "relative"}}>
         {item.issueCount > 0 && <span className="gallery-warning">⚠ {item.issueCount}</span>}
         {result?.value ? <img src={result.value.url} alt={result.value.kind === "custom" ? itemName(item) : t(result.value.kind === "model" ? "preview.model" : "preview.texture")} /> : <ClothesHanger24Regular aria-hidden />}
       </span>
       <span className="gallery-label">
-        <span className="truncate">{item.favorite && "★ "}{item.label || itemName(item)}{item.tags.length > 0 && " · #" + item.tags.join(" #")}</span>
-        <small>{itemName(item)} · {t("clothing.variantsShort")} {item.textureCount}</small>
+        <span className="truncate">{item.favorite && "★ "}{item.label || itemTitle(t, item)}{item.tags.length > 0 && " · #" + item.tags.join(" #")}</span>
+        <small className="truncate">{itemName(item)} · {t(item.textureCount === 1 ? "clothing.colour" : "clothing.colours", { n: item.textureCount })}</small>
       </span>
     </Button>
   </div>;

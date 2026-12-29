@@ -15,20 +15,21 @@ const dir = await mkdtemp(join(tmpdir(), "star-ymt-"));
 const [a, b, xml, back] = ["a.ymt", "b.ymt.xml", "a.ymt.xml", "a_binary.ymt"].map((f) => join(dir, f));
 await copyFile(join(samples, source), a);
 
-// Native file dialogs answer with the next queued path.
 const answers = [];
-await page.route(/ipc\.localhost\/plugin.*dialog.*(open|save)/, (route) =>
-  route.request().method() === "OPTIONS" ? route.continue() : route.fulfill({
-    status: 200,
-    headers: { "Tauri-Response": "ok", "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "*" },
-    contentType: "application/json",
-    body: JSON.stringify(answers.shift() ?? null),
-  }));
 try {
   await page.waitForSelector(".shell");
+  if (await page.locator(".tour").isVisible()) await page.locator(".tour button").first().click();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.evaluate(([dir]) => window.__TAURI_INTERNALS__.invoke("create_project", { parent: dir, name: "YMT" }), [dir]);
   await page.reload();
+  // Only the native file dialogs are replaced; each takes the next queued path.
+  await page.exposeFunction("dialogAnswer", () => answers.shift() ?? null);
+  await page.evaluate(() => {
+    const send = window.fetch;
+    window.fetch = async (url, init) => /ipc\.localhost\/plugin.*dialog.*(open|save)/.test(String(url))
+      ? new Response(JSON.stringify(await window.dialogAnswer()), { headers: { "Content-Type": "application/json", "Tauri-Response": "ok" } })
+      : send(url, init);
+  });
   await page.locator(".nav").getByRole("button", { name: /^(Kleidung|Clothing)$/ }).click();
   await page.getByRole("button", { name: /^(YMT vergleichen|Compare YMT)$/ }).click();
   const dialog = page.getByRole("dialog");
@@ -61,6 +62,5 @@ try {
   assert.equal((await readFile(back)).subarray(0, 4).toString(), "RSC7");
   console.log("ok");
 } finally {
-  await page.unroute(/ipc\.localhost\/plugin.*dialog.*(open|save)/);
   await browser.close();
 }

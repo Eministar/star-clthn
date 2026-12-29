@@ -14,6 +14,7 @@ const nav = (name) => page.locator(".nav").getByRole("button", { name }).click()
 const shot = (name) => process.env.STAR_SHOTS && page.screenshot({ path: join(process.env.STAR_SHOTS, name + ".png") });
 try {
   await page.waitForSelector(".shell");
+  if (await page.locator(".tour").isVisible()) await page.locator(".tour button").first().click();
   await page.setViewportSize({ width: 1280, height: 860 });
   await shot("home");
   assert.equal(await page.locator(".nav").getByText("Discord").count(), 1);

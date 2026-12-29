@@ -24,6 +24,7 @@ const files = async () => (await readdir(pack, { recursive: true })).filter((f) 
 const content = async () => Promise.all((await files()).map(async (f) => [f, (await readFile(join(pack, f))).toString("base64")]));
 try {
   await page.waitForSelector(".shell");
+  if (await page.locator(".tour").isVisible()) await page.locator(".tour button").first().click();
   await page.setViewportSize({ width: 1280, height: 900 });
   const before = await content();
   await invoke("create_project", { parent: dir, name: "Generator" });
@@ -31,8 +32,8 @@ try {
   await settle();
   await page.reload();
   await page.locator(".nav").getByRole("button", { name: /^(Kleidung|Clothing)$/ }).click();
-  await page.getByText("jbib_000").first().click();
-  await page.getByRole("button", { name: /^(Varianten bearbeiten|Edit variants)/ }).first().click();
+  await page.locator(".gallery-open").first().click();
+  await page.getByRole("button", { name: /^(Farben bearbeiten|Edit colours)/ }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("option").first().click();
   await dialog.getByRole("button", { name: /^(Farben & Logo|Colours & logo)$/ }).click();
@@ -44,8 +45,8 @@ try {
   await shot("generator");
   assert.deepEqual(await content(), before, "Preview must not touch the pack");
   await dialog.getByRole("button", { name: /^(2 erzeugen|Create 2)$/ }).click();
-  await page.waitForFunction(() => document.querySelectorAll('[role="option"]').length === 3);
-  await dialog.getByRole("button", { name: /^(Vorschau erstellen|Create preview)$/ }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[role="option"]').length === 3, null, { timeout: 40000 }); // BC7 is slow in debug builds
+  await dialog.getByRole("button", { name: /^(Änderungen anzeigen|Show changes)$/ }).click();
   await dialog.getByRole("button", { name: /^(Änderungen ausführen|Apply changes)$/ }).click();
   await delay(300);
   await settle();

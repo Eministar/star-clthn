@@ -1,9 +1,9 @@
 import { GameTestButton } from "./GameTest";
 import { Button, Field, Slider, Spinner, Tab, TabList } from "@fluentui/react-components";
-import { Edit16Regular, Open20Regular, FullScreenMaximize20Regular } from "@fluentui/react-icons";
+import { Edit16Regular, Open20Regular, FullScreenMaximize20Regular, ShoppingBagTag20Regular } from "@fluentui/react-icons";
 import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { api, errorMessage, ItemDetail, itemName, ThumbnailMode } from "../api";
-import { useI18n } from "../i18n";
+import { itemTitle, useI18n } from "../i18n";
 import { fullscreen, isMac } from "../platform";
 import { useApp } from "../state";
 import { usePreviewRequest } from "./previewRequests";
@@ -104,6 +104,8 @@ export function ClothingPreview({ detail, information, detached = false, focus =
         {shown !== "info" && <Button appearance="subtle" size="small" icon={<FullScreenMaximize20Regular />}
           aria-label={t(expanded ? "preview.exitFull" : "preview.full")} title={t(expanded ? "preview.exitFull" : "preview.full") + (isMac ? " (⌥↩)" : " (Alt+Enter)")}
           onClick={() => void full()} />}
+        {!detached && detail.drawables.length > 0 && <Button appearance="subtle" size="small" icon={<ShoppingBagTag20Regular />}
+          onClick={() => app.navigate("showroom", { itemId: detail.item.id })}>{t("nav.showroom")}</Button>}
         {!detached && <Button appearance="subtle" size="small" icon={<Open20Regular />}
           aria-label={t("preview.window")} title={t("preview.window")}
           onClick={() => void api.openClothingPreview(detail.item.id).catch((e) => app.notify("error", errorMessage(e)))} />}
@@ -154,7 +156,7 @@ export function DetachedClothingPreview({ projectId, itemId }: { projectId: stri
   return <main className="detached-preview">
     {!match ? <div className="empty" role="status">{t("preview.noProject")}</div>
       : detail?.value ? <>
-        <h1>{itemName(detail.value.item)}</h1>
+        <h1>{itemTitle(t, detail.value.item)} <span className="mono muted">{itemName(detail.value.item)}</span></h1>
         <ClothingPreview detail={detail.value} detached />
       </> : detail?.error ? <div role="alert">{detail.error}</div> : <Spinner label={t("preview.modelLoading")} />}
   </main>;

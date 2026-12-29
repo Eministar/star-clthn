@@ -29,7 +29,7 @@ import { save, api,
 } from "../api";
 import { useI18n } from "../i18n";
 import { useApp } from "../state";
-import { Card, PageTitle, SeverityIcon } from "../components/common";
+import { Card, PageTitle, SeverityIcon, TextureTabs } from "../components/common";
 
 const IMAGE_FILTER = [{ name: "Bilder", extensions: ["png", "jpg", "jpeg", "tga", "bmp", "webp", "dds"] }];
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -158,7 +158,7 @@ export function StudioPage() {
         const current = await api.studioInfo();
         if (!active) return;
         if (typeof path !== "string" || current?.path === path) { setInfo(current); return; }
-        if (current?.dirty && !(await ask(t("studio.discard"), { title: t("nav.studio"), kind: "warning" }))) {
+        if (current?.dirty && !(await ask(t("studio.discard"), { title: t("studio.unsaved"), kind: "warning" }))) {
           if (active) setInfo(current);
           return;
         }
@@ -211,7 +211,7 @@ export function StudioPage() {
   );
 
   const confirmDiscard = async () =>
-    !info?.dirty || (await ask(t("studio.discard"), { title: t("nav.studio"), kind: "warning" }));
+    !info?.dirty || (await ask(t("studio.discard"), { title: t("studio.unsaved"), kind: "warning" }));
 
   const openYtd = async () => {
     if (!(await confirmDiscard())) return;
@@ -309,41 +309,67 @@ export function StudioPage() {
 
   const disabled = !!busy;
   if(layers&&tex&&info)return <Layers key={tex.contentHash} tex={tex} path={info.path} options={opts} close={()=>setLayers(false)} applied={async()=>{setInfo(await api.studioInfo());setLayers(false)}}/>;
+  const quality = (
+    <div className="card stack" style={{ alignItems: "stretch", margin: "4px 0" }}>
+      <span className="muted">{t("studio.qualityHint")}</span>
+      <EncodeOptionsEditor value={opts} onChange={setOpts} disabled={disabled} />
+    </div>
+  );
+  const convertCard = (
+    <Card icon={<Image20Regular />} title={t("studio.convert")} description={t("studio.convertHint")}>
+      <Button onClick={convert} disabled={!!convertJob}>
+        {convertJob ? t("studio.converting", { done: job?.done ?? 0, total: job?.total ?? 0 }) : t("studio.convertStart")}
+      </Button>
+    </Card>
+  );
   return (
     <div className="page">
       <PageTitle
         actions={
           <>
             {typeof app.pageParams.returnItem === "number" && <Button
-              onClick={() => app.navigate(app.pageParams.returnPage === "preview" ? "preview" : "clothing", {
+              onClick={() => app.navigate("clothing", {
                 itemId: app.pageParams.returnItem, variantId: app.pageParams.returnVariant,
               })}>
-              {t("preview.open")}
+              {t("validation.openItem")}
             </Button>}
-            <Button icon={<DocumentAdd20Regular />} onClick={newYtd} disabled={disabled}>
-              {t("studio.new")}
-            </Button>
-            <Button icon={<FolderOpen20Regular />} onClick={openYtd} disabled={disabled}>
-              {t("studio.open")}
-            </Button>
+            {info && (
+              <>
+                <Button icon={<DocumentAdd20Regular />} onClick={newYtd} disabled={disabled}>
+                  {t("studio.new")}
+                </Button>
+                <Button icon={<FolderOpen20Regular />} onClick={openYtd} disabled={disabled}>
+                  {t("studio.open")}
+                </Button>
+              </>
+            )}
           </>
         }
       >
-        {t("nav.studio")}
+        {t("textures.title")}
       </PageTitle>
-      <p className="muted" style={{ margin: "0 0 12px", maxWidth: 760 }}>
-        {t("studio.intro")}
-      </p>
+      <TextureTabs page="studio" />
 
-      <div className="card stack" style={{ alignItems: "stretch" }}>
-        <EncodeOptionsEditor value={opts} onChange={setOpts} disabled={disabled} />
-      </div>
-
-      <Card icon={<Image20Regular />} title={t("studio.convert")} description={t("studio.convertHint")}>
-        <Button onClick={convert} disabled={!!convertJob}>
-          {convertJob ? t("studio.converting", { done: job?.done ?? 0, total: job?.total ?? 0 }) : t("studio.convertStart")}
-        </Button>
-      </Card>
+      {!info && (
+        <>
+          <Card icon={<FolderOpen20Regular />} title={t("studio.open")} description={t("studio.openHint")}>
+            {busy ? (
+              <Spinner size="tiny" />
+            ) : (
+              <Button appearance="primary" onClick={openYtd}>
+                {t("studio.chooseFile")}
+              </Button>
+            )}
+          </Card>
+          <Card icon={<DocumentAdd20Regular />} title={t("studio.new")} description={t("studio.newHint")}>
+            <Button onClick={newYtd} disabled={disabled}>
+              {t("common.create")}
+            </Button>
+          </Card>
+          {convertCard}
+          {quality}
+        </>
+      )}
 
       {info && (
         <>
@@ -379,8 +405,9 @@ export function StudioPage() {
             </Button>
           </div>
           <p className="muted" style={{ margin: "0 0 8px" }}>
-            {t("studio.summary", { n: info.textures.length, size: formatBytes(info.totalBytes) })} · {t("builder.notIngame")}
+            {t("studio.summary", { n: info.textures.length, size: formatBytes(info.totalBytes) })} · {t("studio.saveHint")}
           </p>
+          {quality}
           {lastReport.length > 0 && (
             <div className="card stack" style={{ alignItems: "flex-start" }}>
               {lastReport.map((l, i) => (
@@ -451,10 +478,10 @@ export function StudioPage() {
                       {t("studio.recompress")}
                     </Button>
                     <Button icon={<ArrowDownload20Regular />} onClick={() => exportTex("png")} disabled={disabled}>
-                      PNG
+                      {t("studio.exportAs", { format: "PNG" })}
                     </Button>
                     <Button icon={<ArrowDownload20Regular />} onClick={() => exportTex("dds")} disabled={disabled}>
-                      DDS
+                      {t("studio.exportAs", { format: "DDS" })}
                     </Button>
                     <Button icon={<Delete20Regular />} onClick={remove} disabled={disabled}>
                       {t("studio.remove")}
@@ -465,6 +492,7 @@ export function StudioPage() {
               )}
             </div>
           )}
+          <div style={{ marginTop: 24 }}>{convertCard}</div>
         </>
       )}
     </div>
