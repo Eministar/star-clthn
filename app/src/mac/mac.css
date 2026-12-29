@@ -128,6 +128,7 @@ html.mac .project-target:enabled:hover { background: transparent; }
 @supports selector(:has(a)) {
   html.mac .card:has(+ .card) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
   html.mac .card + .card { margin-top: 0; border-top: none; border-top-left-radius: 0; border-top-right-radius: 0; }
+  html.mac .tiles > .card { border: 1px solid var(--stroke); border-radius: 8px; }
 }
 
 /* ---- lists */

@@ -31,7 +31,7 @@ function backend() {
   const items = Array.from({ length: 412 }, (_, i) => ({
     id: i + 1, ped: "mp_m_freemode_01", gender: "male", kind: "component", slotCode: "jbib", slotIndex: 11, drawable: i,
     collection: "winter", label: i % 5 ? null : "Winterjacke " + i, suffix: "u", textureCount: 1 + (i % 6), modelCount: 1,
-    sourceId: 1, resourceName: "winter_pack", totalBytes: 2e6 + i * 1000, issues: i % 9 ? 0 : 2, maxSeverity: i % 9 ? null : 2,
+    sourceId: 1, resourceName: "winter_pack", totalBytes: 2e6 + i * 1000, tags: [], favorite: false, issues: i % 9 ? 0 : 2, maxSeverity: i % 9 ? null : 2,
   }));
   const settings = {
     language: "de", theme: "system", workerThreads: 0, maxTextureSize: 2048, autoBackupHours: 24, backupsToKeep: 20, projectsDir: null,
@@ -45,6 +45,7 @@ function backend() {
     get_settings: () => settings, save_settings: (a) => Object.assign(settings, a.settings), project_info: () => project,
     recent_projects: () => ["Sommerkollektion", "Uniformen"].map((name) => ({ name, path: "/Users/demo/Documents/" + name, exists: true, lastOpened: "2026-12-18T09:00:00Z" })),
     list_items: (a) => page(items, a),
+    server_interrupted: () => [], list_sources: () => [], list_jobs: () => [], list_backups: () => [], merge_history: () => [],
     update_status: () => ({ currentVersion: "0.0.0", configured: true, catalog: true, packageSuffix: "_universal.app.tar.gz", endpoint: "",
       prefs: { autoCheck: true, candidates: false, autoInstall: false, lastCheck: "2026-12-24T09:00:00Z" }, available: null, busy: false }),
   };
@@ -101,21 +102,22 @@ try {
       if (shots) await page.screenshot({ path: join(shots, `${name}-${old ? "old" : colorScheme}.png`) });
     };
 
-    await page.locator(".mac-toolbar h1").getByText("Willkommen").waitFor();
+    await page.locator(".tour button").first().click();
+    await page.locator(".mac-toolbar h1").getByText("Winterkollektion").waitFor();
     assert(await page.locator("html.mac").count());
     assert(await page.locator(".mac-toolbar[data-tauri-drag-region]").count(), "window can be dragged");
     const bg = await page.locator(".content").evaluate((e) => getComputedStyle(e).backgroundColor);
     assert(colorScheme === "dark" ? luminance(bg) < 60 : luminance(bg) > 230, bg);
     await page.waitForFunction(() => window.calls.some(([c]) => c === "plugin:menu|set_as_app_menu"));
     await shot("home");
-    for (const [name, file] of [["Projekte", "projects"], ["Kleidung", "clothing"], ["Integrationen", "integrations"], ["Einstellungen", "settings"]]) {
+    for (const [name, file] of [[/^Projekt verwalten/, "projects"], ["Kleidung", "clothing"], ["Packs bauen", "builder"], ["KI-Assistenten", "integrations"], ["Einstellungen", "settings"]]) {
       await nav(name);
       await shot(file);
     }
-    const sw = page.getByRole("switch", { name: /Quellordner|überwach/i }).first();
+    const sw = page.getByRole("switch", { name: /automatisch erkennen/ }).first();
     assert(await sw.isChecked());
-    await nav("Projekte");
-    await page.locator(".mac-toolbar-actions").getByRole("button", { name: "Neues Projekt" }).click();
+    await nav("Startseite");
+    await page.getByRole("button", { name: "Leeres Projekt anlegen" }).click();
     const [primary, cancel] = await Promise.all(["Erstellen", "Abbrechen"].map((name) => page.getByRole("dialog").getByRole("button", { name }).boundingBox()));
     assert(primary.x > cancel.x, "confirm button is on the right");
     await shot("dialog");
