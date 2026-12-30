@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.0
+
+**Nicht im Spiel (FiveM) getestet.** Geprüft sind Programm und Dateien am PC. Neue Packs zuerst mit Kopien auf einem Testserver ausprobieren, siehe [Testplan](docs/FIVEM_TESTPLAN.md).
+
+- **Echter Glanz in der Vorschau:** Stärke und Schärfe des Glanzes kommen jetzt aus dem Modell. Vorher glänzten alle Teile mit Glanzkarte gleich, dadurch sah zum Beispiel ein Stoffsakko aus wie Leder. Gilt für 3D-Vorschau, Showroom, Outfit Studio und Produktbilder.
+- Der Regler „Glanz“ startet beim Wert aus dem Modell.
+- MCP: `list_model_materials` zeigt zusätzlich `specularIntensity` und `specularFalloff`.
+- Grenzen: Licht und Shader von GTA werden weiterhin nur angenähert. Teile ohne gespeicherte Glanzwerte sehen aus wie bisher. An den Packs selbst ändert sich nichts.
+
 ## v0.3.1
 
 **Nicht im Spiel (FiveM) getestet.** Geprüft sind Programm und Dateien am PC. Neue Packs zuerst mit Kopien auf einem Testserver ausprobieren, siehe [Testplan](docs/FIVEM_TESTPLAN.md).

@@ -43,6 +43,13 @@ export function createMesh(source: PreviewGeometry["meshes"][number], skeleton?:
   geo.setIndex(new THREE.BufferAttribute(new Uint32Array(decode(source.indices)), 1));
   if (!geo.hasAttribute("normal")) geo.computeVertexNormals();
   const material = new THREE.MeshPhongMaterial({ side: THREE.DoubleSide, color: 0xbbbec4, shininess: 12, specular: 0x151515 });
+  // GTA uses plain intensity * pow(); Three also applies (shininess / 2 + 1) / 4.
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <lights_phong_fragment>", `#include <lights_phong_fragment>
+#ifdef GTA_SPECULAR
+  material.specularStrength *= GTA_SPECULAR * 4. / (material.specularShininess * .5 + 1.);
+#endif`);
+  };
   let mesh: THREE.Mesh;
   const skin = (source as typeof source & {skin?:string}).skin;
   if (skeleton && skin) {
@@ -285,7 +292,11 @@ export function applyMaterials(runtime: { group: THREE.Group; refresh: () => voi
     material.color.set(material.map ? 0xffffff : 0xbbbec4);
     material.normalMap = normalEnabled ? load(config?.normal ?? null) : null;
     material.specularMap = specularEnabled ? load(config?.specular ?? null) : null;
-    material.specular.set(material.specularMap ? 0x777777 : 0x151515);
+    const stored = material.specularMap && config?.specularIntensity != null && config.specularFalloff != null;
+    // White disables Three's Fresnel term, the strength comes from GTA_SPECULAR.
+    material.specular.set(stored ? 0xffffff : material.specularMap ? 0x777777 : 0x151515);
+    material.defines = stored ? { GTA_SPECULAR: config!.specularIntensity!.toFixed(6) } : {};
+    material.shininess = mesh.userData.gloss = stored ? Math.max(1, config!.specularFalloff!) : 12;
     material.alphaTest = material.map && config?.renderBucket === 3 ? .5 : 0;
     material.transparent = !!material.map && (config?.renderBucket === 1 || config?.renderBucket === 2);
     material.depthWrite = !material.transparent;
@@ -483,7 +494,7 @@ export default function ModelViewer({ files, variant, name, thumbnails, popoverM
       const change=compare||!textured?undefined:trials[mesh.userData.shader];
       mesh.visible=!change?.hidden;
       m.color.set(change?.tint??(m.map?0xffffff:0xbbbec4));
-      m.shininess=change?.gloss??12;
+      m.shininess=change?.gloss??mesh.userData.gloss??12;
       m.opacity=(change?.opacity??100)/100;
       m.alphaTest=change?.cutoff!==undefined?change.cutoff/100:(m.map && bucket===3 ? 0.5 : 0);
       m.transparent=m.opacity<1||!!m.map&&(bucket===1||bucket===2);
@@ -597,7 +608,7 @@ export default function ModelViewer({ files, variant, name, thumbnails, popoverM
               </div>
               <Checkbox checked={!!trial.hidden} label={de?"Material ausblenden":"Hide material"} onChange={()=>adjust({hidden:!trial.hidden})}/>
               <input aria-label={de?"Farbe":"Color"} type="color" value={trial.tint??"#ffffff"} onChange={e=>adjust({tint:e.target.value})}/>
-              <Field label={de?"Glanz":"Shininess"}><Slider min={1} max={128} value={trial.gloss??12} onChange={(_,d)=>adjust({gloss:d.value})}/></Field>
+              <Field label={de?"Glanz":"Shininess"}><Slider min={1} max={128} value={trial.gloss??(config?.specular?Math.min(128,config.specularFalloff??12):12)} onChange={(_,d)=>adjust({gloss:d.value})}/></Field>
               <Field label={de?"Deckkraft":"Opacity"}><Slider value={trial.opacity??100} onChange={(_,d)=>adjust({opacity:d.value})}/></Field>
               <Field label="Alpha"><Slider value={trial.cutoff??(config.renderBucket===3?50:0)} onChange={(_,d)=>adjust({cutoff:d.value})}/></Field>
               <Checkbox checked={compare} label="Original" onChange={()=>setCompare(!compare)}/>
