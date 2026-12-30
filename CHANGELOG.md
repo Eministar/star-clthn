@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.0
+
+**Nicht im Spiel (FiveM) getestet.** Geprüft sind Programm und Dateien am PC. Neue Packs zuerst mit Kopien auf einem Testserver ausprobieren, siehe [Testplan](docs/FIVEM_TESTPLAN.md).
+
+- **Vier neue Räume im Showroom:** Behörde, Umkleide, Boutique und Straße bei Nacht. Der Raum wird unter dem Bild gewählt, gemerkt und lässt die Kleidung auf der Bühne stehen.
+- **Ketten hängen auf einem Aufsteller** statt frei neben der Stange. Der Showroom erkennt Ketten an ihrer Form.
+- **Glanz genauer:** Glanzkarten zählen jetzt wie in GTA im Quadrat. In v0.4.0 glänzten Stoffe noch zu stark.
+
 ## v0.4.0
 
 **Nicht im Spiel (FiveM) getestet.** Geprüft sind Programm und Dateien am PC. Neue Packs zuerst mit Kopien auf einem Testserver ausprobieren, siehe [Testplan](docs/FIVEM_TESTPLAN.md).

@@ -7,7 +7,7 @@ import { ClothingGallery } from "../components/ClothingGallery";
 import { NoProject, PageTitle, ShowroomTabs } from "../components/common";
 import { applyMaterials } from "../components/ModelViewer";
 import { usePreviewRequest } from "../components/previewRequests";
-import { createShowroom, Garment, PICTURE, Showroom } from "../components/showroomScene";
+import { createShowroom, Garment, PICTURE, RoomName, ROOMS, Showroom } from "../components/showroomScene";
 import { usePagedRows } from "../components/VirtualList";
 import { itemTitle, useI18n } from "../i18n";
 import { useApp } from "../state";
@@ -15,6 +15,7 @@ import { useDebounced } from "./Clothing";
 
 const MAX = 5;
 const LOGO_KEY = "showroom.logo";
+const ROOM_KEY = "showroom.room";
 
 interface Slot {
   key: number;
@@ -117,6 +118,10 @@ export default function ShowroomPage() {
   const logoInput = useRef<HTMLInputElement>(null);
   const nextKey = useRef(1);
   const [room, setRoom] = useState<Showroom | null>(null);
+  const [roomName, setRoomName] = useState<RoomName>(() => {
+    const saved = localStorage.getItem(ROOM_KEY);
+    return saved && Object.hasOwn(ROOMS, saved) ? saved as RoomName : "store";
+  });
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
   const [logo, setLogo] = useState(() => localStorage.getItem(LOGO_KEY));
@@ -131,14 +136,15 @@ export default function ShowroomPage() {
     if (!host.current) return;
     let closed = false;
     let runtime: Showroom | undefined;
-    createShowroom(host.current, () => setFailure(t("preview.gpuLost"))).then((created) => {
+    setFailure("");
+    createShowroom(host.current, () => setFailure(t("preview.gpuLost")), roomName).then((created) => {
       if (closed) return created.dispose();
       runtime = created;
       setRoom(created);
     }, () => { if (!closed) setFailure(t("preview.gpu")); });
     return () => { closed = true; setRoom(null); runtime?.dispose(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [roomName]);
   useEffect(() => { room?.canvas.setAttribute("aria-label", t("showroom.title")); }, [room, t]);
   useEffect(() => {
     if (!room) return;
@@ -197,6 +203,12 @@ export default function ShowroomPage() {
             title={PICTURE.width + " × " + PICTURE.height} onClick={() => void picture()}>
             {t(saving ? "showroom.saving" : "showroom.save")}
           </Button>
+          <Select value={roomName} aria-label={t("showroom.room")} title={t("showroom.room")} disabled={saving} onChange={(e) => {
+            setRoomName(e.target.value as RoomName);
+            localStorage.setItem(ROOM_KEY, e.target.value);
+          }}>
+            {(Object.keys(ROOMS) as RoomName[]).map((key) => <option key={key} value={key}>{t(`showroom.room.${key}`)}</option>)}
+          </Select>
           <Button icon={<Image20Regular />} onClick={() => logoInput.current?.click()}>{t("showroom.logo")}</Button>
           {logo && <Button appearance="subtle" onClick={() => { setLogo(null); localStorage.removeItem(LOGO_KEY); }}>{t("showroom.logoRemove")}</Button>}
           <Button appearance="subtle" icon={<ArrowReset20Regular />} disabled={!room} onClick={() => room?.resetView()}>{t("preview.reset")}</Button>

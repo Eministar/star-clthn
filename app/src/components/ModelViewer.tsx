@@ -43,11 +43,11 @@ export function createMesh(source: PreviewGeometry["meshes"][number], skeleton?:
   geo.setIndex(new THREE.BufferAttribute(new Uint32Array(decode(source.indices)), 1));
   if (!geo.hasAttribute("normal")) geo.computeVertexNormals();
   const material = new THREE.MeshPhongMaterial({ side: THREE.DoubleSide, color: 0xbbbec4, shininess: 12, specular: 0x151515 });
-  // GTA uses plain intensity * pow(); Three also applies (shininess / 2 + 1) / 4.
+  // GTA uses map * map * intensity * pow(); Three also applies (shininess / 2 + 1) / 4.
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace("#include <lights_phong_fragment>", `#include <lights_phong_fragment>
 #ifdef GTA_SPECULAR
-  material.specularStrength *= GTA_SPECULAR * 4. / (material.specularShininess * .5 + 1.);
+  material.specularStrength *= specularStrength * GTA_SPECULAR * 4. / (material.specularShininess * .5 + 1.);
 #endif`);
   };
   let mesh: THREE.Mesh;
