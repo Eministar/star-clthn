@@ -214,6 +214,8 @@ fn append_pack_end_to_end() {
     let lowr = plan.items.iter().find(|i| i.slot_code == "lowr").unwrap();
     assert_eq!(lowr.new_drawable, 0);
     assert_eq!(lowr.tex_ids, vec![1]);
+    // without a source YMT the mask follows the model: 17 loads `_r`, 1 loads `_u`
+    assert_eq!((lowr.prop_mask, jbib.prop_mask), (17, 1));
     // letter c is renumbered to a, race drawable variant kept
     let names: Vec<String> = lowr
         .files

@@ -511,6 +511,22 @@ fn most_common_mask(y: &PedVariationInfo, cid: u8) -> u8 {
         .unwrap_or(1)
 }
 
+/// Mask for an item without a source YMT. Bit 4 makes the game load `_r` instead of `_u`;
+/// a wrong value leaves the item invisible, so it must follow the model file.
+fn guess_mask(y: &PedVariationInfo, e: &SourceEntry) -> u8 {
+    const RACE_MODEL: u8 = 16;
+    let race = e
+        .names
+        .iter()
+        .any(|(_, n)| matches!(n.role, AssetRole::Drawable { variant: Some('r') }));
+    let mask = most_common_mask(y, e.slot_index) & !RACE_MODEL;
+    if race {
+        mask | RACE_MODEL
+    } else {
+        mask
+    }
+}
+
 // ---------------------------------------------------------------- source scan
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1078,7 +1094,7 @@ fn plan_pack(
                 let t = &cx.targets[ti];
                 let mask = src
                     .map(|s| s.0)
-                    .unwrap_or_else(|| most_common_mask(&t.ymt, e.slot_index));
+                    .unwrap_or_else(|| guess_mask(&t.ymt, e));
                 (mask, src.map(|s| s.1).unwrap_or(false) || has_physics)
             }
             SlotKind::Prop => (0, false),

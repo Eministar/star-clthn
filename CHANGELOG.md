@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.5.1
+
+- **Unsichtbare Kleidung behoben:** Teile mit Hautton-Modell (`_r`), die ohne ihre YMT importiert wurden, bekamen im Paket den falschen Wert (`propMask`) und waren im Spiel unsichtbar. Betroffene Teile bitte entfernen und neu importieren.
+
 ## v0.5.0
 
 **Nicht im Spiel (FiveM) getestet.** Geprüft sind Programm und Dateien am PC. Neue Packs zuerst mit Kopien auf einem Testserver ausprobieren, siehe [Testplan](docs/FIVEM_TESTPLAN.md).
