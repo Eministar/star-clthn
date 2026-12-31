@@ -2,7 +2,7 @@
 
 [Abnahmestand und offene Anforderungen](docs/V030_STATUS.md)
 
-[Entwicklungsstand v0.3.1 und Bedienung von Outfit Studio und Ebeneneditor](docs/OUTFIT_STUDIO.md)
+[Entwicklungsstand v0.5.0 und Bedienung von Outfit Studio und Ebeneneditor](docs/OUTFIT_STUDIO.md)
 
 Anwendung für Windows 11 und macOS (ab 10.13, Intel und Apple Silicon) zur Verwaltung, Analyse und (künftig) Bearbeitung und Erstellung von FiveM-Clothing-Packs. Ausgelegt auf sehr große Packs (> 10.000 Modelle, > 100.000 Texturen). Vollständig lokal: kein Konto, keine Cloud, keine Telemetrie.
 
@@ -36,12 +36,12 @@ cargo run --release -p clothing-core --example bench_import -- 10000 10 8 --prev
 
 ## Showroom
 
-**Showroom** stellt bis zu fünf Teile in einen fertig beleuchteten 3D-Laden und speichert davon ein PNG in 3840 × 2160. An der Wand steht der Projektname oder ein eigenes Logo (am besten PNG oder SVG mit durchsichtigem Hintergrund). Blender ist dafür nicht nötig.
+**Showroom** stellt bis zu fünf Teile in einen fertig beleuchteten 3D-Raum (Laden, Behörde, Umkleide, Boutique oder Straße bei Nacht) und speichert davon ein PNG in 3840 × 2160. An der Wand steht der Projektname oder ein eigenes Logo (am besten PNG oder SVG mit durchsichtigem Hintergrund). Blender ist dafür nicht nötig.
 
-Der Raum entsteht in `app/showroom/build_room.py`; das Skript schreibt `showroom.blend` sowie Modell und berechnetes Licht nach `app/src/assets`:
+Die Räume entstehen in `app/showroom/build_room.py`; das Skript baut einen Raum (`store`, `agency`, `locker`, `boutique` oder `street`) und schreibt die `.blend`-Datei sowie Modell und berechnetes Licht nach `app/src/assets`:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python app/showroom/build_room.py
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python app/showroom/build_room.py -- agency
 ```
 
 ## Kleidungsvorschau

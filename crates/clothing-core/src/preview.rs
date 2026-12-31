@@ -221,8 +221,14 @@ pub struct MaterialInfo {
     diffuse: Option<String>,
     normal: Option<String>,
     specular: Option<String>,
+    specular_intensity: Option<f32>,
+    specular_falloff: Option<f32>,
     texture_references: BTreeMap<u32, String>,
 }
+
+// joaat("specularIntensityMult") and joaat("specularFalloffMult")
+const SPECULAR_INTENSITY: u32 = 0xF418_334F;
+const SPECULAR_FALLOFF: u32 = 0x8774_4680;
 
 fn materials(d: &Drawable) -> Vec<MaterialInfo> {
     d.shader_group
@@ -240,6 +246,15 @@ fn materials(d: &Drawable) -> Vec<MaterialInfo> {
                     _ => None,
                 })
                 .collect();
+            let scalar = |hash| {
+                shader.parameters.iter().find_map(|p| match &p.value {
+                    ydd::ShaderParameterValue::Vectors(v) if p.name_hash == hash => v
+                        .first()
+                        .map(|v| v.x)
+                        .filter(|x| x.is_finite() && *x >= 0.0),
+                    _ => None,
+                })
+            };
             MaterialInfo {
                 id,
                 shader_hash: shader.file_name_hash,
@@ -251,6 +266,8 @@ fn materials(d: &Drawable) -> Vec<MaterialInfo> {
                 specular: d
                     .texture_parameter(id as u16, ydd::SPEC_SAMPLER)
                     .map(str::to_owned),
+                specular_intensity: scalar(SPECULAR_INTENSITY),
+                specular_falloff: scalar(SPECULAR_FALLOFF),
                 texture_references,
             }
         })
@@ -309,6 +326,8 @@ pub struct MaterialMaps {
     diffuse: Option<String>,
     normal: Option<String>,
     specular: Option<String>,
+    specular_intensity: Option<f32>,
+    specular_falloff: Option<f32>,
     render_bucket: u8,
 }
 
@@ -498,6 +517,8 @@ fn material_images(
                 diffuse,
                 normal,
                 specular,
+                specular_intensity: m.specular_intensity,
+                specular_falloff: m.specular_falloff,
                 render_bucket: m.render_bucket,
             }
         })
@@ -1138,6 +1159,31 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[test]
+    fn specular_scalars_come_from_the_shader() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("mesh.ydd");
+        let (system, graphics) = triangle(20, true);
+        std::fs::write(
+            &path,
+            rsc7::Resource::build_single_page(165, &system, &graphics).unwrap(),
+        )
+        .unwrap();
+        let mut entries = read_ydd(&path).unwrap();
+        let drawable = &mut entries[0].drawable;
+        let parameter = &mut drawable.shader_group.as_mut().unwrap().shaders[0].parameters[0];
+        parameter.name_hash = SPECULAR_INTENSITY;
+        parameter.value = ydd::ShaderParameterValue::Vectors(vec![rage_formats::math::Vec4 {
+            x: 0.125,
+            y: 0.0,
+            z: 0.0,
+            w: 0.0,
+        }]);
+        let (maps, _, _) = material_images(drawable, None, 32);
+        assert_eq!(maps[0].specular_intensity, Some(0.125));
+        assert_eq!(maps[0].specular_falloff, None);
     }
 
     #[test]

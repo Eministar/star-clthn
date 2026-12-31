@@ -346,7 +346,8 @@ export interface PreviewGeometry {
   warnings: string[];
 }
 export interface PreviewMaterials {
-  materials: { name: string; externalDiffuse?: string | null; diffuse: string | null; normal: string | null; specular: string | null; renderBucket: number }[];
+  materials: { name: string; externalDiffuse?: string | null; diffuse: string | null; normal: string | null; specular: string | null;
+    specularIntensity: number | null; specularFalloff: number | null; renderBucket: number }[];
   images: Record<string, string>;
   warnings: string[];
 }

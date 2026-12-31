@@ -11,8 +11,10 @@
 # See docs/UPDATES.md.
 #
 # Speed: build and tests run in parallel. The release is created as a draft and
-# only published (and thereby offered as an update) when all jobs succeeded. The
-# jobs restore the Rust caches that ci.yml saves on main.
+# published (and thereby offered as an update) when the Windows jobs succeeded.
+# GitHub's macOS runners can take long to start, so the macOS packages are added
+# to the published release once their own tests and build are done. The jobs
+# restore the Rust caches that ci.yml saves on main.
 
 name: Release
 
@@ -34,11 +36,8 @@ concurrency:
 
 jobs:
   test:
-    strategy:
-      matrix:
-        os: [windows-latest, macos-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    steps:
+    runs-on: windows-latest
+    steps: &test-steps
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
@@ -52,6 +51,13 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace --locked
+
+  test-macos:
+    strategy:
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps: *test-steps
 
   build:
     runs-on: windows-latest
@@ -138,7 +144,7 @@ jobs:
   # Runs after the Windows build because it adds its entries to the latest.json
   # and SHA256SUMS.txt which that job created.
   build-macos:
-    needs: build
+    needs: [build, test-macos]
     runs-on: macos-latest
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -183,7 +189,7 @@ jobs:
         run: ./scripts/upload-macos.sh "$TAG" "$GITHUB_REPOSITORY"
 
   publish:
-    needs: [test, build, build-macos]
+    needs: [test, build]
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
