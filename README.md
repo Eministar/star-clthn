@@ -2,7 +2,7 @@
 
 [Abnahmestand und offene Anforderungen](docs/V030_STATUS.md)
 
-[Entwicklungsstand v0.5.0 und Bedienung von Outfit Studio und Ebeneneditor](docs/OUTFIT_STUDIO.md)
+[Entwicklungsstand v0.5.1 und Bedienung von Outfit Studio und Ebeneneditor](docs/OUTFIT_STUDIO.md)
 
 Anwendung für Windows 11 und macOS (ab 10.13, Intel und Apple Silicon) zur Verwaltung, Analyse und (künftig) Bearbeitung und Erstellung von FiveM-Clothing-Packs. Ausgelegt auf sehr große Packs (> 10.000 Modelle, > 100.000 Texturen). Vollständig lokal: kein Konto, keine Cloud, keine Telemetrie.
 
